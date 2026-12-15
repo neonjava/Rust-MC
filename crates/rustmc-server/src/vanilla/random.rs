@@ -333,6 +333,8 @@ impl LegacyRandom {
 #[derive(Clone)]
 pub struct DecorationRandom {
     delegate: RandomSource,
+    /// The second value of the last normal pair, not handed out yet.
+    spare_gaussian: Option<f64>,
 }
 
 impl DecorationRandom {
@@ -341,12 +343,14 @@ impl DecorationRandom {
     pub fn new(seed: i64) -> Self {
         Self {
             delegate: RandomSource::from_world_seed(seed as u64),
+            spare_gaussian: None,
         }
     }
 
     /// Java `setSeed`: the xoroshiro delegate re-derives both halves from the
     /// single 64-bit value.
     pub fn set_seed(&mut self, seed: i64) {
+        self.spare_gaussian = None;
         self.delegate = RandomSource::from_world_seed(seed as u64);
     }
 
@@ -401,6 +405,25 @@ impl DecorationRandom {
 
     pub fn next_bool(&mut self) -> bool {
         self.next_bits(1) != 0
+    }
+
+    /// A draw from the normal distribution by the polar method (Marsaglia and
+    /// Bray), which makes two values at a time. The spare value is dropped on
+    /// every reseed, so one feature never depends on the one before it.
+    pub fn next_gaussian(&mut self) -> f64 {
+        if let Some(spare) = self.spare_gaussian.take() {
+            return spare;
+        }
+        loop {
+            let a = 2.0 * self.next_double() - 1.0;
+            let b = 2.0 * self.next_double() - 1.0;
+            let square = a * a + b * b;
+            if square < 1.0 && square != 0.0 {
+                let scale = (-2.0 * square.ln() / square).sqrt();
+                self.spare_gaussian = Some(b * scale);
+                return a * scale;
+            }
+        }
     }
 
     /// `WorldgenRandom.setDecorationSeed`: two odd scale longs mixed with the

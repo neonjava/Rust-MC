@@ -220,6 +220,24 @@ impl<'a> Region<'a> {
             .copied()
     }
 
+    /// Which of the first `count` biome numbers occur anywhere in the region.
+    pub fn biomes_present(&self, count: usize) -> Vec<bool> {
+        let mut present = vec![false; count];
+        for chunk in self.chunks {
+            let mut last = None;
+            for biome in &chunk.biomes {
+                // Biomes come in runs; only a change needs a look.
+                if last != Some(biome) {
+                    if let Some(seen) = present.get_mut(usize::from(*biome)) {
+                        *seen = true;
+                    }
+                    last = Some(biome);
+                }
+            }
+        }
+        present
+    }
+
     /// The recorded writes, ending the decoration.
     pub fn finish(self) -> Decoration {
         Decoration {

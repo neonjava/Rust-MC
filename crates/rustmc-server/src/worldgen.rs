@@ -22,6 +22,7 @@ pub mod blocks;
 pub mod carve;
 pub mod chunk;
 pub mod climate;
+pub mod decorate;
 pub mod encode;
 pub mod engine;
 pub mod light;

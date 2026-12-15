@@ -12,9 +12,10 @@ use std::thread;
 
 use super::blocks::{BlockTable, State};
 use super::chunk::TerrainChunk;
+use super::decorate::Decorator;
 use super::encode::{EncodeScratch, encode};
 use super::light::{LightScratch, Shade, light_shades};
-use super::region::{Decoration, REGION_CHUNKS, merge};
+use super::region::{Decoration, REGION_CHUNKS, Region, merge};
 use super::schedule::{Schedule, Stage, Task};
 use super::terrain::{Terrain, TerrainWorker};
 use crate::vanilla::feature::BlockTags;
@@ -80,6 +81,8 @@ struct Progress {
 
 struct Shared {
     terrain: Terrain,
+    decorator: Decorator,
+    seed: i64,
     biome_ids: Vec<u16>,
     biome_count: usize,
     lookup: Box<dyn Fn(i32, i32) -> Lookup + Send + Sync>,
@@ -121,8 +124,11 @@ impl Engine {
                 (settings.biome_id)(name).ok_or_else(|| format!("the client has no biome {name}"))
             })
             .collect::<Result<_, _>>()?;
+        let decorator = Decorator::load(settings.data, &terrain.blocks, &terrain.biomes.names)?;
         let shared = Arc::new(Shared {
             terrain,
+            decorator,
+            seed: settings.seed,
             biome_ids,
             biome_count: settings.biome_count,
             lookup: Box::new(lookup),
@@ -215,9 +221,11 @@ fn perform(
     match task.stage {
         Stage::Terrain => Some(Piece::Terrain(Arc::new(terrain.generate(x, z)))),
         Stage::Decorate => {
-            let _chunks: Vec<&TerrainChunk> =
+            let chunks: Vec<&TerrainChunk> =
                 task.inputs.iter().filter_map(Piece::terrain).collect();
-            Some(Piece::Decoration(Arc::default()))
+            let region = Region::new(&shared.terrain.blocks, chunks.try_into().ok()?);
+            let decoration = shared.decorator.decorate(region, shared.seed);
+            Some(Piece::Decoration(Arc::new(decoration)))
         }
         Stage::Finish => Some(Piece::Finished(Arc::new(finish(
             shared,
