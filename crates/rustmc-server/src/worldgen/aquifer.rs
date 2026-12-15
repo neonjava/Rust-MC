@@ -106,7 +106,21 @@ pub struct Aquifer {
     points: [[i32; 3]; CELLS],
     known: [bool; CELLS],
     pools: [Option<Pool>; CELLS],
+    /// The twelve points around the cell corner last asked for.
+    corner: Option<[i32; 3]>,
+    near: Near,
 }
+
+/// Points that can be nearest to a block, in the order they are compared.
+#[derive(Debug, Clone, Copy, Default)]
+struct Near {
+    x: [i32; NEAR],
+    y: [i32; NEAR],
+    z: [i32; NEAR],
+    slot: [usize; NEAR],
+}
+
+const NEAR: usize = 12;
 
 impl Fluids {
     #[inline]
@@ -140,6 +154,8 @@ impl Default for Aquifer {
             points: [[0; 3]; CELLS],
             known: [false; CELLS],
             pools: [None; CELLS],
+            corner: None,
+            near: Near::default(),
         }
     }
 }
@@ -152,6 +168,7 @@ impl Aquifer {
         self.origin_z = cell(around.z * 16);
         self.known.fill(false);
         self.pools.fill(None);
+        self.corner = None;
         // The highest estimate anywhere a point of this chunk can lie.
         let span = |origin: i32| {
             let first = origin * CELL_XZ;
@@ -192,23 +209,27 @@ impl Aquifer {
             (y + 1).div_euclid(CELL_Y) - 1 - LOWEST,
             ((z - 5) >> 4) - self.origin_z,
         ];
+        if self.corner != Some(first) {
+            self.gather(fluids, first);
+        }
+        let points = &self.near;
+        let mut distances = [0i32; NEAR];
+        for (i, distance) in distances.iter_mut().enumerate() {
+            let (ox, oy, oz) = (points.x[i] - x, points.y[i] - y, points.z[i] - z);
+            *distance = ox * ox + oy * oy + oz * oz;
+        }
         // The three nearest points; a later point wins a tie.
         let mut near = [(i32::MAX, 0usize); 3];
-        for dx in 0..2 {
-            for dy in 0..3 {
-                for dz in 0..2 {
-                    let at = self.slot(first[0] + dx, first[1] + dy, first[2] + dz);
-                    let [px, py, pz] = self.point(fluids, at);
-                    let (ox, oy, oz) = (px - x, py - y, pz - z);
-                    let distance = ox * ox + oy * oy + oz * oz;
-                    if distance <= near[0].0 {
-                        near = [(distance, at), near[0], near[1]];
-                    } else if distance <= near[1].0 {
-                        near = [near[0], (distance, at), near[1]];
-                    } else if distance <= near[2].0 {
-                        near[2] = (distance, at);
-                    }
-                }
+        for (distance, at) in distances.into_iter().zip(points.slot) {
+            if distance > near[2].0 {
+                continue;
+            }
+            if distance <= near[0].0 {
+                near = [(distance, at), near[0], near[1]];
+            } else if distance <= near[1].0 {
+                near = [near[0], (distance, at), near[1]];
+            } else {
+                near[2] = (distance, at);
             }
         }
         let [(d1, p1), (d2, p2), (d3, p3)] = near;
@@ -241,6 +262,18 @@ impl Aquifer {
             }
         }
         held
+    }
+
+    fn gather(&mut self, fluids: &Fluids, first: [i32; 3]) {
+        let mut near = Near::default();
+        for i in 0..NEAR {
+            let (dx, dy, dz) = ((i / 6) as i32, (i / 2 % 3) as i32, (i % 2) as i32);
+            let at = self.slot(first[0] + dx, first[1] + dy, first[2] + dz);
+            [near.x[i], near.y[i], near.z[i]] = self.point(fluids, at);
+            near.slot[i] = at;
+        }
+        self.near = near;
+        self.corner = Some(first);
     }
 
     #[inline]

@@ -665,17 +665,18 @@ impl<'a> TerrainWorker<'a> {
                 }
             }
         }
-        let biome_of = |(qx, qy, qz): (i32, i32, i32)| {
-            let layer = (qy - (MIN_Y >> 2)).clamp(0, (BIOME_CELLS / 16) as i32 - 1) as usize;
-            near((qx >> 2) - x, (qz >> 2) - z)
-                .known_biomes()
-                .map_or(0, |biomes| {
-                    biomes.cells[biome_cell((qx & 3) as usize, layer, (qz & 3) as usize)]
-                })
-        };
+        // The chunk's biome cells with one cell of margin on every side.
+        let mut nearby = Nearby::new(x, z);
+        for qz in -1..=CELLS_WIDE as i32 {
+            for qx in -1..=CELLS_WIDE as i32 {
+                if let Some(biomes) = near(qx >> 2, qz >> 2).known_biomes() {
+                    nearby.copy_column(qx, qz, biomes);
+                }
+            }
+        }
         let estimates =
             [near(0, 0), near(1, 0), near(0, 1), near(1, 1)].map(|climate| climate.surface[0]);
-        self.surface(&mut chunk, estimates, near_biomes, &biome_of);
+        self.surface(&mut chunk, estimates, near_biomes, &nearby);
         self.carve(&mut chunk, &around);
         measure(&terrain.blocks, &mut chunk);
         chunk
@@ -803,7 +804,7 @@ impl<'a> TerrainWorker<'a> {
         chunk: &mut TerrainChunk,
         estimates: [i32; 4],
         near_biomes: BiomeSet,
-        biome_of: &dyn Fn((i32, i32, i32)) -> u16,
+        nearby: &Nearby,
     ) {
         let (terrain, rules) = (self.terrain, &self.terrain.surface);
         let blocks = &terrain.blocks;
@@ -827,7 +828,8 @@ impl<'a> TerrainWorker<'a> {
                     tops[column((lx + 1).min(15), lz)] - tops[column(lx.saturating_sub(1), lz)],
                     tops[column(lx, (lz + 1).min(15))] - tops[column(lx, lz.saturating_sub(1))],
                 );
-                let mut biome = |y: i32| biome_of(terrain.blur.cell(x, y, z));
+                let mut last = (i32::MIN, None);
+                let mut biome = |y: i32| nearby.biome(&terrain.blur, (x, y, z), &mut last);
                 let mut spot = rules.spot(x, z, estimate, slope, &mut biome);
                 let floor_row = (spot.floor() - MIN_Y).clamp(0, HEIGHT as i32) as usize;
                 let full_to = if ask_deep { 0 } else { floor_row };
@@ -970,6 +972,59 @@ impl<'a> TerrainWorker<'a> {
                 }
             }
         }
+    }
+}
+
+/// Biome cells of one chunk and one cell around it.
+struct Nearby {
+    west: i32,
+    north: i32,
+    cells: Vec<u16>,
+}
+
+/// Cells along one side of [`Nearby`] and its layers.
+const NEARBY_SIDE: usize = CELLS_WIDE + 2;
+const NEARBY_LAYERS: usize = HEIGHT / 4;
+
+impl Nearby {
+    fn new(x: i32, z: i32) -> Self {
+        Self {
+            west: x * CELLS_WIDE as i32 - 1,
+            north: z * CELLS_WIDE as i32 - 1,
+            cells: vec![0; NEARBY_SIDE * NEARBY_SIDE * NEARBY_LAYERS],
+        }
+    }
+
+    fn copy_column(&mut self, qx: i32, qz: i32, biomes: &super::climate::ChunkBiomes) {
+        let column = (qz + 1) as usize * NEARBY_SIDE + (qx + 1) as usize;
+        let (lx, lz) = ((qx & 3) as usize, (qz & 3) as usize);
+        for layer in 0..NEARBY_LAYERS {
+            self.cells[column * NEARBY_LAYERS + layer] = biomes.cells[biome_cell(lx, layer, lz)];
+        }
+    }
+
+    #[inline]
+    fn get(&self, (qx, qy, qz): (i32, i32, i32)) -> u16 {
+        let layer = (qy - (MIN_Y >> 2)).clamp(0, NEARBY_LAYERS as i32 - 1) as usize;
+        let column = (qz - self.north) as usize * NEARBY_SIDE + (qx - self.west) as usize;
+        self.cells
+            .get(column * NEARBY_LAYERS + layer)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// The biome of a block. `last` remembers, for the column being walked,
+    /// the layer last looked at and its biome if all cells around agree.
+    fn biome(&self, blur: &Blur, (x, y, z): (i32, i32, i32), last: &mut (i32, Option<u16>)) -> u16 {
+        let layer = (y - 2) >> 2;
+        if last.0 != layer {
+            let (qx, qz) = ((x - 2) >> 2, (z - 2) >> 2);
+            let first = self.get((qx, layer, qz));
+            let same = (1..8)
+                .all(|i| self.get((qx + (i & 1), layer + (i >> 1 & 1), qz + (i >> 2))) == first);
+            *last = (layer, same.then_some(first));
+        }
+        last.1.unwrap_or_else(|| self.get(blur.cell(x, y, z)))
     }
 }
 
