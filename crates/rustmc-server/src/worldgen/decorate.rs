@@ -38,6 +38,7 @@ use serde_json::Value;
 use self::feature::{Climate, Placer};
 use self::placement::Placed;
 use self::provider::{Loader, float_or, need};
+use super::biomes::Blur;
 use super::region::Decoration;
 use super::{BlockTable, MIN_Y, Region};
 use crate::vanilla::random::DecorationRandom;
@@ -205,6 +206,7 @@ impl Decorator {
         let (x, z) = (x * 16, z * 16);
         let mut random = DecorationRandom::new(world_seed);
         let decoration_seed = random.set_decoration_seed(world_seed, x, z);
+        let blur = Blur::new(world_seed);
         let mut scratch = ore::Scratch::default();
         for (index, entry) in self.entries.iter().enumerate() {
             if wanted[index / 64] >> (index % 64) & 1 == 0 {
@@ -217,6 +219,7 @@ impl Decorator {
                 biomes: &entry.biomes,
                 climates: &self.climates,
                 seed: world_seed,
+                blur,
                 scratch: &mut scratch,
             };
             entry.feature.place(&mut placer, x, MIN_Y, z);

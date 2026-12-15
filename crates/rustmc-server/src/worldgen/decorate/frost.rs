@@ -80,16 +80,16 @@ impl FreezeTopLayer {
     }
 
     pub fn place(&self, placer: &mut Placer<'_, '_>, (x0, _, z0): Pos) -> bool {
-        let region = &mut *placer.region;
-        let blocks = region.blocks;
         for dz in 0..16 {
             for dx in 0..16 {
                 let (x, z) = (x0 + dx, z0 + dz);
-                let y = region.height(HeightmapKind::MotionBlocking, x, z);
-                let climate = region
+                let y = placer.region.height(HeightmapKind::MotionBlocking, x, z);
+                let climate = placer
                     .biome(x, y, z)
                     .and_then(|biome| placer.climates.get(usize::from(biome)).copied());
                 let Some(climate) = climate else { continue };
+                let region = &mut *placer.region;
+                let blocks = region.blocks;
                 if region.get(x, y - 1, z) == self.water
                     && temperature(climate, (x, y - 1, z)) < FREEZING
                 {

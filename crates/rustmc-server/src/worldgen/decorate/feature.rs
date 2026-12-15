@@ -27,6 +27,7 @@ use super::provider::{Loader, MAX_DEPTH, float_or, int_or, kind, need, pick, wei
 use super::tree::{FallenTree, Tree};
 use crate::vanilla::random::DecorationRandom;
 use crate::worldgen::Region;
+use crate::worldgen::biomes::Blur;
 
 /// A block position.
 pub type Pos = (i32, i32, i32);
@@ -49,7 +50,18 @@ pub struct Placer<'r, 'w> {
     /// Every biome's climate, by biome number.
     pub climates: &'r [Climate],
     pub seed: i64,
+    pub blur: Blur,
     pub scratch: &'r mut ore::Scratch,
+}
+
+impl Placer<'_, '_> {
+    /// The biome number a block takes, with the blur at biome borders.
+    pub fn biome(&self, x: i32, y: i32, z: i32) -> Option<u16> {
+        let (cx, cy, cz) = self.blur.cell(x, y, z);
+        self.region
+            .biome(cx << 2, cy << 2, cz << 2)
+            .or_else(|| self.region.biome(x, y, z))
+    }
 }
 
 /// A configured feature.
