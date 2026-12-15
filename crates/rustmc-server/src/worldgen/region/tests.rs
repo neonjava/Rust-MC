@@ -29,9 +29,7 @@ fn blocks() -> BlockTable {
         r#"{"values":["minecraft:oak_leaves"]}"#,
     )
     .expect("leaves");
-    let table =
-        BlockTable::from_report(&report, BlockTags::load(&dir).expect("load")).expect("table");
-    table
+    BlockTable::from_report(&report, BlockTags::load(&dir).expect("load")).expect("table")
 }
 
 /// Stone up to y 63, air above.
