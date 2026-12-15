@@ -18,9 +18,7 @@ use super::aquifer::{self, Aquifer, FluidIds, Fluids, Neighbourhood};
 use super::biomes::{BiomeTable, Blur, Hints};
 use super::blocks::{AIR, BlockTable, State, StateSet};
 use super::carve::{self, Carved, Walks};
-use super::chunk::{
-    BIOME_CELLS, COLUMNS, HEIGHT, MAX_Y, MIN_Y, TerrainChunk, biome_cell, cell, column,
-};
+use super::chunk::{COLUMNS, HEIGHT, MAX_Y, MIN_Y, TerrainChunk, biome_cell, cell, column};
 use super::climate::{Climate, ClimateIds};
 use super::noise::Rows;
 use super::program::{CELL_HEIGHT, CELL_WIDTH, Column, Compiler, Id, Op, Program};
