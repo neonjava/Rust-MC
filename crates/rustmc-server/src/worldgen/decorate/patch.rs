@@ -2,10 +2,9 @@
 //!
 //! Why: lush caves and pale gardens are covered this way: moss or clay
 //! spreads over a floor or ceiling, and plants grow on what it covered.
-//! Done: `vegetation_patch`, its waterlogged variant and `root_system`. Not
-//! done: the game walks the covered blocks in hash order when it grows
-//! plants; here they go in the order they were covered, so single plants
-//! differ while their number and kinds agree.
+//! Done: `vegetation_patch`, its waterlogged variant and `root_system`, with
+//! plants grown in the hash order the game walks covered blocks in. Not done:
+//! nothing known.
 //!
 //! Sources: minecraft.wiki `Moss Block`, `Lush Caves`, `Rooted Dirt`,
 //! `Configured feature`.
@@ -80,6 +79,7 @@ impl VegetationPatch {
                 region.set(x, y, z, water);
             }
         }
+        in_hash_order(&mut covered);
         for &(x, y, z) in &covered {
             if self.vegetation_chance <= 0.0 || placer.random.next_float() >= self.vegetation_chance
             {
@@ -167,6 +167,25 @@ impl VegetationPatch {
         }
         true
     }
+}
+
+/// Sorts positions as a Java `HashSet` of block positions hands them out: by
+/// bucket of a power-of-two table at most three quarters full, and in order
+/// of insertion within a bucket.
+fn in_hash_order(positions: &mut [Pos]) {
+    let mut buckets = 16usize;
+    while positions.len() * 4 > buckets * 3 {
+        buckets *= 2;
+    }
+    let bucket = |(x, y, z): Pos| {
+        let hash = z
+            .wrapping_mul(31)
+            .wrapping_add(y)
+            .wrapping_mul(31)
+            .wrapping_add(x) as u32;
+        (hash ^ hash >> 16) as usize & (buckets - 1)
+    };
+    positions.sort_by_key(|at| bucket(*at));
 }
 
 /// A feature on the surface joined to a cave below by a column of roots.
