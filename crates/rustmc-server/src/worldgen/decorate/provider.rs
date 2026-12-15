@@ -231,6 +231,12 @@ pub enum IntProvider {
         max: i32,
         plateau: i32,
     },
+    /// A height range's trapezoid: the same odds, other draws.
+    HeightTrapezoid {
+        min: i32,
+        max: i32,
+        plateau: i32,
+    },
 }
 
 impl IntProvider {
@@ -313,7 +319,8 @@ impl IntProvider {
             Self::Uniform(min, max) | Self::BiasedToBottom(min, max) => (*min, *max),
             Self::VeryBiasedToBottom { min, max, .. }
             | Self::ClampedNormal { min, max, .. }
-            | Self::Trapezoid { min, max, .. } => (*min, *max),
+            | Self::Trapezoid { min, max, .. }
+            | Self::HeightTrapezoid { min, max, .. } => (*min, *max),
             Self::Clamped { min, max, source } => {
                 let (low, high) = source.bounds();
                 (low.clamp(*min, *max), high.clamp(*min, *max))
@@ -352,6 +359,9 @@ impl IntProvider {
                 pick(entries, *total, random).map_or(0, |entry| entry.sample(random))
             }
             Self::Trapezoid { min, max, plateau } => trapezoid(random, *min, *max, *plateau),
+            Self::HeightTrapezoid { min, max, plateau } => {
+                height_trapezoid(random, *min, *max, *plateau)
+            }
         }
     }
 }
@@ -361,15 +371,27 @@ pub fn between(random: &mut DecorationRandom, min: i32, max: i32) -> i32 {
     min + random.next_int_bounded((max - min).max(0) + 1)
 }
 
-/// A sum of two uniform draws: a triangle, or with a plateau a trapezoid.
-pub fn trapezoid(random: &mut DecorationRandom, min: i32, max: i32, plateau: i32) -> i32 {
-    let span = max - min;
-    if span <= 0 || plateau >= span {
+/// A difference of two uniform draws, high minus low: a triangle around the
+/// middle, or with a plateau a trapezoid. Two draws, even for a single value.
+fn trapezoid(random: &mut DecorationRandom, min: i32, max: i32, plateau: i32) -> i32 {
+    let (low, high) = slopes(min, max, plateau);
+    min + low + random.next_int_bounded(high + 1) - random.next_int_bounded(low + 1)
+}
+
+/// The trapezoid of a height range, which adds its draws instead.
+fn height_trapezoid(random: &mut DecorationRandom, min: i32, max: i32, plateau: i32) -> i32 {
+    let (low, high) = slopes(min, max, plateau);
+    if low <= 0 {
         return between(random, min, max);
     }
-    let low = (span - plateau) / 2;
-    let high = span - low;
     min + random.next_int_bounded(high + 1) + random.next_int_bounded(low + 1)
+}
+
+/// The spans of the two draws whose sum covers `min..=max`.
+fn slopes(min: i32, max: i32, plateau: i32) -> (i32, i32) {
+    let span = (max - min).max(0);
+    let low = (span - plateau).max(0) / 2;
+    (low, span - low)
 }
 
 /// Three nested draws, each below the one before.
