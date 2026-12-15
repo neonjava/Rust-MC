@@ -18,6 +18,7 @@
 
 pub mod blocks;
 pub mod chunk;
+pub mod light;
 pub mod region;
 
 pub use blocks::{BlockTable, State};
