@@ -18,6 +18,7 @@
 
 pub mod blocks;
 pub mod chunk;
+pub mod encode;
 pub mod light;
 pub mod region;
 

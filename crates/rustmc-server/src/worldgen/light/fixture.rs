@@ -1,10 +1,10 @@
 //! Invented block tables and terrain for the light and packet tests.
 
 use crate::vanilla::feature::BlockTags;
+pub use crate::worldgen::blocks::AIR;
 use crate::worldgen::blocks::{BlockTable, State};
 use crate::worldgen::chunk::{CELLS, HEIGHT, cell};
 
-pub const AIR: State = 0;
 pub const STONE: State = 1;
 pub const DIRT: State = 2;
 pub const WATER: State = 3;
