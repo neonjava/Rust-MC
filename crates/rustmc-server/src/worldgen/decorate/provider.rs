@@ -12,13 +12,14 @@
 //! Sources: the official 26.3 data files; minecraft.wiki `Configured
 //! feature/int provider`, `Block state provider`.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
 
+use super::feature::Feature;
 use super::plants::Plants;
 pub use super::predicate::Predicate;
 use crate::vanilla::noise::{NoiseParameters, NoiseStack, NormalNoise};
@@ -39,6 +40,12 @@ pub struct Loader<'a> {
     pub data: PathBuf,
     pub plants: Arc<Plants>,
     documents: RefCell<HashMap<String, Arc<Value>>>,
+    /// Configured features by id, so that every user shares one copy.
+    pub(super) features: RefCell<HashMap<String, Arc<Feature>>>,
+    /// How deep feature parsing currently is.
+    pub(super) depth: Cell<usize>,
+    /// Feature ids or kinds that will draw nothing, and why.
+    pub(super) unsupported: RefCell<BTreeMap<String, String>>,
 }
 
 impl<'a> Loader<'a> {
@@ -48,6 +55,9 @@ impl<'a> Loader<'a> {
             data: data.into(),
             plants: Arc::new(Plants::new(blocks)),
             documents: RefCell::default(),
+            features: RefCell::default(),
+            depth: Cell::new(0),
+            unsupported: RefCell::default(),
         }
     }
 

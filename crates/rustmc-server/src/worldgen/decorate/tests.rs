@@ -8,10 +8,13 @@ use crate::vanilla::random::DecorationRandom;
 use crate::worldgen::chunk::COLUMNS;
 use crate::worldgen::{BlockTable, MIN_Y, Region, State, TerrainChunk};
 
+/// A property and its values.
+type Property<'a> = (&'a str, &'a [&'a str]);
+
 /// A block report from `(name, [(property, values)])`, states numbered in
 /// order with the last property changing fastest; the first state of each
 /// block is its default.
-pub fn report(blocks: &[(&str, &[(&str, &[&str])])]) -> Value {
+pub fn report(blocks: &[(&str, &[Property<'_>])]) -> Value {
     let mut next = 0;
     let mut out = serde_json::Map::new();
     for (name, properties) in blocks {
@@ -63,8 +66,8 @@ pub fn tags(entries: &[(&str, &[&str])]) -> BlockTags {
 }
 
 pub fn table() -> BlockTable {
-    let half: &[(&str, &[&str])] = &[("half", &["lower", "upper"])];
-    let axis: &[(&str, &[&str])] = &[("axis", &["y", "x", "z"])];
+    let half: &[Property<'_>] = &[("half", &["lower", "upper"])];
+    let axis: &[Property<'_>] = &[("axis", &["y", "x", "z"])];
     let blocks = report(&[
         ("air", &[]),
         ("stone", &[]),
@@ -219,3 +222,5 @@ fn predicates_read_the_terrain() {
     assert!(test(sturdy.clone(), 64) && !test(sturdy, 65));
     assert!(Predicate::parse(&json!({"type": "minecraft:psychic"}), &loader).is_err());
 }
+
+mod official;

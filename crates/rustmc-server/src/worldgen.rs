@@ -16,10 +16,18 @@
 //! light(c)     finish of the 3x3 around c
 //! ```
 
+pub mod aquifer;
+pub mod biomes;
 pub mod blocks;
+pub mod carve;
 pub mod chunk;
+pub mod climate;
 pub mod decorate;
+pub mod noise;
+pub mod program;
 pub mod region;
+pub mod surface;
+pub mod terrain;
 
 pub use blocks::{BlockTable, State};
 pub use chunk::{HEIGHT, MAX_Y, MIN_Y, TerrainChunk};

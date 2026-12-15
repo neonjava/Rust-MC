@@ -11,7 +11,7 @@ const HALF_ROUND_OFF: f64 = 1.6777215999999996e7;
 /// Java: `GradientNoise.ROUND_OFF == 33554432` (2^25).
 const ROUND_OFF: f64 = 3.3554432e7;
 
-const GRADIENT: [(f32, f32, f32); 16] = [
+pub(crate) const GRADIENT: [(f32, f32, f32); 16] = [
     (1.0, 1.0, 0.0),
     (-1.0, 1.0, 0.0),
     (1.0, -1.0, 0.0),
@@ -31,7 +31,7 @@ const GRADIENT: [(f32, f32, f32); 16] = [
 ];
 
 /// Keeps coordinates inside the exact-integer band of double arithmetic.
-fn wrap(x: f64) -> f64 {
+pub(crate) fn wrap(x: f64) -> f64 {
     if (-HALF_ROUND_OFF..HALF_ROUND_OFF).contains(&x) {
         x
     } else {
@@ -43,7 +43,7 @@ fn wrap(x: f64) -> f64 {
 /// conversion. Truncation plus a negative-fraction correction avoids the
 /// platform libm `floor` call on every noise sample.
 #[inline]
-fn lattice_floor(x: f64) -> i32 {
+pub(crate) fn lattice_floor(x: f64) -> i32 {
     let truncated = x as i32;
     truncated - i32::from(x < f64::from(truncated))
 }
@@ -66,7 +66,7 @@ fn grad_dot(hash: i32, x: f32, y: f32, z: f32) -> f32 {
     g.0 * x + g.1 * y + g.2 * z
 }
 
-fn smoothstep(x: f32) -> f32 {
+pub(crate) fn smoothstep(x: f32) -> f32 {
     x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
 }
 
@@ -109,10 +109,10 @@ struct SamplePoint {
 
 #[derive(Clone)]
 pub struct PerlinNoise {
-    perms: [u8; 256],
-    offset_x: f64,
-    offset_y: f64,
-    offset_z: f64,
+    pub(crate) perms: [u8; 256],
+    pub(crate) offset_x: f64,
+    pub(crate) offset_y: f64,
+    pub(crate) offset_z: f64,
 }
 
 impl PerlinNoise {
@@ -288,19 +288,19 @@ fn compute_fudge_y(original_y: f64, relative_y: f64, fudge_y_scale: f64) -> f64 
 }
 
 #[derive(Clone)]
-struct NoiseLayer {
-    noise: PerlinNoise,
-    frequency: f64,
-    amplitude: f32,
+pub(crate) struct NoiseLayer {
+    pub(crate) noise: PerlinNoise,
+    pub(crate) frequency: f64,
+    pub(crate) amplitude: f32,
     /// When set, the layer is a y-smeared Perlin with this fudge scale
     /// (used by the base-3D blended noise only).
-    smear_y: Option<f64>,
+    pub(crate) smear_y: Option<f64>,
 }
 
 /// A weighted sum of Perlin layers, evaluated with `f32` accumulation.
 #[derive(Clone)]
 pub struct NoiseStack {
-    layers: Vec<NoiseLayer>,
+    pub(crate) layers: Vec<NoiseLayer>,
 }
 
 impl NoiseStack {
