@@ -149,6 +149,11 @@ impl Lake {
     }
 }
 
+/// The octave of the geode's ripple, and the strength the data writes for
+/// single-octave noises everywhere.
+const RIPPLE_OCTAVE: i32 = -4;
+const RIPPLE_AMPLITUDE: f64 = 0.955_388_882_960_065;
+
 /// Nested shells around a few points, often cracked open.
 #[derive(Debug)]
 pub struct Geode {
@@ -270,8 +275,11 @@ impl Geode {
             // Three heights make a tall slit rather than a round hole.
             cracks.extend([7, 5, 1].map(|up| (x + cx, y + up, z + cz)));
         }
-        let ripple = NormalNoise::new(&NoiseParameters::new(-4))
-            .create_legacy(&mut LegacyRandom::new(placer.seed));
+        let shape = NoiseParameters {
+            base_amplitude: RIPPLE_AMPLITUDE,
+            ..NoiseParameters::new(RIPPLE_OCTAVE)
+        };
+        let ripple = NormalNoise::new(&shape).create_legacy(&mut LegacyRandom::new(placer.seed));
         let pull = |from: Pos, to: Pos, offset: f64| {
             let (a, b, c) = (from.0 - to.0, from.1 - to.1, from.2 - to.2);
             1.0 / (f64::from(a * a + b * b + c * c) + offset).sqrt()
