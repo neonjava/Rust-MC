@@ -25,6 +25,9 @@ use crate::worldgen::{Region, State};
 /// The largest vein the format allows.
 const MAX_SIZE: i32 = 64;
 
+/// Rows a single point of the largest vein can reach along one axis.
+const MAX_SPAN: usize = 2 * MAX_SIZE as usize;
+
 /// A replacement rule as written; only used while loading.
 enum Rule {
     In(StateSet),
@@ -217,35 +220,53 @@ impl Ore {
         scratch: &mut Scratch,
     ) -> bool {
         let Scratch { points, visited } = scratch;
-        let cells = (shape.width * shape.height * shape.width) as usize;
+        // One word per row along z, whose length the size limit keeps small.
+        let words = (shape.width * shape.height) as usize;
         visited.clear();
-        visited.resize(cells.div_ceil(64), 0);
+        visited.resize(words, 0);
         let mut placed = false;
         for &[cx, cy, cz, radius] in points.iter().filter(|point| point[3] >= 0.0) {
             let low = |center: f64, edge: i32| ((center - radius).floor() as i32).max(edge);
             let high = |center: f64, low: i32| ((center + radius).floor() as i32).max(low);
             let (min_x, min_y, min_z) = (low(cx, shape.x), low(cy, shape.y), low(cz, shape.z));
             let (max_x, max_y, max_z) = (high(cx, min_x), high(cy, min_y), high(cz, min_z));
+            let square = |at: i32, center: f64| {
+                let distance = (f64::from(at) + 0.5 - center) / radius;
+                distance * distance
+            };
+            let rows = (max_y - min_y) as usize + 1;
+            let depth = (max_z - min_z) as usize + 1;
+            let (mut squares_y, mut squares_z) = ([0.0; MAX_SPAN], [0.0; MAX_SPAN]);
+            for (square_y, y) in squares_y[..rows].iter_mut().zip(min_y..) {
+                *square_y = square(y, cy);
+            }
+            for (square_z, z) in squares_z[..depth].iter_mut().zip(min_z..) {
+                *square_z = square(z, cz);
+            }
             for x in min_x..=max_x {
-                let dx = (f64::from(x) + 0.5 - cx) / radius;
-                if dx * dx >= 1.0 {
+                let dx = square(x, cx);
+                if dx >= 1.0 {
                     continue;
                 }
-                for y in min_y..=max_y {
-                    let dy = (f64::from(y) + 0.5 - cy) / radius;
-                    if dx * dx + dy * dy >= 1.0 || !(MIN_Y..MAX_Y).contains(&y) {
+                for (dy, y) in squares_y[..rows].iter().zip(min_y..) {
+                    if dx + dy >= 1.0 || !(MIN_Y..MAX_Y).contains(&y) {
                         continue;
                     }
-                    for z in min_z..=max_z {
-                        let dz = (f64::from(z) + 0.5 - cz) / radius;
-                        if dx * dx + dy * dy + dz * dz >= 1.0 {
-                            continue;
-                        }
-                        let cell = shape.cell(x, y, z);
-                        if cell >= cells || visited[cell / 64] >> (cell % 64) & 1 != 0 {
-                            continue;
-                        }
-                        visited[cell / 64] |= 1 << (cell % 64);
+                    let word = ((y - shape.y) * shape.width + x - shape.x) as usize;
+                    let Some(visited) = visited.get_mut(word) else {
+                        continue;
+                    };
+                    let near = dx + dy;
+                    let mut inside = 0u64;
+                    for (bit, dz) in squares_z[..depth].iter().enumerate() {
+                        inside |= u64::from(near + dz < 1.0) << bit;
+                    }
+                    let first = min_z - shape.z;
+                    let mut fresh = inside << first & !*visited;
+                    *visited |= fresh;
+                    while fresh != 0 {
+                        let z = shape.z + fresh.trailing_zeros() as i32;
+                        fresh &= fresh - 1;
                         placed |= self.replace(region, random, (x, y, z));
                     }
                 }
@@ -296,11 +317,6 @@ impl Box3 {
             (self.z..=self.z + self.width)
                 .any(|z| self.y <= region.height(HeightmapKind::OceanFloorWg, x, z))
         })
-    }
-
-    #[inline]
-    fn cell(&self, x: i32, y: i32, z: i32) -> usize {
-        ((x - self.x) + ((y - self.y) + (z - self.z) * self.height) * self.width) as usize
     }
 }
 

@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use super::blocks::{BlockTable, State};
-use super::chunk::TerrainChunk;
+use super::chunk::{MIN_Y, TerrainChunk, column};
 use super::decorate::Decorator;
 use super::encode::{EncodeScratch, encode};
 use super::light::{LightScratch, Shade, light_shades};
@@ -22,6 +22,9 @@ use crate::vanilla::feature::BlockTags;
 
 /// Finished pieces kept for chunks that may be asked for next to them.
 const KEPT_PIECES: usize = 2_048;
+
+/// Rings of chunks around the origin searched for a place to spawn.
+const SPAWN_SEARCH: i32 = 24;
 
 /// What an engine is built from.
 pub struct Settings<'a> {
@@ -53,7 +56,7 @@ pub enum Lookup {
 pub struct Made {
     pub x: i32,
     pub z: i32,
-    pub cells: Arc<Finished>,
+    pub finished: Arc<Finished>,
     /// Body of the Level Chunk With Light packet.
     pub packet: Vec<u8>,
 }
@@ -101,7 +104,6 @@ impl Shared {
 /// Handle to the engine's workers; dropping it stops them.
 pub struct Engine {
     shared: Arc<Shared>,
-    threads: Vec<thread::JoinHandle<()>>,
 }
 
 impl Engine {
@@ -139,23 +141,35 @@ impl Engine {
             }),
             work: Condvar::new(),
         });
-        let mut engine = Self {
-            shared,
-            threads: Vec::new(),
-        };
+        let engine = Self { shared };
         for index in 0..settings.workers {
             let shared = Arc::clone(&engine.shared);
-            let thread = thread::Builder::new()
+            thread::Builder::new()
                 .name(format!("worldgen-{index}"))
                 .spawn(move || run(&shared))
                 .map_err(|error| error.to_string())?;
-            engine.threads.push(thread);
         }
         Ok(engine)
     }
 
     pub fn blocks(&self) -> &Arc<BlockTable> {
         &self.shared.terrain.blocks
+    }
+
+    /// The chunk nearest to the origin whose middle is dry land.
+    pub fn dry_chunk(&self) -> Option<(i32, i32)> {
+        let terrain = &self.shared.terrain;
+        let mut worker = TerrainWorker::new(terrain);
+        (0..SPAWN_SEARCH).find_map(|ring: i32| {
+            let edge = (-ring..=ring).flat_map(|z| (-ring..=ring).map(move |x| (x, z)));
+            edge.filter(|(x, z)| x.abs().max(z.abs()) == ring)
+                .find(|(x, z)| {
+                    let chunk = worker.generate(*x, *z);
+                    let top = i32::from(chunk.surface[column(8, 8)]) - 1;
+                    top >= MIN_Y
+                        && terrain.blocks.name(chunk.get(8, top, 8)) == "minecraft:grass_block"
+                })
+        })
     }
 
     /// Asks for chunks, most wanted first. Never blocks on generation.
@@ -171,11 +185,10 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        // Workers are not waited for: one may be blocked delivering to a
+        // receiver that only goes away after this.
         self.shared.state().stopping = true;
         self.shared.work.notify_all();
-        for thread in self.threads.drain(..) {
-            let _ = thread.join();
-        }
     }
 }
 
@@ -253,7 +266,7 @@ fn perform(
             (shared.deliver)(Made {
                 x,
                 z,
-                cells: Arc::clone(own),
+                finished: Arc::clone(own),
                 packet,
             });
             None

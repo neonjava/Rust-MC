@@ -41,7 +41,7 @@ use super::world::view::{View, chunk_of};
 use super::world::workers::ColumnSource;
 use crate::discovery_java::keepalive::KeepAliveTracker;
 use crate::java_packets::play::{clientbound, serverbound};
-use crate::java_wire::{put_nbt_text, read_f32_be, read_varint};
+use crate::java_wire::{put_nbt_text, read_f32_be};
 use crate::loot::LootTables;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
@@ -49,6 +49,7 @@ use crate::net::identity::{GameProfile, uuid_text};
 use crate::net::login::JoinRequest;
 use crate::preview_data::RegistryManifest;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
+use crate::protocol::movement::AcceptTeleportation;
 use crate::storage::journal::Journal;
 use crate::storage::world_files::LevelData;
 use crate::vanilla::random::RandomSource;
@@ -123,6 +124,8 @@ pub struct Game {
     random: RandomSource,
     players: HashMap<ConnectionId, Player>,
     next_entity_id: i32,
+    /// Where new and respawning players appear.
+    spawn: [f64; 3],
     seed: i64,
     tick: u64,
     day_time: u64,
@@ -144,6 +147,20 @@ pub struct Rules {
     pub loot: Option<LootTables>,
 }
 
+/// The spawn point on the simple terrain, whose height is a formula.
+fn simple_spawn(source: &ColumnSource) -> [f64; 3] {
+    let [x, z] = SPAWN_XZ;
+    [
+        x,
+        f64::from(surface_y(
+            source.generator,
+            x.floor() as i64,
+            z.floor() as i64,
+        )),
+        z,
+    ]
+}
+
 impl Game {
     pub fn new(
         config: Arc<ServerConfig>,
@@ -159,6 +176,7 @@ impl Game {
             journal,
             level,
         } = world;
+        let spawn = simple_spawn(&source);
         let dynamic_ids = DynamicRegistryIds::from_manifest(&manifest);
         let player_entity_type = ids.entity_type_id(players::PLAYER_ENTITY_TYPE);
         Self {
@@ -181,6 +199,7 @@ impl Game {
             journal,
             players: HashMap::new(),
             next_entity_id: 1,
+            spawn,
             seed: level.seed,
             tick: level.world_age,
             day_time: level.day_time,
@@ -265,20 +284,7 @@ impl Game {
         let saved = self.load_player(&profile);
         let (position, yaw, pitch, game_mode) = match saved {
             Some(saved) => (saved.position, saved.yaw, saved.pitch, saved.game_mode),
-            None => (
-                [
-                    SPAWN_XZ[0],
-                    f64::from(surface_y(
-                        self.source.generator,
-                        SPAWN_XZ[0].floor() as i64,
-                        SPAWN_XZ[1].floor() as i64,
-                    )),
-                    SPAWN_XZ[1],
-                ],
-                0.0,
-                0.0,
-                self.config.game_mode,
-            ),
+            None => (self.spawn, 0.0, 0.0, self.config.game_mode),
         };
         // Vanilla uses the smaller of the server's and the client's distance.
         let view_distance = match join.settings.view_distance {
@@ -388,14 +394,14 @@ impl Game {
                     .map_err(|_| reason::TIMED_OUT),
                 Err(_) => Err(reason::BAD_PACKET),
             },
-            serverbound::ACCEPT_TELEPORTATION => match read_varint(body) {
-                Ok(Some((teleport, n))) if n == body.len() => {
-                    if player.awaiting_teleport == Some(teleport) {
+            serverbound::ACCEPT_TELEPORTATION => match AcceptTeleportation::decode(body) {
+                Ok(confirmed) => {
+                    if player.awaiting_teleport == u32::try_from(confirmed.teleport_id).ok() {
                         player.awaiting_teleport = None;
                     }
                     Ok(())
                 }
-                _ => Err(reason::BAD_PACKET),
+                Err(_) => Err(reason::BAD_PACKET),
             },
             serverbound::CHUNK_BATCH_RECEIVED => match read_f32_be(body) {
                 Ok((rate, [])) => {

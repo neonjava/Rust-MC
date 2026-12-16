@@ -99,6 +99,10 @@ pub struct Surface {
     /// [`Surface::deep_biomes`] is near.
     pub deep: [Deep; HEIGHT],
     pub deep_biomes: BiomeSet,
+    /// As `deep`, for rows above the estimated surface with more than
+    /// the surface depth and [`INNER`] solid blocks above and below them.
+    pub inner: [Deep; HEIGHT],
+    pub inner_biomes: BiomeSet,
 }
 
 /// Noise values remembered per column; more than any pack uses.
@@ -165,16 +169,11 @@ impl Surface {
             stone,
             deep: [Deep::Ask; HEIGHT],
             deep_biomes: 0,
+            inner: [Deep::Ask; HEIGHT],
+            inner_biomes: 0,
         };
-        let mut biomes = 0;
-        for (row, deep) in surface.deep.iter_mut().enumerate() {
-            *deep = match settle(&surface.root, MIN_Y + row as i32, &mut biomes) {
-                Settled::Nothing => Deep::State(stone),
-                Settled::Is(state) => Deep::State(state),
-                Settled::Unknown => Deep::Ask,
-            };
-        }
-        surface.deep_biomes = biomes;
+        (surface.deep, surface.deep_biomes) = table(&surface.root, Place::Below, stone);
+        (surface.inner, surface.inner_biomes) = table(&surface.root, Place::Inside, stone);
         Ok(surface)
     }
 
@@ -211,6 +210,23 @@ impl Surface {
         self.run(&self.root, spot).unwrap_or(self.stone)
     }
 
+    /// The block of the spot's row when its height and biome decide it.
+    #[inline]
+    pub fn settled(&self, spot: &mut Spot<'_>) -> Option<State> {
+        let row = (spot.y - MIN_Y) as usize;
+        let (table, biomes) = if spot.y < spot.floor() {
+            (&self.deep, self.deep_biomes)
+        } else if spot.stone_above.min(spot.stone_below) > INNER + spot.depth.max(0) {
+            (&self.inner, self.inner_biomes)
+        } else {
+            return None;
+        };
+        match table.get(row)? {
+            Deep::State(state) if biomes == 0 || biomes >> spot.biome() & 1 == 0 => Some(*state),
+            _ => None,
+        }
+    }
+
     fn run(&self, step: &Step, spot: &mut Spot<'_>) -> Option<State> {
         match step {
             Step::All(steps) => steps.iter().find_map(|step| self.run(step, spot)),
@@ -237,17 +253,7 @@ impl Surface {
 
     fn test(&self, test: &Test, spot: &mut Spot<'_>) -> bool {
         match test {
-            Test::Biome(set) => {
-                let biome = match spot.row_biome {
-                    Some((y, biome)) if y == spot.y => biome,
-                    _ => {
-                        let biome = (spot.biome)(spot.y);
-                        spot.row_biome = Some((spot.y, biome));
-                        biome
-                    }
-                };
-                set >> biome & 1 != 0
-            }
+            Test::Biome(set) => set >> spot.biome() & 1 != 0,
             Test::Noise {
                 noise,
                 min,
@@ -338,6 +344,18 @@ impl Surface {
 }
 
 impl Spot<'_> {
+    /// The biome at the current row.
+    fn biome(&mut self) -> u16 {
+        match self.row_biome {
+            Some((y, biome)) if y == self.y => biome,
+            _ => {
+                let biome = (self.biome)(self.y);
+                self.row_biome = Some((self.y, biome));
+                biome
+            }
+        }
+    }
+
     /// Lowest row that counts as surface.
     pub fn floor(&self) -> i32 {
         self.estimate + self.depth - SURFACE_MARGIN
@@ -483,45 +501,87 @@ impl Compiler<'_> {
     }
 }
 
+/// Solid blocks beyond the surface depth at which a row counts as inside.
+/// Biomes with rules that look deeper are asked block by block.
+const INNER: i32 = 2;
+
 enum Settled {
     Nothing,
     Is(State),
     Unknown,
 }
 
-/// What a step gives at a row below the surface, if the row alone decides.
-/// Biome tests count as failed and their biomes are added to `biomes`.
-fn settle(step: &Step, y: i32, biomes: &mut BiomeSet) -> Settled {
+/// Where a row lies, as far as a table of settled rows assumes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// Below the estimated surface.
+    Below,
+    /// Above it, but far from any floor or ceiling.
+    Inside,
+}
+
+/// What each row gets where its height decides, and the biomes for which
+/// that does not hold.
+fn table(root: &Step, place: Place, stone: State) -> ([Deep; HEIGHT], BiomeSet) {
+    let mut biomes = 0;
+    let rows =
+        std::array::from_fn(
+            |row| match settle(root, MIN_Y + row as i32, place, &mut biomes) {
+                Settled::Nothing => Deep::State(stone),
+                Settled::Is(state) => Deep::State(state),
+                Settled::Unknown => Deep::Ask,
+            },
+        );
+    (rows, biomes)
+}
+
+/// What a step gives at a row, if the row alone decides. Biome tests that
+/// lead anywhere count as failed and their biomes are added to `biomes`.
+fn settle(step: &Step, y: i32, place: Place, biomes: &mut BiomeSet) -> Settled {
     match step {
         Step::Place(state) => Settled::Is(*state),
         Step::Bands => Settled::Unknown,
         Step::All(steps) => {
             for step in steps {
-                match settle(step, y, biomes) {
+                match settle(step, y, place, biomes) {
                     Settled::Nothing => {}
                     other => return other,
                 }
             }
             Settled::Nothing
         }
-        Step::If(test, then) => match certain(test, y, biomes) {
-            Some(true) => settle(then, y, biomes),
-            Some(false) => Settled::Nothing,
-            None => Settled::Unknown,
-        },
+        Step::If(test, then) => {
+            if certain(test, y, place) == Some(false) {
+                return Settled::Nothing;
+            }
+            let then = settle(then, y, place, biomes);
+            match (then, test) {
+                (Settled::Nothing, _) => Settled::Nothing,
+                (_, Test::Biome(set)) => {
+                    *biomes |= set;
+                    Settled::Nothing
+                }
+                (then, test) if certain(test, y, place) == Some(true) => then,
+                _ => Settled::Unknown,
+            }
+        }
     }
 }
 
-fn certain(test: &Test, y: i32, biomes: &mut BiomeSet) -> Option<bool> {
+fn certain(test: &Test, y: i32, place: Place) -> Option<bool> {
     match test {
-        Test::AboveEstimate => Some(false),
-        Test::Biome(set) => {
-            *biomes |= set;
-            Some(false)
-        }
+        Test::AboveEstimate => Some(place == Place::Inside),
+        Test::StoneDepth {
+            offset, spread: 0, ..
+        } if place == Place::Inside && *offset < INNER => Some(false),
+        Test::YAbove {
+            y: from,
+            by_depth: 0,
+            add_stone: false,
+        } => Some(y >= *from),
         Test::Fade { from, .. } if y <= *from => Some(true),
         Test::Fade { to, .. } if y >= *to => Some(false),
-        Test::Not(inner) => certain(inner, y, biomes).map(|value| !value),
+        Test::Not(inner) => certain(inner, y, place).map(|value| !value),
         _ => None,
     }
 }

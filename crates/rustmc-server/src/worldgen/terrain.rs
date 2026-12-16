@@ -12,14 +12,14 @@
 //! `crate::vanilla::generator` and worlds made by the official server.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use super::aquifer::{self, Aquifer, FluidIds, Fluids, Neighbourhood};
-use super::biomes::{BiomeTable, Blur, Hints};
+use super::biomes::{BiomeTable, Blur, Corners, Hints, nearest, offsets};
 use super::blocks::{AIR, BlockTable, State, StateSet};
 use super::carve::{self, Carved, Walks};
 use super::chunk::{COLUMNS, HEIGHT, MAX_Y, MIN_Y, TerrainChunk, biome_cell, cell, column};
-use super::climate::{Climate, ClimateIds};
+use super::climate::{CORNER_ROWS, Climate, ClimateIds, Corners as CornerColumn};
 use super::noise::Rows;
 use super::program::{CELL_HEIGHT, CELL_WIDTH, Column, Compiler, Id, Op, Program};
 use super::surface::{BiomeSet, Deep, Surface};
@@ -33,13 +33,14 @@ use crate::vanilla::random::PositionalRandomFactory;
 use crate::vanilla::surface::{Rule, SurfaceRules};
 use crate::vanilla::worldgen::WorldgenData;
 
-/// Corner rows in a column of cells, and cells along each axis of a chunk.
-const CORNER_ROWS: usize = HEIGHT / CELL_HEIGHT as usize + 1;
+/// Cells along each axis of a chunk.
 const CELLS_HIGH: usize = HEIGHT / CELL_HEIGHT as usize;
 const CELLS_WIDE: usize = 16 / CELL_WIDTH as usize;
 const CORNERS_WIDE: usize = CELLS_WIDE + 1;
 /// Blocks in one cell.
 const CELL_BLOCKS: usize = (CELL_WIDTH * CELL_WIDTH * CELL_HEIGHT) as usize;
+/// Blocks the lowest surface row can lie under the estimated surface.
+const LAYER_MARGIN: i32 = 14;
 /// Rows at the bottom where bedrock replaces everything, veins included.
 const BEDROCK_ROWS: usize = 5;
 
@@ -78,7 +79,7 @@ pub struct Terrain {
 }
 
 /// Chunks whose climate and cave walks stay shared between workers.
-const SHARED_CHUNKS: usize = 16_384;
+const SHARED_CHUNKS: usize = 4_096;
 
 impl Terrain {
     /// Loads the Overworld from a data root for one world seed.
@@ -285,23 +286,36 @@ impl<'a> Cells<'a> {
     fn fill_corner(&mut self, quad: &Quad<'_>, slot: usize, at: usize, sky: usize) {
         let (x, z) = (at % CORNERS_WIDE, at / CORNERS_WIDE);
         let climate = quad[z / CELLS_WIDE * 2 + x / CELLS_WIDE];
+        let (gx, gz) = (x % CELLS_WIDE, z % CELLS_WIDE);
+        let shared = climate.border(slot, gx, gz);
+        let lattice = &mut self.lattices[slot];
+        if let Some(known) = shared.and_then(OnceLock::get)
+            && known.signs_from >= sky
+        {
+            lattice.values[at] = known.values;
+            lattice.signs_from[at] = known.signs_from;
+            lattice.ready |= 1 << at;
+            return;
+        }
         let rows = Rows {
             start: f64::from(MIN_Y),
             step: f64::from(CELL_HEIGHT),
         };
-        climate.enter(
-            self.program,
-            &mut self.column,
-            x % CELLS_WIDE,
-            z % CELLS_WIDE,
-            rows,
-        );
+        climate.enter(self.program, &mut self.column, gx, gz, rows);
         self.column.sky = sky;
         let values = self
             .column
             .rows(self.program.interpolated[slot], 0..CORNER_ROWS);
-        self.lattices[slot].values[at].copy_from_slice(&values[..CORNER_ROWS]);
-        self.lattices[slot].signs_from[at] = self.column.signs_from;
+        lattice.values[at].copy_from_slice(&values[..CORNER_ROWS]);
+        lattice.signs_from[at] = self.column.signs_from;
+        if let Some(shared) = shared {
+            shared.get_or_init(|| {
+                Box::new(CornerColumn {
+                    values: lattice.values[at],
+                    signs_from: lattice.signs_from[at],
+                })
+            });
+        }
         self.lattices[slot].ready |= 1 << at;
     }
 
@@ -815,18 +829,42 @@ impl<'a> TerrainWorker<'a> {
             }
             *top = row as i32;
         }
+        let estimate_at = |lx: usize, lz: usize| {
+            let mix = |a: f32, b: f32, t: usize| a + t as f32 / 16.0 * (b - a);
+            let [nw, ne, sw, se] = estimates.map(|v| v as f32);
+            mix(mix(nw, ne, lx), mix(sw, se, lx), lz).floor() as i32
+        };
+        // Below this row every column is beneath its surface rows.
+        let lowest = estimates.into_iter().min().unwrap_or(MIN_Y) - LAYER_MARGIN;
+        let layered = if ask_deep {
+            0
+        } else {
+            (lowest - MIN_Y).clamp(0, HEIGHT as i32) as usize
+        };
+        // Rows in the layered part that still differ from block to block.
+        let mut unsettled = Vec::new();
+        for row in (0..layered).rev() {
+            match rules.deep[row] {
+                Deep::State(new) if row >= BEDROCK_ROWS => {
+                    if new != terrain.stone {
+                        for state in &mut chunk.blocks[row * COLUMNS..(row + 1) * COLUMNS] {
+                            *state = if *state == terrain.stone { new } else { *state };
+                        }
+                    }
+                }
+                _ => unsettled.push(row),
+            }
+        }
         for lz in 0..16usize {
             for lx in 0..16usize {
                 let at = column(lx, lz);
                 let (x, z) = (chunk.x * 16 + lx as i32, chunk.z * 16 + lz as i32);
-                let mix = |a: f32, b: f32, t: usize| a + t as f32 / 16.0 * (b - a);
-                let [nw, ne, sw, se] = estimates.map(|v| v as f32);
-                let estimate = mix(mix(nw, ne, lx), mix(sw, se, lx), lz).floor() as i32;
+                let estimate = estimate_at(lx, lz);
                 let slope = (
                     tops[column((lx + 1).min(15), lz)] - tops[column(lx.saturating_sub(1), lz)],
                     tops[column(lx, (lz + 1).min(15))] - tops[column(lx, lz.saturating_sub(1))],
                 );
-                let mut last = (i32::MIN, None);
+                let mut last = Between::default();
                 let mut biome = |y: i32| nearby.biome(&terrain.blur, (x, y, z), &mut last);
                 let mut spot = rules.spot(x, z, estimate, slope, &mut biome);
                 let floor_row = (spot.floor() - MIN_Y).clamp(0, HEIGHT as i32) as usize;
@@ -867,12 +905,26 @@ impl<'a> TerrainWorker<'a> {
                     } else {
                         (row - run_bottom) as i32 + 1
                     };
-                    let new = rules.block(&mut spot);
+                    let new = match rules.settled(&mut spot) {
+                        // Veins keep their blocks unless bedrock claims them.
+                        Some(new) if state != terrain.stone => {
+                            if blocks.name(new) == "minecraft:bedrock" {
+                                new
+                            } else {
+                                state
+                            }
+                        }
+                        Some(new) => new,
+                        None => rules.block(&mut spot),
+                    };
                     if new != terrain.stone {
                         chunk.blocks[index] = new;
                     }
                 }
-                for row in (0..full_to.min(tops[at] as usize)).rev() {
+                let single = (layered..full_to.min(tops[at] as usize))
+                    .rev()
+                    .chain(unsettled.iter().copied());
+                for row in single {
                     let index = row * COLUMNS + at;
                     let state = chunk.blocks[index];
                     let bare = state == terrain.stone
@@ -1011,18 +1063,47 @@ impl Nearby {
             .unwrap_or(0)
     }
 
-    /// The biome of a block. `last` remembers, for the column being walked,
-    /// the layer last looked at and its biome if all cells around agree.
-    fn biome(&self, blur: &Blur, (x, y, z): (i32, i32, i32), last: &mut (i32, Option<u16>)) -> u16 {
+    /// The biome of a block. `last` keeps what the blocks of one column
+    /// between the same cell centres have in common.
+    #[inline]
+    fn biome(&self, blur: &Blur, (x, y, z): (i32, i32, i32), last: &mut Between) -> u16 {
         let layer = (y - 2) >> 2;
-        if last.0 != layer {
+        if last.layer != layer {
             let (qx, qz) = ((x - 2) >> 2, (z - 2) >> 2);
-            let first = self.get((qx, layer, qz));
-            let same = (1..8)
-                .all(|i| self.get((qx + (i & 1), layer + (i >> 1 & 1), qz + (i >> 2))) == first);
-            *last = (layer, same.then_some(first));
+            last.layer = layer;
+            last.biomes = std::array::from_fn(|corner| {
+                let (dx, dy, dz) = offsets(corner);
+                self.get((qx + dx, layer + dy, qz + dz))
+            });
+            last.mixed = last.biomes.iter().any(|biome| *biome != last.biomes[0]);
+            if last.mixed {
+                last.corners = blur.corners(qx, layer, qz);
+            }
         }
-        last.1.unwrap_or_else(|| self.get(blur.cell(x, y, z)))
+        if last.mixed {
+            last.biomes[nearest(&last.corners, x, y, z)]
+        } else {
+            last.biomes[0]
+        }
+    }
+}
+
+/// The eight biome cells around the blocks looked at last.
+struct Between {
+    layer: i32,
+    mixed: bool,
+    biomes: [u16; 8],
+    corners: Corners,
+}
+
+impl Default for Between {
+    fn default() -> Self {
+        Self {
+            layer: i32::MIN,
+            mixed: false,
+            biomes: [0; 8],
+            corners: [[0.0; 3]; 8],
+        }
     }
 }
 
