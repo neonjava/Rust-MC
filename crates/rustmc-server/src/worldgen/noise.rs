@@ -63,14 +63,17 @@ impl<'a> Pillar<'a> {
     fn new(layer: &'a Layer, x: f64, z: f64) -> Self {
         let x = wrap(x * layer.frequency) + layer.offset[0];
         let z = wrap(z * layer.frequency) + layer.offset[2];
-        let (ix, iz) = (lattice_floor(x), lattice_floor(z));
-        let (fx, fz) = ((x - f64::from(ix)) as f32, (z - f64::from(iz)) as f32);
+        let (cell_x, cell_z) = (lattice_floor(x), lattice_floor(z));
+        let (fx, fz) = (
+            (x - f64::from(cell_x)) as f32,
+            (z - f64::from(cell_z)) as f32,
+        );
         let (sx, sz) = (smoothstep(fx), smoothstep(fz));
         Self {
             perms: &layer.perms,
-            x0: i32::from(layer.perms[(ix & 255) as usize]),
-            x1: i32::from(layer.perms[(ix.wrapping_add(1) & 255) as usize]),
-            z: iz,
+            x0: i32::from(layer.perms[(cell_x & 255) as usize]),
+            x1: i32::from(layer.perms[(cell_x.wrapping_add(1) & 255) as usize]),
+            z: cell_z,
             fx,
             fz,
             weights: [

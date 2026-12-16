@@ -52,7 +52,7 @@ pub struct TerrainChunk {
     pub blocks: Vec<State>,
     /// [`BIOME_CELLS`] biome numbers in [`biome_cell`] order.
     pub biomes: Vec<u16>,
-    /// First free y above the highest non-air block, per [`column`].
+    /// First free y above the highest non-air block, per [`column()`].
     pub surface: [i16; COLUMNS],
     /// First free y above the highest block that stops motion.
     pub ocean_floor: [i16; COLUMNS],

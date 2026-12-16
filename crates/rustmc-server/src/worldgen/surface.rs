@@ -100,7 +100,7 @@ pub struct Surface {
     pub deep: [Deep; HEIGHT],
     pub deep_biomes: BiomeSet,
     /// As `deep`, for rows above the estimated surface with more than
-    /// the surface depth and [`INNER`] solid blocks above and below them.
+    /// the surface depth and `INNER` solid blocks above and below them.
     pub inner: [Deep; HEIGHT],
     pub inner_biomes: BiomeSet,
 }
