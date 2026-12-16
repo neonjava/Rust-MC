@@ -193,7 +193,8 @@ impl Ore {
             width: 2 * (reach + span),
             height: 2 * (span + 2),
         };
-        if !shape.touches_ground(region) {
+        let (lowest, highest) = placer.ground;
+        if shape.y > highest || shape.y > lowest && !shape.touches_ground(region) {
             return false;
         }
         let scratch = &mut placer.scratch;

@@ -50,6 +50,8 @@ pub struct Placer<'r, 'w> {
     pub biomes: &'r [bool],
     /// Every biome's climate, by biome number.
     pub climates: &'r [Climate],
+    /// The lowest and highest ground of the region, as the terrain left it.
+    pub ground: (i32, i32),
     pub seed: i64,
     pub blur: Blur,
     pub scratch: &'r mut ore::Scratch,
@@ -60,6 +62,20 @@ pub struct Placer<'r, 'w> {
 impl Placer<'_, '_> {
     /// The biome number a block takes, with the blur at biome borders.
     pub fn biome(&self, x: i32, y: i32, z: i32) -> Option<u16> {
+        // The blur picks one of eight cells. Away from borders they agree.
+        let (near, far) = ((x - 2, y - 2, z - 2), (x + 2, y + 2, z + 2));
+        let first = self.region.biome(near.0, near.1, near.2);
+        let mut corners = (1..8).map(|corner| {
+            let pick = |bit: i32, near: i32, far: i32| if corner & bit != 0 { far } else { near };
+            self.region.biome(
+                pick(1, near.0, far.0),
+                pick(2, near.1, far.1),
+                pick(4, near.2, far.2),
+            )
+        });
+        if first.is_some() && corners.all(|corner| corner == first) {
+            return first;
+        }
         let (cx, cy, cz) = self.blur.cell(x, y, z);
         self.region
             .biome(cx << 2, cy << 2, cz << 2)

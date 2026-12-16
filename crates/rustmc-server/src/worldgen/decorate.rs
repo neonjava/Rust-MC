@@ -215,6 +215,7 @@ impl Decorator {
         let (x, z) = (x * 16, z * 16);
         let mut random = DecorationRandom::new(world_seed);
         let decoration_seed = random.set_decoration_seed(world_seed, x, z);
+        let ground = region.ground_range();
         let blur = Blur::new(world_seed);
         let mut scratch = ore::Scratch::default();
         let mut bubbles = Vec::new();
@@ -228,6 +229,7 @@ impl Decorator {
                 random: &mut random,
                 biomes: &entry.biomes,
                 climates: &self.climates,
+                ground,
                 seed: world_seed,
                 blur,
                 scratch: &mut scratch,

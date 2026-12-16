@@ -226,6 +226,15 @@ impl<'a> Region<'a> {
             .copied()
     }
 
+    /// The lowest and highest terrain ocean floor of all columns.
+    pub fn ground_range(&self) -> (i32, i32) {
+        let floors = self.chunks.iter().flat_map(|chunk| chunk.ocean_floor);
+        let (low, high) = floors.fold((i16::MAX, i16::MIN), |(low, high), floor| {
+            (low.min(floor), high.max(floor))
+        });
+        (low.into(), high.into())
+    }
+
     /// Which of the first `count` biome numbers occur anywhere in the region.
     pub fn biomes_present(&self, count: usize) -> Vec<bool> {
         let mut present = vec![false; count];

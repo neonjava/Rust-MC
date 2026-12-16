@@ -209,3 +209,52 @@ fn official_worlds_agree_with_each_feature() {
         );
     }
 }
+
+/// Time per decorated chunk over varied land, and the slowest features.
+#[test]
+#[ignore = "needs RUSTMC_VANILLA_DATA; run in release mode"]
+fn decoration_speed() {
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+
+    use crate::worldgen::terrain::{Terrain, TerrainWorker};
+
+    /// Chunks along one side of each sampled square.
+    const SIDE: i32 = 10;
+    let table = official_table();
+    let terrain = Terrain::load(&root(), Arc::clone(&table), 2026).expect("terrain");
+    let decorator = Decorator::load(&root(), &table, &terrain.biomes.names).expect("load");
+    let mut worker = TerrainWorker::new(&terrain);
+    let (mut total, mut chunks) = (Duration::ZERO, 0);
+    let mut each: HashMap<String, Duration> = HashMap::new();
+    for (x0, z0) in [(0, 0), (300, -200), (-900, 400), (1500, 1500)] {
+        let grounds: Vec<TerrainChunk> = (0..SIDE)
+            .flat_map(|z| (0..SIDE).map(move |x| (x0 + x, z0 + z)))
+            .map(|(x, z)| worker.generate(x, z))
+            .collect();
+        for z in 1..SIDE - 1 {
+            for x in 1..SIDE - 1 {
+                let around = std::array::from_fn(|i| {
+                    let (dx, dz) = (i as i32 % 3 - 1, i as i32 / 3 - 1);
+                    &grounds[((z + dz) * SIDE + x + dx) as usize]
+                });
+                let start = Instant::now();
+                std::hint::black_box(decorator.decorate(Region::new(&table, around), 2026));
+                total += start.elapsed();
+                chunks += 1;
+                let mut last = Instant::now();
+                decorator.run(&mut Region::new(&table, around), 2026, |entry, _| {
+                    *each.entry(entry.id.clone()).or_default() += last.elapsed();
+                    last = Instant::now();
+                });
+            }
+        }
+    }
+    let per = |time: Duration| time.as_secs_f64() * 1e6 / f64::from(chunks);
+    println!("{:.0} us per chunk on one thread", per(total));
+    let mut each: Vec<_> = each.into_iter().collect();
+    each.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
+    for (id, time) in each.iter().take(16) {
+        println!("{:7.1} us {}", per(*time), &id[10..]);
+    }
+}
