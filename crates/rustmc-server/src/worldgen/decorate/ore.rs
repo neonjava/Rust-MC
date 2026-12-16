@@ -266,6 +266,14 @@ impl Ore {
                     let first = min_z - shape.z;
                     let mut fresh = inside << first & !*visited;
                     *visited |= fresh;
+                    if self.discard <= 0.0 {
+                        // Nothing is drawn, so the row can go in one step.
+                        if let Some(band) = self.bands.iter().find(|band| band.from <= y) {
+                            placed |=
+                                region.replace_row((x, y, shape.z), fresh, &band.targets);
+                        }
+                        continue;
+                    }
                     while fresh != 0 {
                         let z = shape.z + fresh.trailing_zeros() as i32;
                         fresh &= fresh - 1;

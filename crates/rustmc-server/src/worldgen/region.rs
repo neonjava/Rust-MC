@@ -11,7 +11,7 @@
 //! chunks cannot see each other, so overlapping ones resolve by the merge
 //! rule (logs win, then the chunk's own blocks).
 
-use super::blocks::{AIR, BlockTable, State};
+use super::blocks::{AIR, BlockTable, State, StateSet};
 use super::chunk::{
     COLUMNS, HEIGHT, MAX_Y, MIN_Y, SECTION_CELLS, SECTIONS, TerrainChunk, biome_cell, cell, column,
 };
@@ -117,20 +117,70 @@ impl<'a> Region<'a> {
         // Fill the heightmaps from the state before this write.
         self.heights(slot);
         let index = cell(lx, (y - MIN_Y) as usize, lz);
-        let section = index / SECTION_CELLS;
-        let base = self.chunks[slot];
-        let cells = self.changed[slot * SECTIONS + section].get_or_insert_with(|| {
-            let mut copy = Box::new([AIR; SECTION_CELLS]);
-            let start = section * SECTION_CELLS;
-            copy.copy_from_slice(&base.blocks[start..start + SECTION_CELLS]);
-            copy
-        });
+        let cells = self.section(slot, index / SECTION_CELLS);
         if std::mem::replace(&mut cells[index % SECTION_CELLS], state) == state {
             return true;
         }
         self.writes[slot].push((index as u32, state));
         self.update_heights(slot, lx, lz, y, state);
         true
+    }
+
+    /// Replaces blocks of a row along z by the first target that accepts
+    /// them. Bit n of `wanted` stands for the block at `z + n`.
+    pub fn replace_row(
+        &mut self,
+        (x, y, z): (i32, i32, i32),
+        mut wanted: u64,
+        targets: &[(StateSet, State)],
+    ) -> bool {
+        if !(MIN_Y..MAX_Y).contains(&y) {
+            return false;
+        }
+        let row = (y - MIN_Y) as usize;
+        let mut replaced = false;
+        while wanted != 0 {
+            let start = wanted.trailing_zeros() as i32;
+            // The part of the row inside one chunk.
+            let local = (z + start) & 15;
+            let part = wanted >> start & ((1 << (16 - local)) - 1);
+            wanted &= !(part << start);
+            let Some((slot, lx, lz)) = self.locate(x, z + start) else {
+                continue;
+            };
+            self.heights(slot);
+            let first = cell(lx, row, lz);
+            let mut bits = part;
+            while bits != 0 {
+                let step = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let index = first + step * 16;
+                let cells = self.section(slot, index / SECTION_CELLS);
+                let old = &mut cells[index % SECTION_CELLS];
+                let Some((_, to)) = targets.iter().find(|(from, _)| from.contains(*old)) else {
+                    continue;
+                };
+                replaced = true;
+                if *old != *to {
+                    *old = *to;
+                    self.writes[slot].push((index as u32, *to));
+                    self.update_heights(slot, lx, lz + step, y, *to);
+                }
+            }
+        }
+        replaced
+    }
+
+    /// A section of the region for writing, copied from the terrain first.
+    #[inline]
+    fn section(&mut self, slot: usize, section: usize) -> &mut [State; SECTION_CELLS] {
+        let base = self.chunks[slot];
+        self.changed[slot * SECTIONS + section].get_or_insert_with(|| {
+            let mut copy = Box::new([AIR; SECTION_CELLS]);
+            let start = section * SECTION_CELLS;
+            copy.copy_from_slice(&base.blocks[start..start + SECTION_CELLS]);
+            copy
+        })
     }
 
     fn update_heights(&mut self, slot: usize, lx: usize, lz: usize, y: i32, state: State) {
