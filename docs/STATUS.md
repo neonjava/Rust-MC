@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 22 November 2026.
+Last updated: 16 December 2026.
 
 Progress: 1 of 9 plan phases complete (11%).
 
@@ -63,6 +63,14 @@ effort.
   each other) is covered by end-to-end tests and passed against the real 26.3
   data with a release build.
 
+- **Phase 5, vanilla-accurate terrain** (branch `feat/worldgen-engine`). A new
+  chunk engine generates the 26.3 Overworld with caves, ores, trees, plants and
+  light for the playable server (`terrain = "vanilla"`, see
+  [SERVER.md](SERVER.md)). 98.0 to 98.5% of blocks equal worlds made by the
+  official server ([PARITY.md](PARITY.md)) at about 2,600 chunks per second on
+  a laptop ([BENCHMARKS.md](BENCHMARKS.md)). Joined and looked at with the
+  real 26.3 client. Not done: structures, block entities, the Nether and End.
+
 ## Not done
 
 - Phase 1 C (persistence), D (play: movement checks, block break and place,
@@ -74,6 +82,10 @@ effort.
   changes when Phase 1 C and D merge.
 
 ## Known bugs
+
+- Fixed on `feat/worldgen-engine`: real 26.3 clients were disconnected with
+  "Invalid packet" right after joining, because their teleport confirmation
+  carries a position and rotation the server did not expect.
 
 - The CodeQL check on pull request #141 reports hard-coded keys in test code
   (fixed test vectors); they need triage before that request can merge.
