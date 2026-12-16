@@ -300,28 +300,22 @@ impl Blur {
     /// The 4x4x4 cell whose biome a block takes: of the eight cells around
     /// it, the one whose randomly shifted centre is nearest.
     pub fn cell(&self, x: i32, y: i32, z: i32) -> (i32, i32, i32) {
-        let (x, y, z) = (x - 2, y - 2, z - 2);
-        let (cx, cy, cz) = (x >> 2, y >> 2, z >> 2);
-        let part = |v: i32| f64::from(v & 3) / 4.0;
-        let (fx, fy, fz) = (part(x), part(y), part(z));
-        let mut best = (f64::INFINITY, (cx, cy, cz));
-        for corner in 0..8 {
-            let (dx, dy, dz) = (corner >> 2 & 1, corner >> 1 & 1, corner & 1);
-            let cell = (cx + dx, cy + dy, cz + dz);
-            let distance = self.distance(
-                cell,
-                fx - f64::from(dx),
-                fy - f64::from(dy),
-                fz - f64::from(dz),
-            );
-            if distance < best.0 {
-                best = (distance, cell);
-            }
-        }
-        best.1
+        let (cx, cy, cz) = ((x - 2) >> 2, (y - 2) >> 2, (z - 2) >> 2);
+        let corner = nearest(&self.corners(cx, cy, cz), x, y, z);
+        let (dx, dy, dz) = offsets(corner);
+        (cx + dx, cy + dy, cz + dz)
     }
 
-    fn distance(&self, (x, y, z): (i32, i32, i32), dx: f64, dy: f64, dz: f64) -> f64 {
+    /// The shifted centres of the eight cells around a block, the same for
+    /// all blocks between the same centres.
+    pub fn corners(&self, cx: i32, cy: i32, cz: i32) -> Corners {
+        std::array::from_fn(|corner| {
+            let (dx, dy, dz) = offsets(corner);
+            self.shift(cx + dx, cy + dy, cz + dz)
+        })
+    }
+
+    fn shift(&self, x: i32, y: i32, z: i32) -> [f64; 3] {
         let mix = |state: i64, salt: i64| {
             const FACTOR: i64 = 6_364_136_223_846_793_005;
             const OFFSET: i64 = 1_442_695_040_888_963_407;
@@ -338,10 +332,37 @@ impl Blur {
         state = mix(state, self.seed);
         let shift_y = shift(state);
         state = mix(state, self.seed);
-        let shift_z = shift(state);
-        let square = |v: f64| v * v;
-        square(dz + shift_z) + square(dy + shift_y) + square(dx + shift_x)
+        [shift_x, shift_y, shift(state)]
     }
+}
+
+/// Random shifts of eight neighbouring cell centres, by [`offsets`].
+pub type Corners = [[f64; 3]; 8];
+
+/// Cell offsets of a corner number.
+#[inline]
+pub fn offsets(corner: usize) -> (i32, i32, i32) {
+    let bit = |shift: usize| (corner >> shift & 1) as i32;
+    (bit(2), bit(1), bit(0))
+}
+
+/// The corner nearest to a block; the first one wins a tie.
+#[inline]
+pub fn nearest(corners: &Corners, x: i32, y: i32, z: i32) -> usize {
+    let part = |v: i32| f64::from((v - 2) & 3) / 4.0;
+    let (fx, fy, fz) = (part(x), part(y), part(z));
+    let square = |v: f64| v * v;
+    let mut best = (f64::INFINITY, 0);
+    for (corner, [sx, sy, sz]) in corners.iter().enumerate() {
+        let (dx, dy, dz) = offsets(corner);
+        let distance = square(fz - f64::from(dz) + sz)
+            + square(fy - f64::from(dy) + sy)
+            + square(fx - f64::from(dx) + sx);
+        if distance < best.0 {
+            best = (distance, corner);
+        }
+    }
+    best.1
 }
 
 #[cfg(test)]

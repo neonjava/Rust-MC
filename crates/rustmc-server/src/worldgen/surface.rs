@@ -211,6 +211,11 @@ impl Surface {
         self.run(&self.root, spot).unwrap_or(self.stone)
     }
 
+    /// Whether the biome at the spot's row has rules below the surface.
+    pub fn digs(&self, spot: &mut Spot<'_>) -> bool {
+        self.deep_biomes >> spot.biome() & 1 != 0
+    }
+
     fn run(&self, step: &Step, spot: &mut Spot<'_>) -> Option<State> {
         match step {
             Step::All(steps) => steps.iter().find_map(|step| self.run(step, spot)),
@@ -237,17 +242,7 @@ impl Surface {
 
     fn test(&self, test: &Test, spot: &mut Spot<'_>) -> bool {
         match test {
-            Test::Biome(set) => {
-                let biome = match spot.row_biome {
-                    Some((y, biome)) if y == spot.y => biome,
-                    _ => {
-                        let biome = (spot.biome)(spot.y);
-                        spot.row_biome = Some((spot.y, biome));
-                        biome
-                    }
-                };
-                set >> biome & 1 != 0
-            }
+            Test::Biome(set) => set >> spot.biome() & 1 != 0,
             Test::Noise {
                 noise,
                 min,
@@ -338,6 +333,18 @@ impl Surface {
 }
 
 impl Spot<'_> {
+    /// The biome at the current row.
+    fn biome(&mut self) -> u16 {
+        match self.row_biome {
+            Some((y, biome)) if y == self.y => biome,
+            _ => {
+                let biome = (self.biome)(self.y);
+                self.row_biome = Some((self.y, biome));
+                biome
+            }
+        }
+    }
+
     /// Lowest row that counts as surface.
     pub fn floor(&self) -> i32 {
         self.estimate + self.depth - SURFACE_MARGIN

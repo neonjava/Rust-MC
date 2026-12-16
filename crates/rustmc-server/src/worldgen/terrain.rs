@@ -15,7 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::aquifer::{self, Aquifer, FluidIds, Fluids, Neighbourhood};
-use super::biomes::{BiomeTable, Blur, Hints};
+use super::biomes::{BiomeTable, Blur, Corners, Hints, nearest, offsets};
 use super::blocks::{AIR, BlockTable, State, StateSet};
 use super::carve::{self, Carved, Walks};
 use super::chunk::{COLUMNS, HEIGHT, MAX_Y, MIN_Y, TerrainChunk, biome_cell, cell, column};
@@ -826,7 +826,7 @@ impl<'a> TerrainWorker<'a> {
                     tops[column((lx + 1).min(15), lz)] - tops[column(lx.saturating_sub(1), lz)],
                     tops[column(lx, (lz + 1).min(15))] - tops[column(lx, lz.saturating_sub(1))],
                 );
-                let mut last = (i32::MIN, None);
+                let mut last = Between::default();
                 let mut biome = |y: i32| nearby.biome(&terrain.blur, (x, y, z), &mut last);
                 let mut spot = rules.spot(x, z, estimate, slope, &mut biome);
                 let floor_row = (spot.floor() - MIN_Y).clamp(0, HEIGHT as i32) as usize;
@@ -861,6 +861,15 @@ impl<'a> TerrainWorker<'a> {
                         continue;
                     }
                     spot.y = MIN_Y + row as i32;
+                    if row < floor_row
+                        && let Deep::State(new) = rules.deep[row]
+                        && !rules.digs(&mut spot)
+                    {
+                        if state == terrain.stone || blocks.name(new) == "minecraft:bedrock" {
+                            chunk.blocks[index] = new;
+                        }
+                        continue;
+                    }
                     // A run reaching the world's floor has no ceiling.
                     spot.stone_below = if run_bottom == 0 {
                         i32::MAX / 2
@@ -1011,18 +1020,47 @@ impl Nearby {
             .unwrap_or(0)
     }
 
-    /// The biome of a block. `last` remembers, for the column being walked,
-    /// the layer last looked at and its biome if all cells around agree.
-    fn biome(&self, blur: &Blur, (x, y, z): (i32, i32, i32), last: &mut (i32, Option<u16>)) -> u16 {
+    /// The biome of a block. `last` keeps what the blocks of one column
+    /// between the same cell centres have in common.
+    #[inline]
+    fn biome(&self, blur: &Blur, (x, y, z): (i32, i32, i32), last: &mut Between) -> u16 {
         let layer = (y - 2) >> 2;
-        if last.0 != layer {
+        if last.layer != layer {
             let (qx, qz) = ((x - 2) >> 2, (z - 2) >> 2);
-            let first = self.get((qx, layer, qz));
-            let same = (1..8)
-                .all(|i| self.get((qx + (i & 1), layer + (i >> 1 & 1), qz + (i >> 2))) == first);
-            *last = (layer, same.then_some(first));
+            last.layer = layer;
+            last.biomes = std::array::from_fn(|corner| {
+                let (dx, dy, dz) = offsets(corner);
+                self.get((qx + dx, layer + dy, qz + dz))
+            });
+            last.mixed = last.biomes.iter().any(|biome| *biome != last.biomes[0]);
+            if last.mixed {
+                last.corners = blur.corners(qx, layer, qz);
+            }
         }
-        last.1.unwrap_or_else(|| self.get(blur.cell(x, y, z)))
+        if last.mixed {
+            last.biomes[nearest(&last.corners, x, y, z)]
+        } else {
+            last.biomes[0]
+        }
+    }
+}
+
+/// The eight biome cells around the blocks looked at last.
+struct Between {
+    layer: i32,
+    mixed: bool,
+    biomes: [u16; 8],
+    corners: Corners,
+}
+
+impl Default for Between {
+    fn default() -> Self {
+        Self {
+            layer: i32::MIN,
+            mixed: false,
+            biomes: [0; 8],
+            corners: [[0.0; 3]; 8],
+        }
     }
 }
 

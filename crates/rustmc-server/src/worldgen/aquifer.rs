@@ -109,6 +109,8 @@ pub struct Aquifer {
     /// The twelve points around the cell corner last asked for.
     corner: Option<[i32; 3]>,
     near: Near,
+    /// The pool all twelve points share, if they do.
+    shared: Option<Pool>,
 }
 
 /// Points that can be nearest to a block, in the order they are compared.
@@ -156,6 +158,7 @@ impl Default for Aquifer {
             pools: [None; CELLS],
             corner: None,
             near: Near::default(),
+            shared: None,
         }
     }
 }
@@ -211,6 +214,16 @@ impl Aquifer {
         ];
         if self.corner != Some(first) {
             self.gather(fluids, first);
+            let slots = self.near.slot;
+            let pool = self.pool(fluids, around, formulas, slots[0]);
+            let same = slots[1..]
+                .iter()
+                .all(|at| self.pool(fluids, around, formulas, *at) == pool);
+            self.shared = same.then_some(pool);
+        }
+        // Between equal pools there is never a wall.
+        if let Some(pool) = self.shared {
+            return pool.at(y);
         }
         let points = &self.near;
         let mut distances = [0i32; NEAR];
