@@ -356,7 +356,6 @@ impl DecorationRandom {
     /// Java `setSeed`: the xoroshiro delegate re-derives both halves from the
     /// single 64-bit value.
     pub fn set_seed(&mut self, seed: i64) {
-        self.spare_gaussian = None;
         self.delegate = RandomSource::from_world_seed(seed as u64);
     }
 
@@ -414,8 +413,9 @@ impl DecorationRandom {
     }
 
     /// A draw from the normal distribution by the polar method (Marsaglia and
-    /// Bray), which makes two values at a time. The spare value is dropped on
-    /// every reseed, so one feature never depends on the one before it.
+    /// Bray), which makes two values at a time. The spare value survives a
+    /// reseed, as in the game, so a feature may start with the last one of
+    /// the feature before it.
     pub fn next_gaussian(&mut self) -> f64 {
         if let Some(spare) = self.spare_gaussian.take() {
             return spare;
