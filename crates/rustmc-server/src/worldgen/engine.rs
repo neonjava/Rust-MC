@@ -21,7 +21,7 @@ use super::terrain::{Terrain, TerrainWorker};
 use crate::vanilla::feature::BlockTags;
 
 /// Finished pieces kept for chunks that may be asked for next to them.
-const KEPT_PIECES: usize = 2_048;
+const KEPT_PIECES: usize = 1_024;
 
 /// Rings of chunks around the origin searched for a place to spawn.
 const SPAWN_SEARCH: i32 = 24;
