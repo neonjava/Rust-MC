@@ -4,7 +4,7 @@
 //! behavior established under the ADR-0014 (as amended) consultation and
 //! are pinned by parity vectors recorded in `docs/PROVENANCE.md`.
 
-use crate::vanilla::random::RandomSource;
+use crate::vanilla::random::{LegacyRandom, RandomSource};
 
 /// Java: `GradientNoise.HALF_ROUND_OFF == Math.nextDown(1.6777216E7)`.
 const HALF_ROUND_OFF: f64 = 1.6777215999999996e7;
@@ -117,16 +117,28 @@ pub struct PerlinNoise {
 
 impl PerlinNoise {
     pub fn new(random: &mut RandomSource) -> Self {
-        let offset_x = random.next_double() * 256.0;
-        let offset_y = random.next_double() * 256.0;
-        let offset_z = random.next_double() * 256.0;
+        let offsets = [(); 3].map(|()| random.next_double());
+        Self::from_draws(offsets, |bound| {
+            random.next_int_bounded(bound as u32) as usize
+        })
+    }
+
+    /// The same table drawn from the older 48-bit generator.
+    pub fn new_legacy(random: &mut LegacyRandom) -> Self {
+        let offsets = [(); 3].map(|()| random.next_double());
+        Self::from_draws(offsets, |bound| {
+            random.next_int_bounded(bound as i32) as usize
+        })
+    }
+
+    fn from_draws(offsets: [f64; 3], mut below: impl FnMut(usize) -> usize) -> Self {
+        let [offset_x, offset_y, offset_z] = offsets.map(|offset| offset * 256.0);
         let mut perms = [0u8; 256];
         for (i, slot) in perms.iter_mut().enumerate() {
             *slot = i as u8;
         }
         for i in 0..256 {
-            let offset = random.next_int_bounded(256 - i as u32) as usize;
-            perms.swap(i, i + offset);
+            perms.swap(i, i + below(256 - i));
         }
         Self {
             perms,
@@ -457,26 +469,34 @@ impl NormalNoise {
     /// Instantiates the two-octave-layer Perlin stack for this noise; the
     /// caller's stream is advanced by the two positional forks.
     pub fn create(&self, random: &mut RandomSource) -> NoiseStack {
-        let first_random = random.fork_positional();
-        let second_random = random.fork_positional();
+        let forks = [random.fork_positional(), random.fork_positional()];
+        self.stack(|layer, name| PerlinNoise::new(&mut forks[layer].from_hash_of(name)))
+    }
+
+    /// The same for a noise seeded through the older 48-bit generator, whose
+    /// positional streams mix in Java's string hash of the octave's name.
+    pub fn create_legacy(&self, random: &mut LegacyRandom) -> NoiseStack {
+        let forks = [random.next_long(), random.next_long()];
+        self.stack(|layer, name| {
+            let hash = name.bytes().fold(0i32, |hash, byte| {
+                hash.wrapping_mul(31).wrapping_add(byte.into())
+            });
+            PerlinNoise::new_legacy(&mut LegacyRandom::new(forks[layer] ^ i64::from(hash)))
+        })
+    }
+
+    fn stack(&self, noise: impl Fn(usize, &str) -> PerlinNoise) -> NoiseStack {
         let mut layers = Vec::with_capacity(self.octaves.len() * 2);
         for octave in &self.octaves {
-            let seed = format!("octave_{}", octave.index);
-            let value_factor = (self.normalization_factor * octave.amplitude) as f32;
-            let mut first_source = first_random.from_hash_of(&seed);
-            layers.push(NoiseLayer {
-                noise: PerlinNoise::new(&mut first_source),
-                frequency: octave.frequency,
-                amplitude: value_factor,
-                smear_y: None,
-            });
-            let mut second_source = second_random.from_hash_of(&seed);
-            layers.push(NoiseLayer {
-                noise: PerlinNoise::new(&mut second_source),
-                frequency: octave.frequency * INPUT_FACTOR,
-                amplitude: value_factor,
-                smear_y: None,
-            });
+            let name = format!("octave_{}", octave.index);
+            for (layer, factor) in [1.0, INPUT_FACTOR].into_iter().enumerate() {
+                layers.push(NoiseLayer {
+                    noise: noise(layer, &name),
+                    frequency: octave.frequency * factor,
+                    amplitude: (self.normalization_factor * octave.amplitude) as f32,
+                    smear_y: None,
+                });
+            }
         }
         NoiseStack { layers }
     }

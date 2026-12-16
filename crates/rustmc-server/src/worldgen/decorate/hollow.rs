@@ -4,8 +4,7 @@
 //! never leaks and a room always has a floor.
 //! Done: `lake`, `geode` and the walls, chests and spawner of
 //! `monster_room`. Not done: chest loot and the mob of the spawner, which are
-//! block entity data; the geode's surface ripple uses RustMC's own seeding of
-//! its noise.
+//! block entity data.
 //!
 //! Sources: minecraft.wiki `Lake`, `Amethyst Geode`, `Monster Room`,
 //! `Configured feature` (geode defaults).
@@ -21,7 +20,7 @@ use super::provider::{
     IntProvider, Loader, StateProvider, blocks_in_order, direction_name, float_or, int_or, need,
 };
 use crate::vanilla::noise::{NoiseParameters, NormalNoise};
-use crate::vanilla::random::RandomSource;
+use crate::vanilla::random::LegacyRandom;
 use crate::world::Direction;
 use crate::worldgen::blocks::StateSet;
 use crate::worldgen::chunk::MIN_Y;
@@ -271,8 +270,8 @@ impl Geode {
             // Three heights make a tall slit rather than a round hole.
             cracks.extend([7, 5, 1].map(|up| (x + cx, y + up, z + cz)));
         }
-        let mut source = RandomSource::from_world_seed(placer.seed as u64);
-        let ripple = NormalNoise::new(&NoiseParameters::new(-4)).create(&mut source);
+        let ripple = NormalNoise::new(&NoiseParameters::new(-4))
+            .create_legacy(&mut LegacyRandom::new(placer.seed));
         let pull = |from: Pos, to: Pos, offset: f64| {
             let (a, b, c) = (from.0 - to.0, from.1 - to.1, from.2 - to.2);
             1.0 / (f64::from(a * a + b * b + c * c) + offset).sqrt()

@@ -5,9 +5,7 @@
 //! state ids here, so sampling never looks at a string.
 //! Done: the int, float and state providers the Overworld uses, references
 //! into the `block_state_provider` registry, and the [`Loader`] every parser
-//! shares. Not done: the values of the flower noises are RustMC's own, because
-//! the official seeding of those three noises is not documented; the shape
-//! (which list, which thresholds) is the documented one.
+//! shares. Not done: nothing known.
 //!
 //! Sources: the official 26.3 data files; minecraft.wiki `Configured
 //! feature/int provider`, `Block state provider`.
@@ -23,7 +21,7 @@ use super::feature::Feature;
 use super::plants::Plants;
 pub use super::predicate::Predicate;
 use crate::vanilla::noise::{NoiseParameters, NoiseStack, NormalNoise};
-use crate::vanilla::random::{DecorationRandom, RandomSource};
+use crate::vanilla::random::{DecorationRandom, LegacyRandom};
 use crate::vanilla::worldgen::read_json;
 use crate::world::Direction;
 use crate::worldgen::blocks::StateSet;
@@ -501,9 +499,8 @@ impl ProviderNoise {
         let seed = need(value, "seed")?
             .as_i64()
             .ok_or("seed is not a number")?;
-        let mut random = RandomSource::from_world_seed(seed as u64);
         Ok(Self {
-            stack: NormalNoise::new(&parameters).create(&mut random),
+            stack: NormalNoise::new(&parameters).create_legacy(&mut LegacyRandom::new(seed)),
             scale: f64::from(float_or(value, scale, 1.0)?),
         })
     }

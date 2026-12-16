@@ -308,6 +308,12 @@ impl LegacyRandom {
         self.next_bits(24) as f32 * FLOAT_UNIT
     }
 
+    /// Java: `((next(26) << 27) + next(27)) * 2^-53`.
+    pub fn next_double(&mut self) -> f64 {
+        let upper = i64::from(self.next_bits(26)) << 27;
+        upper.wrapping_add(i64::from(self.next_bits(27))) as f64 * DOUBLE_UNIT
+    }
+
     /// `WorldgenRandom.setLargeFeatureSeed`: reseed, draw two scale longs,
     /// reseed from `x·a ^ z·b ^ seed`. Returns nothing; the stream is left
     /// exactly where Java leaves it.
