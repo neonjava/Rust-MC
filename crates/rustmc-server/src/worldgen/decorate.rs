@@ -16,6 +16,7 @@ pub mod feature;
 mod frost;
 mod growth;
 mod hollow;
+mod multiface;
 mod ore;
 mod patch;
 pub mod placement;
@@ -23,6 +24,7 @@ pub mod plants;
 pub mod predicate;
 pub mod provider;
 mod schedule;
+mod sculk;
 pub mod simplex;
 pub mod tree;
 

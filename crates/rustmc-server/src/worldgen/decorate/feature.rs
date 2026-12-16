@@ -15,7 +15,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::basic::{BlockBlob, BlockColumn, Disk, SimpleBlock, Spring};
-use super::cave::{MultifaceGrowth, SculkPatch, UnderwaterMagma, Vines};
+use super::cave::{MultifaceGrowth, UnderwaterMagma, Vines};
 use super::dripstone::{LargeDripstone, Speleothem, SpeleothemCluster};
 use super::frost::{BlueIce, FreezeTopLayer, IceSpike, Iceberg};
 use super::growth::{Bamboo, Coral, HugeMushroom};
@@ -24,6 +24,7 @@ use super::ore::{self, Ore};
 use super::patch::{RootSystem, VegetationPatch};
 use super::placement::Placed;
 use super::provider::{Loader, MAX_DEPTH, float_or, int_or, kind, need, pick, weighted};
+use super::sculk::SculkPatch;
 use super::tree::{FallenTree, Tree};
 use crate::vanilla::random::DecorationRandom;
 use crate::worldgen::Region;
