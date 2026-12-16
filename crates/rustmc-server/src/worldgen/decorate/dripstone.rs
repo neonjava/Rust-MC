@@ -294,7 +294,7 @@ impl SpeleothemCluster {
                 self.spike_height(random, spot, spot.height)
             };
         }
-        let mut meeting = false;
+        let mut full = false;
         if let (Some(top), Some(bottom)) = (ceiling, floor) {
             if top - hanging <= bottom + standing {
                 // They would cross: meet somewhere between instead.
@@ -304,11 +304,10 @@ impl SpeleothemCluster {
                 hanging = top - split;
                 standing = split - 1 - bottom;
             }
-            meeting = random.next_bool()
-                && hanging > 0
-                && standing > 0
-                && hanging + standing == top - bottom - 1;
+            full = hanging > 0 && standing > 0 && hanging + standing == top - bottom - 1;
         }
+        // Drawn even where the spikes cannot meet.
+        let meeting = random.next_bool() && full;
         if let Some(top) = ceiling {
             self.spikes
                 .grow(region, (x, top - 1, z), -1, hanging, meeting);

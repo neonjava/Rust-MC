@@ -144,3 +144,68 @@ fn official_worlds_have_the_same_decoration() {
         }
     }
 }
+
+/// How many of the blocks each feature writes into its own chunk the official
+/// world also has. Needs the same variables as the test above.
+#[test]
+#[ignore = "needs RUSTMC_VANILLA_DATA, RUSTMC_CHUNK_REGISTRY and RUSTMC_REFERENCE_WORLDS"]
+fn official_worlds_agree_with_each_feature() {
+    use std::collections::BTreeMap;
+
+    use crate::chunk_adapter::RegistryTables;
+    use crate::storage::world_files::WorldFiles;
+    use crate::worldgen::chunk::{CELLS, cell};
+    use crate::worldgen::terrain::{Terrain, TerrainWorker};
+
+    let file = std::env::var_os("RUSTMC_CHUNK_REGISTRY").expect("registry");
+    let file = std::fs::read_to_string(file).expect("table");
+    let tables = RegistryTables::from_provisioned(&file).expect("tables");
+    let worlds = PathBuf::from(std::env::var_os("RUSTMC_REFERENCE_WORLDS").expect("worlds"));
+    let table = official_table();
+    let mut found: BTreeMap<(i32, i32, String), [usize; 3]> = BTreeMap::new();
+    for seed in [2026, 12345] {
+        let terrain = Terrain::load(&root(), Arc::clone(&table), seed).expect("terrain");
+        let decorator = Decorator::load(&root(), &table, &terrain.biomes.names).expect("load");
+        let mut worker = TerrainWorker::new(&terrain);
+        let files = WorldFiles::new(&worlds.join(format!("world-{seed}")));
+        for (cx, cz) in (-9..9)
+            .step_by(2)
+            .flat_map(|z| (-9..9).step_by(2).map(move |x| (x, z)))
+        {
+            let Some(official) = files.load_column(cx, cz, &tables).expect("column") else {
+                continue;
+            };
+            let around: Vec<TerrainChunk> = (-1..=1)
+                .flat_map(|dz| (-1..=1).map(move |dx| (cx + dx, cz + dz)))
+                .map(|(x, z)| worker.generate(x, z))
+                .collect();
+            let mut region = Region::new(&table, refs(&around));
+            let mut before = around[4].blocks.clone();
+            decorator.run(&mut region, seed, |entry, region| {
+                let key = (entry.step, entry.ordinal, entry.id.clone());
+                let count = found.entry(key).or_default();
+                count[2] += 1;
+                for index in 0..CELLS {
+                    let (x, row, z) = (index & 15, index >> 8, index >> 4 & 15);
+                    debug_assert_eq!(cell(x, row, z), index);
+                    let y = row as i32 + MIN_Y;
+                    let now = region.get(cx * 16 + x as i32, y, cz * 16 + z as i32);
+                    if now != before[index] {
+                        before[index] = now;
+                        count[0] += 1;
+                        let theirs = official.get(x, y, z).expect("block") as State;
+                        count[1] += usize::from(table.same_block(now, theirs));
+                    }
+                }
+            });
+        }
+    }
+    println!("step, feature, chunks run, blocks written, also official");
+    for ((step, _, id), [written, same, runs]) in found {
+        println!(
+            "{step:2} {:36} {runs:4} {written:7} {:5.1}%",
+            &id[10..],
+            same as f64 * 100.0 / written.max(1) as f64
+        );
+    }
+}

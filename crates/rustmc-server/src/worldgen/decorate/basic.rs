@@ -196,7 +196,9 @@ impl BlockColumn {
                 at.2 + self.step.2 * n,
             )
         };
-        let free = (0..total)
+        // The blocks after the first are what must be free; one that is not
+        // shortens the column by the whole rest.
+        let free = (1..=total)
             .take_while(|n| {
                 let (x, y, z) = along(*n);
                 placer.region.contains(x, y, z) && self.allowed.test(placer.region, x, y, z)

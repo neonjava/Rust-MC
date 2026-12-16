@@ -214,11 +214,13 @@ pub struct Wood<'t> {
 }
 
 impl Wood<'_> {
-    /// Turns the ground below the trunk's lowest block into soil.
+    /// Turns the ground below the trunk's lowest block into soil. A changed
+    /// block counts as the lowest part of the trunk for the decorators.
     fn soil(&self, growth: &mut Growth<'_, '_>, trunk: Pos) {
         let below = moved(trunk, 0, -1, 0);
         if let Some(state) = growth.sample(self.soil, below) {
             growth.set(below, state);
+            growth.logs.push(below);
         }
     }
 
