@@ -79,7 +79,7 @@ fn official_worlds_have_the_same_blocks() {
             &settings,
             |_, _| Lookup::New,
             move |chunk| {
-                let _ = sender.send((chunk.x, chunk.z, chunk.cells));
+                let _ = sender.send((chunk.x, chunk.z, chunk.finished));
             },
         )
         .expect("engine");
