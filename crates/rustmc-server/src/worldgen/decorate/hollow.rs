@@ -57,7 +57,8 @@ impl Lake {
     }
 
     pub fn place(&self, placer: &mut Placer<'_, '_>, (x, y, z): Pos) -> bool {
-        let y = y - LAKE_SURFACE;
+        // The position is the middle of the lake.
+        let (x, y, z) = (x - LAKE_SIZE / 2, y - LAKE_SURFACE, z - LAKE_SIZE / 2);
         if y <= MIN_Y {
             return false;
         }
