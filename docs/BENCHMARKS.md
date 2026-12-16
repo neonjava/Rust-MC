@@ -295,3 +295,44 @@ networks, or with real clients. One run per row is not enough for tail
 latencies; the worst-tick column is the largest of 1,200 ticks. Tick time grows
 faster than linearly with clustered players because each moved player is sent to
 every other one.
+
+## Chunk engine of the playable server (16 December 2026)
+
+Release build with fat LTO and `-C target-cpu=x86-64-v3`, Rust 1.98.1, Linux
+7.3.6, 13th Gen Intel Core i7-13650HX (6 performance and 8 efficiency cores,
+20 threads), 23 GiB RAM. The machine ran in its `low-power` platform profile
+with turbo off (at most 2.6 GHz), so these are not the processor's best
+numbers. Seed 2026, `terrain = "vanilla"`, nothing generated beforehand.
+
+**Engine alone** (ignored test `engine_speed`): from the request to the last
+encoded packet, including terrain, decoration, light and encoding, and the
+margin of three chunks around the view that decoration and light need.
+
+| Workers | Chunks | Chunks per second |
+| ---: | ---: | ---: |
+| 1 | 2,401 | 223 |
+| 20 | 625 | 2,030 to 2,077 |
+| 20 | 2,401 | 2,566 to 2,582 |
+
+The generator this replaces reached 115 chunks per second with 16 workers on
+the same machine, without trees or light.
+
+**Join over loopback**: one bot joins an empty world at view distance 12 and
+confirms every batch at once; time from entering play to the 625th chunk.
+CPU time and memory are the whole server process after that join.
+
+| Server | Full view | CPU time | Peak memory |
+| --- | ---: | ---: | ---: |
+| RustMC, vanilla terrain | 0.61 s | 7.4 s | 430 MB |
+| SteelMC 0.17.2 | 1.3 to 1.4 s | 22 to 26 s | 538 to 547 MB |
+| CanvasMC 26.3 build 1063 | 9.4 s | 95 s | 1,749 MB |
+| Official server 26.3 | 12.7 s | 109 s | 1,497 MB |
+| Pumpkin 0.2.0 (source of September 2026) | 35.4 s | 362 s | 364 MB |
+
+At view distance 24 RustMC delivers 2,401 chunks in 2.0 s with 852 MB; there
+the limit is one batch of at most 64 chunks per tick.
+
+What this does not show: the other servers generate or check structures and
+run mobs, redstone and more, which RustMC does not, so the comparison is of
+first loading only. Their runs were made the night before under the same
+profile, one or two runs each. Real clients also need time to build meshes.
