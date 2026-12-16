@@ -78,7 +78,7 @@ fn terrain_speed() {
             worker.generate(x, z);
         }
     }
-    let (start, side) = (Instant::now(), 12);
+    let (start, side) = (Instant::now(), 40);
     for z in 100..100 + side {
         for x in 100..100 + side {
             worker.generate(x, z);

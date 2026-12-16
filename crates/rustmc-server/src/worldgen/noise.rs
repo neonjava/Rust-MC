@@ -187,22 +187,41 @@ impl Layer {
         let pillar = Pillar::new(self, x, z);
         let mut known = i32::MIN;
         let (mut low, mut high) = (Plane::default(), Plane::default());
+        // Lattice coordinates of the whole column; wrapping is only needed
+        // far outside any world.
+        let (start, step) = (rows.start * self.frequency, rows.step * self.frequency);
+        let end = start + step * out.len() as f64;
+        let inside = wrap(start) == start && wrap(end) == end;
         for (batch, out) in out.chunks_mut(BATCH).enumerate() {
-            let first = batch * BATCH;
+            let first = (batch * BATCH) as f64;
+            let mut scaled: [f64; BATCH] =
+                std::array::from_fn(|i| start + (first + i as f64) * step);
+            let original = scaled;
+            if !inside {
+                scaled = scaled.map(wrap);
+            }
             let mut cells = [0i32; BATCH];
-            let mut alpha = [0.0f32; BATCH];
-            let mut seen = [0.0f32; BATCH];
-            for i in 0..out.len() {
-                let scaled = (rows.start + (first + i) as f64 * rows.step) * self.frequency;
-                let wrapped = wrap(scaled) + self.offset[1];
-                let cell = lattice_floor(wrapped);
-                let fraction = wrapped - f64::from(cell);
+            let mut fractions = [0.0f64; BATCH];
+            for i in 0..BATCH {
+                let position = scaled[i] + self.offset[1];
+                let cell = lattice_floor(position);
                 cells[i] = cell;
-                alpha[i] = fraction as f32;
-                seen[i] = match self.smear {
-                    Some(scale) => (fraction - smear_offset(scaled, fraction, scale)) as f32,
-                    None => fraction as f32,
-                };
+                fractions[i] = position - f64::from(cell);
+            }
+            let alpha = fractions.map(|fraction| fraction as f32);
+            let mut seen = alpha;
+            if let Some(scale) = self.smear {
+                let inverse = 1.0 / scale;
+                for i in 0..BATCH {
+                    let (y, fraction) = (original[i], fractions[i]);
+                    let limit = if y >= 0.0 && y < fraction {
+                        y
+                    } else {
+                        fraction
+                    };
+                    let steps = (limit * inverse + f64::from(1.0e-7_f32)) as i32;
+                    seen[i] = (fraction - f64::from(steps) * scale) as f32;
+                }
             }
             let mut planes = [[0.0f32; BATCH]; 4];
             for i in 0..out.len() {
