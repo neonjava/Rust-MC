@@ -269,8 +269,7 @@ impl Ore {
                     if self.discard <= 0.0 {
                         // Nothing is drawn, so the row can go in one step.
                         if let Some(band) = self.bands.iter().find(|band| band.from <= y) {
-                            placed |=
-                                region.replace_row((x, y, shape.z), fresh, &band.targets);
+                            placed |= region.replace_row((x, y, shape.z), fresh, &band.targets);
                         }
                         continue;
                     }

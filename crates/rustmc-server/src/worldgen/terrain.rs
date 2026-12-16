@@ -406,8 +406,7 @@ impl<'a> TerrainWorker<'a> {
                         let (y, z) = (bottom + dy as i32, z + dz as i32);
                         let (fluids, point) = (&terrain.fluids, &mut self.point);
                         let same = self.aquifer.row(fluids, around, point, (x, y, z));
-                        for (dx, (state, density)) in states.iter_mut().zip(densities).enumerate()
-                        {
+                        for (dx, (state, density)) in states.iter_mut().zip(densities).enumerate() {
                             *state = match same {
                                 _ if *density > 0.0 => terrain.stone,
                                 Some(open) => open,
