@@ -2,9 +2,12 @@
 
 use serde_json::{Value, json};
 
+use super::feature::{Feature, Placer};
 use super::provider::{IntProvider, Loader, Predicate, StateProvider};
+use super::{Decorator, ore, schedule};
 use crate::vanilla::feature::BlockTags;
 use crate::vanilla::random::DecorationRandom;
+use crate::worldgen::biomes::Blur;
 use crate::worldgen::chunk::COLUMNS;
 use crate::worldgen::{BlockTable, MIN_Y, Region, State, TerrainChunk};
 
@@ -224,3 +227,120 @@ fn predicates_read_the_terrain() {
 }
 
 mod official;
+
+/// A decorator over one biome with the given features in one step.
+fn decorator(table: &BlockTable, features: Value) -> Result<Decorator, String> {
+    let loader = Loader::new(table, "");
+    loader.insert(
+        "biome",
+        "minecraft:meadow",
+        json!({"temperature": 0.5, "has_precipitation": true, "features": [features]}),
+    );
+    Decorator::from_loader(&loader, &["minecraft:meadow".to_owned()])
+}
+
+#[test]
+fn features_run_in_place_and_the_same_every_time() {
+    let table = table();
+    let chunks = meadow(&table);
+    let coal = json!({"feature": {"type": "minecraft:ore", "size": 17, "targets": [{
+            "state": "minecraft:coal_ore",
+            "target": {"predicate_type": "minecraft:tag_match", "tag": "minecraft:base_stone_overworld"}}]},
+        "placement": [
+            {"type": "minecraft:count", "count": 20},
+            {"type": "minecraft:in_square"},
+            {"type": "minecraft:height_range", "height": {"type": "minecraft:uniform",
+                "min_inclusive": {"above_bottom": 0}, "max_inclusive": {"absolute": 60}}},
+            {"type": "minecraft:biome"}]});
+    let grass = json!({"feature": {"type": "minecraft:simple_block", "to_place": "minecraft:tall_grass"},
+        "placement": [
+            {"type": "minecraft:count", "count": 5},
+            {"type": "minecraft:in_square"},
+            {"type": "minecraft:heightmap", "heightmap": "MOTION_BLOCKING"},
+            {"type": "minecraft:biome"}]});
+    let decorator = decorator(&table, json!([coal, grass])).expect("decorator");
+    assert!(decorator.unsupported().is_empty());
+    assert_eq!(decorator.len(), 2);
+    let run = |seed| decorator.decorate(Region::new(&table, refs(&chunks)), seed);
+    assert_eq!(run(1), run(1));
+    assert_ne!(run(1), run(2));
+    let mut region = Region::new(&table, refs(&chunks));
+    decorator.run(&mut region, 1, |_, _| {});
+    let (mut ores, mut halves) = (0, 0);
+    let upper = table.with(state(&table, "tall_grass"), "half", "upper");
+    for z in 0..16 {
+        for x in 0..16 {
+            ores += (MIN_Y..64)
+                .filter(|y| region.get(x, *y, z) == state(&table, "coal_ore"))
+                .count();
+            if region.get(x, 64, z) == state(&table, "tall_grass") {
+                assert_eq!(region.get(x, 65, z), upper);
+                halves += 1;
+            }
+        }
+    }
+    assert!(ores > 50, "{ores} coal ores");
+    assert!((1..=5).contains(&halves), "{halves} tall grasses");
+}
+
+#[test]
+fn unknown_features_draw_nothing_and_are_named() {
+    let table = table();
+    let part = |feature: Value| json!({"feature": feature, "placement": []});
+    let overlay = part(json!({"type": "minecraft:overlay", "features": [
+        part(json!({"type": "minecraft:simple_block", "to_place": "minecraft:stone"})),
+        part(json!({"type": "minecraft:hologram"}))]}));
+    let decorator = decorator(&table, json!([overlay])).expect("decorator");
+    assert!(
+        decorator
+            .unsupported()
+            .values()
+            .any(|reason| reason.contains("hologram"))
+    );
+    let chunks = meadow(&table);
+    let drawn = decorator.decorate(Region::new(&table, refs(&chunks)), 3);
+    assert!(drawn.writes.iter().all(Vec::is_empty), "all or nothing");
+}
+
+#[test]
+fn features_are_ordered_over_all_biomes() {
+    let biome = |ids: &[&str]| vec![ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>()];
+    let order = schedule::order(&[biome(&["a", "c"]), biome(&["a", "b", "c"])]).expect("order");
+    assert_eq!(order, [["a", "b", "c"]]);
+    // The second biome contradicts the first; one of them gives way.
+    let order = schedule::order(&[biome(&["a", "b"]), biome(&["b", "a"])]).expect("order");
+    assert_eq!(order, [["b", "a"]]);
+}
+
+#[test]
+fn a_block_column_grows_into_free_space_only() {
+    let table = table();
+    let loader = Loader::new(&table, "");
+    let column = Feature::parse(
+        &json!({"type": "minecraft:block_column", "direction": "up", "prioritize_tip": true,
+            "allowed_placement": {"type": "minecraft:matching_block_tag", "tag": "minecraft:air"},
+            "layers": [{"height": 5, "provider": "minecraft:dirt"},
+                {"height": 1, "provider": "minecraft:poppy"}]}),
+        &loader,
+    )
+    .expect("column");
+    let chunks = meadow(&table);
+    let mut region = Region::new(&table, refs(&chunks));
+    region.set(4, 68, 4, state(&table, "stone"));
+    let mut placer = Placer {
+        region: &mut region,
+        random: &mut random(1),
+        biomes: &[],
+        climates: &[],
+        ground: (64, 64),
+        seed: 0,
+        blur: Blur::new(0),
+        scratch: &mut ore::Scratch::default(),
+        bubbles: &mut Vec::new(),
+    };
+    assert!(column.place(&mut placer, 4, 64, 4));
+    let found: Vec<State> = (64..69).map(|y| region.get(4, y, 4)).collect();
+    let (dirt, poppy) = (state(&table, "dirt"), state(&table, "poppy"));
+    // Three free blocks above the start: the tip stays, the rest is cut.
+    assert_eq!(found, [dirt, dirt, poppy, 0, state(&table, "stone")]);
+}
