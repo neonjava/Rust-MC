@@ -25,8 +25,9 @@ use crate::worldgen::{Region, State};
 /// The largest vein the format allows.
 const MAX_SIZE: i32 = 64;
 
-/// Rows a single point of the largest vein can reach along one axis.
-const MAX_SPAN: usize = 2 * MAX_SIZE as usize;
+/// Rows a single point of the largest vein can reach along one axis: its
+/// radius is at most half of `2 * MAX_SIZE / 16 + 1`.
+const MAX_SPAN: usize = 16;
 
 /// A replacement rule as written; only used while loading.
 enum Rule {
@@ -234,9 +235,9 @@ impl Ore {
                 let distance = (f64::from(at) + 0.5 - center) / radius;
                 distance * distance
             };
-            let rows = (max_y - min_y) as usize + 1;
-            let depth = (max_z - min_z) as usize + 1;
-            let (mut squares_y, mut squares_z) = ([0.0; MAX_SPAN], [0.0; MAX_SPAN]);
+            let rows = ((max_y - min_y) as usize + 1).min(MAX_SPAN);
+            let depth = ((max_z - min_z) as usize + 1).min(MAX_SPAN);
+            let (mut squares_y, mut squares_z) = ([0.0; MAX_SPAN], [f64::INFINITY; MAX_SPAN]);
             for (square_y, y) in squares_y[..rows].iter_mut().zip(min_y..) {
                 *square_y = square(y, cy);
             }
@@ -258,7 +259,7 @@ impl Ore {
                     };
                     let near = dx + dy;
                     let mut inside = 0u64;
-                    for (bit, dz) in squares_z[..depth].iter().enumerate() {
+                    for (bit, dz) in squares_z.iter().enumerate() {
                         inside |= u64::from(near + dz < 1.0) << bit;
                     }
                     let first = min_z - shape.z;

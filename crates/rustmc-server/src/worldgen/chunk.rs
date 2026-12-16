@@ -5,7 +5,7 @@
 //! Done: terrain storage with the two heightmaps decoration starts from.
 //! Not done: dimensions other than the Overworld's 384 blocks from y -64.
 
-use super::blocks::State;
+use super::blocks::{AIR, State};
 
 /// Lowest block y.
 pub const MIN_Y: i32 = -64;
@@ -69,6 +69,15 @@ impl TerrainChunk {
             surface: [MIN_Y as i16; COLUMNS],
             ocean_floor: [MIN_Y as i16; COLUMNS],
         }
+    }
+
+    /// Rows from the bottom up to the highest one holding anything but air.
+    pub fn used_rows(&self) -> usize {
+        let layers = self.blocks.as_chunks::<COLUMNS>().0;
+        layers
+            .iter()
+            .rposition(|layer| *layer != [AIR; COLUMNS])
+            .map_or(0, |row| row + 1)
     }
 
     /// The state at local `x`, `z` and absolute `y` inside the world.

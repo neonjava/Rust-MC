@@ -493,9 +493,10 @@ impl<'a> TerrainWorker<'a> {
         let (terrain, rules) = (self.terrain, &self.terrain.surface);
         let blocks = &terrain.blocks;
         let ask_deep = near_biomes & rules.deep_biomes != 0;
+        let used = chunk.used_rows();
         let mut tops = [0i32; COLUMNS];
         for (at, top) in tops.iter_mut().enumerate() {
-            let mut row = HEIGHT;
+            let mut row = used;
             while row > 0 && chunk.blocks[(row - 1) * COLUMNS + at] == AIR {
                 row -= 1;
             }
@@ -709,8 +710,9 @@ fn fill_cell(chunk: &mut TerrainChunk, (cx, cy, cz): Cell, state_at: impl Fn(i32
 
 /// Fills in the two heightmaps decoration starts from.
 fn measure(blocks: &BlockTable, chunk: &mut TerrainChunk) {
+    let used = chunk.used_rows();
     for at in 0..COLUMNS {
-        let mut row = HEIGHT;
+        let mut row = used;
         while row > 0 && blocks.is_air(chunk.blocks[(row - 1) * COLUMNS + at]) {
             row -= 1;
         }
