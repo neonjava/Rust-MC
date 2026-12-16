@@ -113,7 +113,7 @@ fn height(value: &Value) -> Result<IntProvider, String> {
             } else {
                 match kind {
                     "uniform" => IntProvider::Uniform(min, max),
-                    "trapezoid" => IntProvider::Trapezoid {
+                    "trapezoid" => IntProvider::HeightTrapezoid {
                         min,
                         max,
                         plateau: int_or(value, "plateau", 0)?,
