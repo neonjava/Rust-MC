@@ -117,3 +117,25 @@ fn levels_follow_the_vanilla_command_pages() {
     assert_eq!(required_level("stop"), Some(4));
     assert_eq!(required_level("nope"), None);
 }
+
+#[test]
+fn speed_takes_a_multiplier_in_range_and_an_optional_target() {
+    assert_eq!(
+        parse("speed 20"),
+        Ok(Command::Speed {
+            speed: 20.0,
+            target: None
+        })
+    );
+    assert_eq!(
+        parse("speed 0.5 @a"),
+        Ok(Command::Speed {
+            speed: 0.5,
+            target: Some(TargetSelector::AllPlayers)
+        })
+    );
+    for refused in ["speed 0", "speed 21", "speed NaN", "speed -1", "speed fast"] {
+        assert!(parse(refused).is_err(), "{refused}");
+    }
+    assert!(parse("speed").unwrap_err().starts_with("Usage: /speed"));
+}

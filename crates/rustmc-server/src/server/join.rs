@@ -16,18 +16,19 @@ use super::super::net::framing::Packet;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::preview_data::RegistryManifest;
+use crate::server::game::NORMAL_SPEED;
 
 /// The only dimension the playable server runs.
 pub const OVERWORLD: &str = "minecraft:overworld";
 /// Overworld sea level (`sea_level` of `minecraft:overworld` noise settings).
 pub const SEA_LEVEL: u32 = 63;
-/// Game Event id "Start waiting for chunks", required after every Login (play).
+/// Game Event id "Start waiting for chunks", required after every Login (play) and Respawn.
 pub const GAME_EVENT_START_WAITING_FOR_CHUNKS: u8 = 13;
 /// Default flying speed in Player Abilities ("0.05 by default").
 pub const DEFAULT_FLYING_SPEED: f32 = 0.05;
-/// Field-of-view modifier in Player Abilities: vanilla sends the player's
-/// movement speed attribute, whose default is 0.1.
-pub const DEFAULT_FOV_MODIFIER: f32 = 0.1;
+/// A player's default movement speed attribute. Vanilla sends the same value
+/// as the field-of-view modifier in Player Abilities.
+pub const DEFAULT_MOVEMENT_SPEED: f32 = 0.1;
 
 /// Player Abilities flag bits.
 pub mod ability {
@@ -183,11 +184,17 @@ pub fn respawn(game_mode: GameMode, manifest: &RegistryManifest) -> Result<Packe
     })
 }
 
-/// Player Abilities for the player's game mode.
-pub fn abilities(game_mode: GameMode) -> Packet {
-    let mut body = vec![game_mode.ability_flags()];
-    body.extend(DEFAULT_FLYING_SPEED.to_be_bytes());
-    body.extend(DEFAULT_FOV_MODIFIER.to_be_bytes());
+/// Player Abilities for the player's game mode; `speed` multiplies the
+/// normal speeds. `flying` keeps a player in the air where the mode allows
+/// it, since the client takes the flag as an order.
+pub fn abilities(game_mode: GameMode, flying: bool, speed: f32) -> Packet {
+    let mut flags = game_mode.ability_flags();
+    if flying && flags & ability::ALLOW_FLYING != 0 {
+        flags |= ability::FLYING;
+    }
+    let mut body = vec![flags];
+    body.extend((DEFAULT_FLYING_SPEED * speed).to_be_bytes());
+    body.extend((DEFAULT_MOVEMENT_SPEED * speed).to_be_bytes());
     Packet {
         id: clientbound::PLAYER_ABILITIES,
         body,
@@ -234,6 +241,17 @@ pub fn chunk_cache_center(chunk_x: i32, chunk_z: i32) -> Packet {
     }
 }
 
+/// The game event that lets the client leave its loading screen once chunks
+/// arrive. Without it the client stays there, after a respawn as after a join.
+pub fn wait_for_chunks() -> Packet {
+    let mut body = vec![GAME_EVENT_START_WAITING_FOR_CHUNKS];
+    body.extend(0f32.to_be_bytes());
+    Packet {
+        id: clientbound::GAME_EVENT,
+        body,
+    }
+}
+
 /// Synchronize Player Position with absolute coordinates.
 pub fn teleport(teleport_id: u32, position: [f64; 3], yaw: f32, pitch: f32) -> Packet {
     let mut body = Vec::new();
@@ -257,17 +275,12 @@ pub fn teleport(teleport_id: u32, position: [f64; 3], yaw: f32, pitch: f32) -> P
 pub fn join_packets(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Vec<Packet>, JoinError> {
     let chunk_x = (spawn.position[0].floor() as i32).div_euclid(16);
     let chunk_z = (spawn.position[2].floor() as i32).div_euclid(16);
-    let mut wait = vec![GAME_EVENT_START_WAITING_FOR_CHUNKS];
-    wait.extend(0f32.to_be_bytes());
     Ok(vec![
         login(spawn, manifest)?,
-        abilities(spawn.game_mode),
+        abilities(spawn.game_mode, false, NORMAL_SPEED),
         time(spawn, manifest)?,
         chunk_cache_center(chunk_x, chunk_z),
-        Packet {
-            id: clientbound::GAME_EVENT,
-            body: wait,
-        },
+        wait_for_chunks(),
         teleport(spawn.teleport_id, spawn.position, spawn.yaw, spawn.pitch),
     ])
 }

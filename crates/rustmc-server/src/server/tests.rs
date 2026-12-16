@@ -1,6 +1,8 @@
 //! End-to-end tests of the playable server over real loopback sockets, with
 //! a minimal client written from the same protocol facts.
 
+mod speed;
+
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::Mutex;
@@ -67,7 +69,8 @@ const REGISTRIES_REPORT: &str = r#"{
     "minecraft:entity_type": { "entries": {
         "minecraft:item": { "protocol_id": 72 },
         "minecraft:player": { "protocol_id": 159 }
-    } }
+    } },
+    "minecraft:attribute": { "entries": { "minecraft:movement_speed": { "protocol_id": 26 } } }
 }"#;
 
 /// Players join test servers in Creative so they can place and break blocks
@@ -992,6 +995,12 @@ fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
         health.body[..4],
         20f32.to_be_bytes(),
         "full health after respawn"
+    );
+    let wait = receive_until(&mut client, play::clientbound::GAME_EVENT);
+    assert_eq!(
+        wait.body[0],
+        crate::server::join::GAME_EVENT_START_WAITING_FOR_CHUNKS,
+        "the client may leave its loading screen"
     );
     let position = receive_until(&mut client, play::clientbound::PLAYER_POSITION);
     let (_, n) = read_varint(&position.body).unwrap().unwrap();
