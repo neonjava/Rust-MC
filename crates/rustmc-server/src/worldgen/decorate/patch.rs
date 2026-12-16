@@ -151,8 +151,8 @@ impl VegetationPatch {
         (x, y, z): Pos,
         depth: i32,
     ) -> bool {
+        let mut y = y;
         for n in 0..depth {
-            let y = y + self.toward * n;
             let old = region.get(x, y, z);
             let Some(new) = self.ground.sample(region, random, x, y, z) else {
                 return n != 0;
@@ -164,6 +164,8 @@ impl VegetationPatch {
                 return n != 0;
             }
             region.set(x, y, z, new);
+            // Ground that was there already is not passed.
+            y += self.toward;
         }
         true
     }
