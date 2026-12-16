@@ -394,23 +394,32 @@ impl<'a> TerrainWorker<'a> {
                         chunk.x * 16 + cx as i32 * CELL_WIDTH,
                         chunk.z * 16 + cz as i32 * CELL_WIDTH,
                     );
-                    for (i, density) in values.iter().enumerate() {
-                        let (dx, dz, dy) = (i & 3, i >> 2 & 3, i >> 4);
-                        let state = if *density > 0.0 {
-                            terrain.stone
-                        } else {
-                            self.aquifer.fill(
-                                &terrain.fluids,
-                                around,
-                                &mut self.point,
-                                (x + dx as i32, bottom + dy as i32, z + dz as i32),
-                                *density,
-                                terrain.stone,
-                            )
-                        };
-                        if state != AIR {
-                            let row = cy * CELL_HEIGHT as usize + dy;
-                            chunk.blocks[cell(cx * 4 + dx, row, cz * 4 + dz)] = state;
+                    const RUN: usize = CELL_WIDTH as usize;
+                    for (run, densities) in values.as_chunks::<RUN>().0.iter().enumerate() {
+                        let (dz, dy) = (run % RUN, run / RUN);
+                        let start = cell(cx * RUN, cy * CELL_HEIGHT as usize + dy, cz * RUN + dz);
+                        let states = &mut chunk.blocks[start..start + RUN];
+                        if densities.iter().all(|density| *density > 0.0) {
+                            states.fill(terrain.stone);
+                            continue;
+                        }
+                        let (y, z) = (bottom + dy as i32, z + dz as i32);
+                        let (fluids, point) = (&terrain.fluids, &mut self.point);
+                        let same = self.aquifer.row(fluids, around, point, (x, y, z));
+                        for (dx, (state, density)) in states.iter_mut().zip(densities).enumerate()
+                        {
+                            *state = match same {
+                                _ if *density > 0.0 => terrain.stone,
+                                Some(open) => open,
+                                None => self.aquifer.fill(
+                                    fluids,
+                                    around,
+                                    point,
+                                    (x + dx as i32, y, z),
+                                    *density,
+                                    terrain.stone,
+                                ),
+                            };
                         }
                     }
                 }

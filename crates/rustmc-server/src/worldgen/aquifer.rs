@@ -230,28 +230,11 @@ impl Aquifer {
         density: f32,
         stone: State,
     ) -> State {
-        let sea = fluids.sea(y);
-        if y > self.open_above {
-            return sea.at(y);
-        }
-        if sea.at(y) == fluids.lava {
-            return fluids.lava;
-        }
-        let first = [
-            ((x - 5) >> 4) - self.origin_x,
-            ((y + 1 - LOWEST * CELL_Y) as u32 / CELL_Y as u32) as i32 - 1,
-            ((z - 5) >> 4) - self.origin_z,
-        ];
-        let place = (first[0] & 1 | (first[1] & 1) << 1 | (first[2] & 1) << 2) as usize;
-        let key = key_of(first, x, y, z);
-        if self.boxes[place].key != key {
-            self.boxes[place] = self.gather(fluids, around, formulas, key, first, [x, y, z]);
-        }
+        let place = match self.look(fluids, around, formulas, (x, y, z)) {
+            Ok(state) => return state,
+            Err(place) => place,
+        };
         let points = &self.boxes[place];
-        // Between equal pools there is never a wall.
-        if let Some(pool) = points.shared {
-            return pool.at(y);
-        }
         let mut distances = [i32::MAX; NEAR];
         for (i, distance) in distances.iter_mut().enumerate().take(points.count) {
             let (ox, oy, oz) = (points.x[i] - x, points.y[i] - y, points.z[i] - z);
@@ -303,6 +286,54 @@ impl Aquifer {
         held
     }
 
+    /// What the empty ones of four blocks along x from a multiple of four
+    /// hold, if it is the same for all of them without a closer look.
+    #[inline]
+    pub fn row(
+        &mut self,
+        fluids: &Fluids,
+        around: &Neighbourhood<'_>,
+        formulas: &mut Column<'_>,
+        (x, y, z): (i32, i32, i32),
+    ) -> Option<State> {
+        // The second run of a chunk is cut by a border between point cells.
+        if x & 15 == 4 {
+            return None;
+        }
+        self.look(fluids, around, formulas, (x, y, z)).ok()
+    }
+
+    /// What an empty block holds where no two different pools are near, or
+    /// the place in `boxes` of the points that decide.
+    #[inline]
+    fn look(
+        &mut self,
+        fluids: &Fluids,
+        around: &Neighbourhood<'_>,
+        formulas: &mut Column<'_>,
+        (x, y, z): (i32, i32, i32),
+    ) -> Result<State, usize> {
+        let sea = fluids.sea(y);
+        if y > self.open_above {
+            return Ok(sea.at(y));
+        }
+        if sea.at(y) == fluids.lava {
+            return Ok(fluids.lava);
+        }
+        let first = [
+            ((x - 5) >> 4) - self.origin_x,
+            ((y + 1 - LOWEST * CELL_Y) as u32 / CELL_Y as u32) as i32 - 1,
+            ((z - 5) >> 4) - self.origin_z,
+        ];
+        let place = (first[0] & 1 | (first[1] & 1) << 1 | (first[2] & 1) << 2) as usize;
+        let key = key_of(first, x, y, z);
+        if self.boxes[place].key != key {
+            self.boxes[place] = self.gather(fluids, around, formulas, key, first, [x, y, z]);
+        }
+        // Between equal pools there is never a wall.
+        self.boxes[place].shared.map(|pool| pool.at(y)).ok_or(place)
+    }
+
     /// The points that can be among the nearest for blocks of a box.
     fn gather(
         &mut self,
@@ -314,27 +345,27 @@ impl Aquifer {
         block: [i32; 3],
     ) -> Near {
         let low = block.map(|v| v & -BOX);
-        let mut points = [[0i32; 3]; NEAR];
+        let mut points = [[0i32; NEAR]; 3];
         let mut slots = [0usize; NEAR];
-        // Least squared distance of each point to any block of the box, and
-        // the greatest one of the point that is nearest by that measure.
-        let mut least = [0i32; NEAR];
-        let mut nearest = i32::MAX;
         for i in 0..NEAR {
             let (dx, dy, dz) = ((i / 6) as i32, (i / 2 % 3) as i32, (i % 2) as i32);
             slots[i] = self.slot(first[0] + dx, first[1] + dy, first[2] + dz);
-            points[i] = self.point(fluids, slots[i]);
-            let mut most = 0;
-            for axis in 0..3 {
-                let low = low[axis] - points[i][axis];
+            [points[0][i], points[1][i], points[2][i]] = self.point(fluids, slots[i]);
+        }
+        // Least and greatest squared distance of each point to any block of
+        // the box.
+        let (mut least, mut most) = ([0i32; NEAR], [0i32; NEAR]);
+        for (points, low) in points.iter().zip(low) {
+            for i in 0..NEAR {
+                let low = low - points[i];
                 let high = low + BOX - 1;
                 let near = low.max(-high).max(0);
                 let far = low.abs().max(high.abs());
                 least[i] += near * near;
-                most += far * far;
+                most[i] += far * far;
             }
-            nearest = nearest.min(most);
         }
+        let nearest = most.into_iter().min().unwrap_or(i32::MAX);
         let mut found = Near {
             key,
             ..Near::default()
@@ -342,7 +373,9 @@ impl Aquifer {
         for i in 0..NEAR {
             if least[i] < nearest.saturating_add(THIRD_RANGE) {
                 let at = found.count;
-                [found.x[at], found.y[at], found.z[at]] = points[i];
+                found.x[at] = points[0][i];
+                found.y[at] = points[1][i];
+                found.z[at] = points[2][i];
                 found.slot[at] = slots[i];
                 found.count += 1;
             }
