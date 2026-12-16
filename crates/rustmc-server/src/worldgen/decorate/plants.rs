@@ -6,7 +6,7 @@
 //! Done: the plants, saplings, mushrooms, corals, hanging and attached blocks
 //! the Overworld places; two-block plants; waterlogging of what is placed in
 //! water; the side growth of pale moss carpets. Not done: light levels, so
-//! mushrooms count every place as dark, as they do before light exists.
+//! mushrooms count every place as bright, as official worlds suggest.
 //!
 //! Sources: the official 26.3 block tags; minecraft.wiki `Flower`, `Sapling`,
 //! `Sugar Cane`, `Cactus`, `Dead Bush`, `Seagrass`, `Kelp`, `Lily Pad`,
@@ -294,8 +294,8 @@ impl Plants {
             }
             Some(Needs::BigDripleaf) => self.big_dripleaf.contains(below()),
             Some(Needs::Mushroom) => {
-                let ground = below();
-                self.mushroom.contains(ground) || blocks.is_opaque(ground)
+                // Places count as bright until light exists.
+                self.mushroom.contains(below())
             }
             Some(Needs::SnowLayer) => {
                 let ground = below();

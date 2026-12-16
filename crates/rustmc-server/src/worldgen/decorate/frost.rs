@@ -38,6 +38,16 @@ fn named(loader: &Loader<'_>, name: &str) -> Result<State, String> {
         .parse(&Value::from(format!("minecraft:{name}")))
 }
 
+/// More than height ever takes from a temperature: 0.05 per 40 blocks.
+const MOST_COOLING: f32 = 0.35;
+
+impl Climate {
+    /// Whether any height or place of the biome can be cold enough.
+    fn may_freeze(&self) -> bool {
+        self.frozen || self.temperature < FREEZING + MOST_COOLING
+    }
+}
+
 /// The temperature at a block position.
 fn temperature(climate: Climate, (x, y, z): Pos) -> f32 {
     let mut base = climate.temperature;
@@ -87,7 +97,9 @@ impl FreezeTopLayer {
                 let climate = placer
                     .biome(x, y, z)
                     .and_then(|biome| placer.climates.get(usize::from(biome)).copied());
-                let Some(climate) = climate else { continue };
+                let Some(climate) = climate.filter(|climate| climate.may_freeze()) else {
+                    continue;
+                };
                 let region = &mut *placer.region;
                 let blocks = region.blocks;
                 if region.get(x, y - 1, z) == self.water

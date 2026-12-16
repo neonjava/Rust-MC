@@ -72,7 +72,6 @@ pub struct Terrain {
     uncarvable: StateSet,
     world_seed: i64,
     stone: State,
-    cave_air: State,
     climates: ShardedBoundedCache<(i32, i32), Arc<Climate>>,
     walks: ShardedBoundedCache<(i32, i32), Arc<Walks>>,
 }
@@ -175,7 +174,6 @@ impl Terrain {
             uncarvable: blocks.tag("minecraft:uncarvable"),
             world_seed,
             stone,
-            cave_air: state("minecraft:cave_air")?,
             climates: ShardedBoundedCache::new(SHARED_CHUNKS),
             walks: ShardedBoundedCache::new(SHARED_CHUNKS),
             biomes,
@@ -685,7 +683,7 @@ impl<'a> TerrainWorker<'a> {
                     if new == terrain.stone {
                         continue;
                     }
-                    chunk.blocks[index] = if new == AIR { terrain.cave_air } else { new };
+                    chunk.blocks[index] = new;
                     // Dirt laid bare under carved turf grows over again.
                     if let (Some(turf), true) = (turf, row > 0)
                         && chunk.blocks[index - COLUMNS] == dirt
