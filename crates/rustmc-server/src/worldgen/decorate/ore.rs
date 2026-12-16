@@ -220,9 +220,10 @@ impl Ore {
         scratch: &mut Scratch,
     ) -> bool {
         let Scratch { points, visited } = scratch;
-        let cells = (shape.width * shape.height * shape.width) as usize;
+        // One word per row along z, whose length the size limit keeps small.
+        let words = (shape.width * shape.height) as usize;
         visited.clear();
-        visited.resize(cells.div_ceil(64), 0);
+        visited.resize(words, 0);
         let mut placed = false;
         for &[cx, cy, cz, radius] in points.iter().filter(|point| point[3] >= 0.0) {
             let low = |center: f64, edge: i32| ((center - radius).floor() as i32).max(edge);
@@ -251,15 +252,21 @@ impl Ore {
                     if dx + dy >= 1.0 || !(MIN_Y..MAX_Y).contains(&y) {
                         continue;
                     }
-                    for (dz, z) in squares_z[..depth].iter().zip(min_z..) {
-                        if dx + dy + dz >= 1.0 {
-                            continue;
-                        }
-                        let cell = shape.cell(x, y, z);
-                        if cell >= cells || visited[cell / 64] >> (cell % 64) & 1 != 0 {
-                            continue;
-                        }
-                        visited[cell / 64] |= 1 << (cell % 64);
+                    let word = ((y - shape.y) * shape.width + x - shape.x) as usize;
+                    let Some(visited) = visited.get_mut(word) else {
+                        continue;
+                    };
+                    let near = dx + dy;
+                    let mut inside = 0u64;
+                    for (bit, dz) in squares_z[..depth].iter().enumerate() {
+                        inside |= u64::from(near + dz < 1.0) << bit;
+                    }
+                    let first = min_z - shape.z;
+                    let mut fresh = inside << first & !*visited;
+                    *visited |= fresh;
+                    while fresh != 0 {
+                        let z = shape.z + fresh.trailing_zeros() as i32;
+                        fresh &= fresh - 1;
                         placed |= self.replace(region, random, (x, y, z));
                     }
                 }
@@ -310,11 +317,6 @@ impl Box3 {
             (self.z..=self.z + self.width)
                 .any(|z| self.y <= region.height(HeightmapKind::OceanFloorWg, x, z))
         })
-    }
-
-    #[inline]
-    fn cell(&self, x: i32, y: i32, z: i32) -> usize {
-        ((x - self.x) + ((y - self.y) + (z - self.z) * self.height) * self.width) as usize
     }
 }
 

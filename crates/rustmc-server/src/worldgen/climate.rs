@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 use super::biomes::{BiomeTable, Hints, quantize};
 use super::chunk::{BIOME_CELLS, HEIGHT, MIN_Y, biome_cell};
 use super::noise::Rows;
-use super::program::{Column, Id, Program};
+use super::program::{CELL_HEIGHT, Column, Id, Program};
 use super::surface::BiomeSet;
 
 /// Grid columns along one side of a chunk.
@@ -44,7 +44,23 @@ pub struct Climate {
     /// Estimated surface height per grid column.
     pub surface: [i32; GRID * GRID],
     biomes: OnceLock<Box<ChunkBiomes>>,
+    /// Corner values of interpolated formulas on the north and west border,
+    /// which the neighbours there need as well.
+    border: Vec<OnceLock<Box<Corners>>>,
 }
+
+/// One column of corner values of an interpolated formula.
+#[derive(Debug)]
+pub struct Corners {
+    pub values: [f32; CORNER_ROWS],
+    /// First row whose value only carries the right sign.
+    pub signs_from: usize,
+}
+
+/// Corner rows in a column of cells.
+pub const CORNER_ROWS: usize = HEIGHT / CELL_HEIGHT as usize + 1;
+/// Grid columns on the north and west border of a chunk.
+const BORDER: usize = 2 * GRID - 1;
 
 /// The biome cells of a chunk and the set of biomes among them.
 #[derive(Debug)]
@@ -82,6 +98,9 @@ impl Climate {
             kept,
             surface,
             biomes: OnceLock::new(),
+            border: (0..BORDER * program.interpolated.len())
+                .map(|_| OnceLock::new())
+                .collect(),
         }
     }
 
@@ -110,6 +129,16 @@ impl Climate {
         for (id, value) in program.kept.iter().zip(self.values(gx, gz)) {
             column.preset(*id, *value);
         }
+    }
+
+    /// The shared place for corner values, if the grid column has one.
+    pub fn border(&self, slot: usize, gx: usize, gz: usize) -> Option<&OnceLock<Box<Corners>>> {
+        let at = match (gx, gz) {
+            (gx, 0) => gx,
+            (0, gz) => GRID - 1 + gz,
+            _ => return None,
+        };
+        self.border.get(slot * BORDER + at)
     }
 
     /// The chunk's biomes if they were worked out already.
