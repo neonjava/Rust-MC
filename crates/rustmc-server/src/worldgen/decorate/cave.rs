@@ -224,6 +224,7 @@ impl UnderwaterMagma {
                         && SIDES.iter().all(|(dx, dz)| closed(x + dx, y, z + dz))
                     {
                         any |= region.set(x, y, z, self.magma);
+                        placer.bubbles.push((x, y + 1, z));
                     }
                 }
             }

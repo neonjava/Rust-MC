@@ -42,7 +42,7 @@ use self::placement::Placed;
 use self::provider::{Loader, float_or, need};
 use super::biomes::Blur;
 use super::region::Decoration;
-use super::{BlockTable, MIN_Y, Region};
+use super::{BlockTable, MIN_Y, Region, State};
 use crate::vanilla::random::DecorationRandom;
 
 /// A placed feature at its place in the order.
@@ -64,6 +64,8 @@ pub struct Decorator {
     /// Per biome number, one bit for each entry it runs.
     runs: Vec<Vec<u64>>,
     climates: Vec<Climate>,
+    /// Still water, and the column of bubbles magma turns it into.
+    bubbles: Option<(State, State)>,
     unsupported: BTreeMap<String, String>,
 }
 
@@ -159,6 +161,11 @@ impl Decorator {
             entries,
             runs,
             climates,
+            bubbles: loader
+                .blocks
+                .default_state("minecraft:water")
+                .zip(loader.blocks.default_state("minecraft:bubble_column"))
+                .map(|(water, column)| (water, loader.blocks.with(column, "drag", "true"))),
             unsupported: loader.unsupported.borrow().clone(),
         })
     }
@@ -210,6 +217,7 @@ impl Decorator {
         let decoration_seed = random.set_decoration_seed(world_seed, x, z);
         let blur = Blur::new(world_seed);
         let mut scratch = ore::Scratch::default();
+        let mut bubbles = Vec::new();
         for (index, entry) in self.entries.iter().enumerate() {
             if wanted[index / 64] >> (index % 64) & 1 == 0 {
                 continue;
@@ -223,9 +231,17 @@ impl Decorator {
                 seed: world_seed,
                 blur,
                 scratch: &mut scratch,
+                bubbles: &mut bubbles,
             };
             entry.feature.place(&mut placer, x, MIN_Y, z);
             after(entry, region);
+        }
+        if let Some((water, column)) = self.bubbles {
+            for (x, mut y, z) in bubbles {
+                while region.get(x, y, z) == water && region.set(x, y, z, column) {
+                    y += 1;
+                }
+            }
         }
     }
 }

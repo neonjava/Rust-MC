@@ -53,6 +53,8 @@ pub struct Placer<'r, 'w> {
     pub seed: i64,
     pub blur: Blur,
     pub scratch: &'r mut ore::Scratch,
+    /// Magma placed under water, where bubbles rise once all else is placed.
+    pub bubbles: &'r mut Vec<Pos>,
 }
 
 impl Placer<'_, '_> {
