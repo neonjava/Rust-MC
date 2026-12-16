@@ -581,13 +581,19 @@ fn players_and_journaled_edits_survive_a_restart() {
     drop(TempDir(dir));
 }
 
-/// Joins `name` and confirms the first teleport.
+/// Joins `name` and confirms the first teleport as the official client does:
+/// with the position and rotation it ended up at after the id.
 fn join_playing(address: SocketAddr, name: &str) -> Client {
     let mut client = Client::connect(address);
     client.handshake(intent::LOGIN);
     client.hello(name);
     client.finish_login();
-    client.send(play::serverbound::ACCEPT_TELEPORTATION, &[1]);
+    let mut confirmation = vec![1];
+    for value in spawn_position(&mut client) {
+        confirmation.extend(value.to_be_bytes());
+    }
+    confirmation.extend([0.0f32; 2].into_iter().flat_map(f32::to_be_bytes));
+    client.send(play::serverbound::ACCEPT_TELEPORTATION, &confirmation);
     client
 }
 

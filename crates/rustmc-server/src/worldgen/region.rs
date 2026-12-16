@@ -135,10 +135,9 @@ impl<'a> Region<'a> {
 
     fn update_heights(&mut self, slot: usize, lx: usize, lz: usize, y: i32, state: State) {
         let at = column(lx, lz);
-        let buried = |maps: &Box<[[i16; COLUMNS]; LIVE.len()]>| {
-            maps.iter().all(|map| y + 1 < i32::from(map[at]))
-        };
-        if self.heights[slot].as_ref().is_some_and(buried) {
+        let buried =
+            |maps: &[[i16; COLUMNS]; LIVE.len()]| maps.iter().all(|map| y + 1 < i32::from(map[at]));
+        if self.heights[slot].as_deref().is_some_and(buried) {
             return;
         }
         for (map, kind) in LIVE.into_iter().enumerate() {

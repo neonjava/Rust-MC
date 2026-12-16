@@ -72,7 +72,7 @@ fn the_blur_stays_within_the_neighbouring_cells_and_is_stable() {
     for x in -40..40 {
         let (cx, cy, cz) = blur.cell(x, 70, x * 3);
         assert!(
-            (cx - (x >> 2)).abs() <= 1 && (cy - 17).abs() <= 1 && (cz - (x * 3 >> 2)).abs() <= 1
+            (cx - (x >> 2)).abs() <= 1 && (cy - 17).abs() <= 1 && (cz - ((x * 3) >> 2)).abs() <= 1
         );
         assert_eq!(blur.cell(x, 70, x * 3), (cx, cy, cz));
         moved += i32::from(cx != x >> 2);

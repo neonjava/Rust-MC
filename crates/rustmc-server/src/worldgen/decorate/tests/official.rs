@@ -154,7 +154,7 @@ fn official_worlds_agree_with_each_feature() {
 
     use crate::chunk_adapter::RegistryTables;
     use crate::storage::world_files::WorldFiles;
-    use crate::worldgen::chunk::{CELLS, cell};
+    use crate::worldgen::chunk::cell;
     use crate::worldgen::terrain::{Terrain, TerrainWorker};
 
     let file = std::env::var_os("RUSTMC_CHUNK_REGISTRY").expect("registry");
@@ -185,13 +185,13 @@ fn official_worlds_agree_with_each_feature() {
                 let key = (entry.step, entry.ordinal, entry.id.clone());
                 let count = found.entry(key).or_default();
                 count[2] += 1;
-                for index in 0..CELLS {
+                for (index, old) in before.iter_mut().enumerate() {
                     let (x, row, z) = (index & 15, index >> 8, index >> 4 & 15);
                     debug_assert_eq!(cell(x, row, z), index);
                     let y = row as i32 + MIN_Y;
                     let now = region.get(cx * 16 + x as i32, y, cz * 16 + z as i32);
-                    if now != before[index] {
-                        before[index] = now;
+                    if now != *old {
+                        *old = now;
                         count[0] += 1;
                         let theirs = official.get(x, y, z).expect("block") as State;
                         count[1] += usize::from(table.same_block(now, theirs));

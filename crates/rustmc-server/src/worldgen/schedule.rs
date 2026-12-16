@@ -141,7 +141,7 @@ impl<T: Clone> Schedule<T> {
     }
 
     /// Takes the most urgent task whose inputs are all there.
-    pub fn next(&mut self) -> Option<Task<T>> {
+    pub fn take(&mut self) -> Option<Task<T>> {
         let Reverse((_, Reverse(stage), position)) = self.ready.pop()?;
         let inputs = needs(position, stage)
             .iter()

@@ -12,33 +12,32 @@
 //! `crate::vanilla::generator` and worlds made by the official server.
 
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
+
+mod cells;
+mod nearby;
+
+use cells::{CELL_BLOCKS, CELLS_HIGH, CELLS_WIDE, Cell, Cells, Quad};
+use nearby::{Between, Nearby};
 
 use super::aquifer::{self, Aquifer, FluidIds, Fluids, Neighbourhood};
-use super::biomes::{BiomeTable, Blur, Corners, Hints, nearest, offsets};
+use super::biomes::{BiomeTable, Blur, Hints};
 use super::blocks::{AIR, BlockTable, State, StateSet};
 use super::carve::{self, Carved, Walks};
-use super::chunk::{COLUMNS, HEIGHT, MAX_Y, MIN_Y, TerrainChunk, biome_cell, cell, column};
-use super::climate::{CORNER_ROWS, Climate, ClimateIds, Corners as CornerColumn};
+use super::chunk::{COLUMNS, HEIGHT, MAX_Y, MIN_Y, TerrainChunk, cell, column};
+use super::climate::{CORNER_ROWS, Climate, ClimateIds};
 use super::noise::Rows;
-use super::program::{CELL_HEIGHT, CELL_WIDTH, Column, Compiler, Id, Op, Program};
+use super::program::{CELL_HEIGHT, CELL_WIDTH, Column, Compiler, Id, Program};
 use super::surface::{BiomeSet, Deep, Surface};
 use crate::vanilla::aquifer::Fluid;
 use crate::vanilla::biome::BiomePlacement;
 use crate::vanilla::cache::ShardedBoundedCache;
 use crate::vanilla::carver::{Carver, CarverContext, CarverData};
-use crate::vanilla::density::{BinaryKind, UnaryKind};
 use crate::vanilla::feature::HeightmapKind;
 use crate::vanilla::random::PositionalRandomFactory;
 use crate::vanilla::surface::{Rule, SurfaceRules};
 use crate::vanilla::worldgen::WorldgenData;
 
-/// Cells along each axis of a chunk.
-const CELLS_HIGH: usize = HEIGHT / CELL_HEIGHT as usize;
-const CELLS_WIDE: usize = 16 / CELL_WIDTH as usize;
-const CORNERS_WIDE: usize = CELLS_WIDE + 1;
-/// Blocks in one cell.
-const CELL_BLOCKS: usize = (CELL_WIDTH * CELL_WIDTH * CELL_HEIGHT) as usize;
 /// Blocks the lowest surface row can lie under the estimated surface.
 const LAYER_MARGIN: i32 = 14;
 /// Rows at the bottom where bedrock replaces everything, veins included.
@@ -233,339 +232,12 @@ fn collect_veins(
     Ok(())
 }
 
-/// Corner values of one interpolated formula over a chunk.
-struct Lattice {
-    values: [[f32; CORNER_ROWS]; CORNERS_WIDE * CORNERS_WIDE],
-    /// First row whose value only carries the right sign, per corner column.
-    signs_from: [usize; CORNERS_WIDE * CORNERS_WIDE],
-    ready: u32,
-}
-
-/// Evaluates block values of formulas inside one chunk.
-struct Cells<'a> {
-    program: &'a Program,
-    column: Column<'a>,
-    lattices: Vec<Lattice>,
-    /// Corner rows from here up belong to open air only.
-    sky_row: usize,
-}
-
-/// Cell position: x, y and z in cells.
-type Cell = (usize, usize, usize);
-type Block128 = [f32; CELL_BLOCKS];
-
-/// The climates of the chunk and its eastern, southern and diagonal
-/// neighbours, indexed `dz * 2 + dx`.
-type Quad<'c> = [&'c Climate; 4];
-
-impl<'a> Cells<'a> {
-    fn new(program: &'a Program) -> Self {
-        Self {
-            program,
-            column: Column::new(program),
-            lattices: program
-                .interpolated
-                .iter()
-                .map(|_| Lattice {
-                    values: [[0.0; CORNER_ROWS]; CORNERS_WIDE * CORNERS_WIDE],
-                    signs_from: [usize::MAX; CORNERS_WIDE * CORNERS_WIDE],
-                    ready: 0,
-                })
-                .collect(),
-            sky_row: CORNER_ROWS,
-        }
-    }
-
-    fn enter(&mut self, sky_row: usize) {
-        self.sky_row = sky_row;
-        for lattice in &mut self.lattices {
-            lattice.ready = 0;
-        }
-    }
-
-    fn fill_corner(&mut self, quad: &Quad<'_>, slot: usize, at: usize, sky: usize) {
-        let (x, z) = (at % CORNERS_WIDE, at / CORNERS_WIDE);
-        let climate = quad[z / CELLS_WIDE * 2 + x / CELLS_WIDE];
-        let (gx, gz) = (x % CELLS_WIDE, z % CELLS_WIDE);
-        let shared = climate.border(slot, gx, gz);
-        let lattice = &mut self.lattices[slot];
-        if let Some(known) = shared.and_then(OnceLock::get)
-            && known.signs_from >= sky
-        {
-            lattice.values[at] = known.values;
-            lattice.signs_from[at] = known.signs_from;
-            lattice.ready |= 1 << at;
-            return;
-        }
-        let rows = Rows {
-            start: f64::from(MIN_Y),
-            step: f64::from(CELL_HEIGHT),
-        };
-        climate.enter(self.program, &mut self.column, gx, gz, rows);
-        self.column.sky = sky;
-        let values = self
-            .column
-            .rows(self.program.interpolated[slot], 0..CORNER_ROWS);
-        lattice.values[at].copy_from_slice(&values[..CORNER_ROWS]);
-        lattice.signs_from[at] = self.column.signs_from;
-        if let Some(shared) = shared {
-            shared.get_or_init(|| {
-                Box::new(CornerColumn {
-                    values: lattice.values[at],
-                    signs_from: lattice.signs_from[at],
-                })
-            });
-        }
-        self.lattices[slot].ready |= 1 << at;
-    }
-
-    /// The eight corners of a cell: for z, for x, for y.
-    fn corners(&mut self, quad: &Quad<'_>, slot: usize, (x, y, z): Cell) -> [f32; 8] {
-        let first = z * CORNERS_WIDE + x;
-        let columns = [
-            first,
-            first + 1,
-            first + CORNERS_WIDE,
-            first + CORNERS_WIDE + 1,
-        ];
-        for at in columns {
-            if self.lattices[slot].ready >> at & 1 == 0 {
-                self.fill_corner(quad, slot, at, self.sky_row);
-            }
-        }
-        let read = |lattice: &Lattice| {
-            let mut out = [0.0; 8];
-            for (i, at) in columns.into_iter().enumerate() {
-                out[i * 2] = lattice.values[at][y];
-                out[i * 2 + 1] = lattice.values[at][y + 1];
-            }
-            out
-        };
-        let corners = read(&self.lattices[slot]);
-        let shortened = columns
-            .into_iter()
-            .any(|at| self.lattices[slot].signs_from[at] <= y + 1);
-        if !shortened || corners.iter().all(|v| *v <= 0.0) {
-            return corners;
-        }
-        // Solid ground reaches into rows worked out only by sign.
-        for at in columns {
-            if self.lattices[slot].signs_from[at] <= y + 1 {
-                self.fill_corner(quad, slot, at, usize::MAX);
-            }
-        }
-        read(&self.lattices[slot])
-    }
-
-    /// Bounds of a formula over a cell. When the upper bound is not positive
-    /// the lower one may be missing.
-    fn bounds(&mut self, quad: &Quad<'_>, id: Id, at: Cell) -> (f32, f32) {
-        const ANY: (f32, f32) = (f32::NEG_INFINITY, f32::INFINITY);
-        let program = self.program;
-        let order = |values: &[f32]| {
-            values
-                .iter()
-                .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), v| {
-                    (lo.min(*v), hi.max(*v))
-                })
-        };
-        match &program.ops[usize::from(id)] {
-            Op::Constant(value) => (*value, *value),
-            Op::Interpolated { slot, .. } => order(&self.corners(quad, usize::from(*slot), at)),
-            Op::Ramp {
-                from,
-                to,
-                start,
-                slope,
-            } => {
-                let bottom = MIN_Y + at.1 as i32 * CELL_HEIGHT;
-                let value = |y: i32| start + (y.clamp(*from, *to) - from) as f32 * slope;
-                order(&[value(bottom), value(bottom + CELL_HEIGHT - 1)])
-            }
-            Op::Unary(kind, input) => {
-                let (lo, hi) = self.bounds(quad, *input, at);
-                match kind {
-                    UnaryKind::Abs => {
-                        let top = lo.abs().max(hi.abs());
-                        (
-                            if lo <= 0.0 && hi >= 0.0 {
-                                0.0
-                            } else {
-                                lo.abs().min(hi.abs())
-                            },
-                            top,
-                        )
-                    }
-                    UnaryKind::Negate => (-hi, -lo),
-                    UnaryKind::Squeeze
-                    | UnaryKind::Cube
-                    | UnaryKind::HalfNegative
-                    | UnaryKind::QuarterNegative => (kind.apply(lo), kind.apply(hi)),
-                    _ => ANY,
-                }
-            }
-            Op::Binary(kind, left, right) => {
-                let (a, b) = self.bounds(quad, *left, at);
-                if *kind == BinaryKind::Min && b <= 0.0 {
-                    return (f32::NEG_INFINITY, b);
-                }
-                let (c, d) = self.bounds(quad, *right, at);
-                match kind {
-                    BinaryKind::Add => (a + c, b + d),
-                    BinaryKind::Sub => (a - d, b - c),
-                    BinaryKind::Min => (a.min(c), b.min(d)),
-                    BinaryKind::Max => (a.max(c), b.max(d)),
-                    BinaryKind::Mul if [a, b, c, d].iter().all(|v| v.is_finite()) => {
-                        order(&[a * c, a * d, b * c, b * d])
-                    }
-                    _ => ANY,
-                }
-            }
-            Op::Clamp { input, min, max } => {
-                let (lo, hi) = self.bounds(quad, *input, at);
-                (lo.clamp(*min, *max), hi.clamp(*min, *max))
-            }
-            Op::Choose {
-                input,
-                min,
-                max,
-                inside,
-                outside,
-            } => {
-                let (lo, hi) = self.bounds(quad, *input, at);
-                if lo >= *min && hi < *max {
-                    self.bounds(quad, *inside, at)
-                } else if hi < *min || lo >= *max {
-                    self.bounds(quad, *outside, at)
-                } else {
-                    let (a, b) = self.bounds(quad, *inside, at);
-                    let (c, d) = self.bounds(quad, *outside, at);
-                    (a.min(c), b.max(d))
-                }
-            }
-            _ => ANY,
-        }
-    }
-
-    /// Block values of a formula inside a cell, ordered y, z, x.
-    fn values(&mut self, quad: &Quad<'_>, id: Id, at: Cell, out: &mut Block128) {
-        let program = self.program;
-        match &program.ops[usize::from(id)] {
-            Op::Constant(value) => out.fill(*value),
-            Op::Interpolated { slot, .. } => {
-                interpolate(&self.corners(quad, usize::from(*slot), at), out)
-            }
-            Op::Ramp {
-                from,
-                to,
-                start,
-                slope,
-            } => {
-                let bottom = MIN_Y + at.1 as i32 * CELL_HEIGHT;
-                for (dy, layer) in out
-                    .chunks_exact_mut(CELL_BLOCKS / CELL_HEIGHT as usize)
-                    .enumerate()
-                {
-                    let y = bottom + dy as i32;
-                    layer.fill(start + (y.clamp(*from, *to) - from) as f32 * slope);
-                }
-            }
-            Op::Unary(kind, input) => {
-                self.values(quad, *input, at, out);
-                for value in out.iter_mut() {
-                    *value = kind.apply(*value);
-                }
-            }
-            Op::Binary(kind, left, right) => {
-                let mut other = [0.0; CELL_BLOCKS];
-                self.values(quad, *left, at, out);
-                self.values(quad, *right, at, &mut other);
-                let pairs = out.iter_mut().zip(&other);
-                match kind {
-                    BinaryKind::Add => pairs.for_each(|(a, b)| *a += b),
-                    BinaryKind::Sub => pairs.for_each(|(a, b)| *a -= b),
-                    BinaryKind::Mul => pairs.for_each(|(a, b)| *a *= b),
-                    BinaryKind::Min => pairs.for_each(|(a, b)| *a = if *a < *b { *a } else { *b }),
-                    BinaryKind::Max => pairs.for_each(|(a, b)| *a = if *a > *b { *a } else { *b }),
-                    BinaryKind::Div => {
-                        pairs.for_each(|(a, b)| *a = if *a == 0.0 { 0.0 } else { *a / b })
-                    }
-                }
-            }
-            Op::Clamp { input, min, max } => {
-                self.values(quad, *input, at, out);
-                for value in out.iter_mut() {
-                    *value = value.clamp(*min, *max);
-                }
-            }
-            Op::Choose {
-                input,
-                min,
-                max,
-                inside,
-                outside,
-            } => {
-                let mut chooser = [0.0; CELL_BLOCKS];
-                self.values(quad, *input, at, &mut chooser);
-                let count = chooser.iter().filter(|v| **v >= *min && **v < *max).count();
-                if count == CELL_BLOCKS {
-                    return self.values(quad, *inside, at, out);
-                }
-                self.values(quad, *outside, at, out);
-                if count > 0 {
-                    let mut chosen = [0.0; CELL_BLOCKS];
-                    self.values(quad, *inside, at, &mut chosen);
-                    for i in 0..CELL_BLOCKS {
-                        if chooser[i] >= *min && chooser[i] < *max {
-                            out[i] = chosen[i];
-                        }
-                    }
-                }
-            }
-            // Formulas that are not built from interpolated parts.
-            _ => {
-                let climate = quad[0];
-                let (x, z) = (
-                    climate.x * 16 + at.0 as i32 * CELL_WIDTH,
-                    climate.z * 16 + at.2 as i32 * CELL_WIDTH,
-                );
-                let bottom = MIN_Y + at.1 as i32 * CELL_HEIGHT;
-                for (i, value) in out.iter_mut().enumerate() {
-                    let (dx, dz, dy) = (i as i32 & 3, i as i32 >> 2 & 3, i as i32 >> 4);
-                    self.column.move_to(
-                        x + dx,
-                        z + dz,
-                        Rows {
-                            start: 0.0,
-                            step: 1.0,
-                        },
-                    );
-                    *value = self.column.at(id, bottom + dy);
-                }
-            }
-        }
-    }
-}
-
-/// Trilinear interpolation of cell corners (for z, for x, for y).
-fn interpolate(corners: &[f32; 8], out: &mut Block128) {
-    let mix = |a: f32, b: f32, t: f32| a + t * (b - a);
-    for (dy, layer) in out.chunks_exact_mut(16).enumerate() {
-        let t = dy as f32 / CELL_HEIGHT as f32;
-        let edges: [f32; 4] = std::array::from_fn(|i| mix(corners[i * 2], corners[i * 2 + 1], t));
-        for (dz, row) in layer.chunks_exact_mut(4).enumerate() {
-            let t = dz as f32 / CELL_WIDTH as f32;
-            let (west, east) = (mix(edges[0], edges[2], t), mix(edges[1], edges[3], t));
-            for (dx, value) in row.iter_mut().enumerate() {
-                *value = west + dx as f32 / CELL_WIDTH as f32 * (east - west);
-            }
-        }
-    }
-}
+/// A shared value and the chunk it belongs to.
+type Kept<T> = ((i32, i32), Arc<T>);
 
 /// Per-thread slots for recently used shared values, by chunk position.
 struct Recent<T> {
-    slots: Vec<Option<((i32, i32), Arc<T>)>>,
+    slots: Vec<Option<Kept<T>>>,
 }
 
 /// Slots along each axis of [`Recent`].
@@ -1021,88 +693,6 @@ impl<'a> TerrainWorker<'a> {
                     }
                 }
             }
-        }
-    }
-}
-
-/// Biome cells of one chunk and one cell around it.
-struct Nearby {
-    west: i32,
-    north: i32,
-    cells: Vec<u16>,
-}
-
-/// Cells along one side of [`Nearby`] and its layers.
-const NEARBY_SIDE: usize = CELLS_WIDE + 2;
-const NEARBY_LAYERS: usize = HEIGHT / 4;
-
-impl Nearby {
-    fn new(x: i32, z: i32) -> Self {
-        Self {
-            west: x * CELLS_WIDE as i32 - 1,
-            north: z * CELLS_WIDE as i32 - 1,
-            cells: vec![0; NEARBY_SIDE * NEARBY_SIDE * NEARBY_LAYERS],
-        }
-    }
-
-    fn copy_column(&mut self, qx: i32, qz: i32, biomes: &super::climate::ChunkBiomes) {
-        let column = (qz + 1) as usize * NEARBY_SIDE + (qx + 1) as usize;
-        let (lx, lz) = ((qx & 3) as usize, (qz & 3) as usize);
-        for layer in 0..NEARBY_LAYERS {
-            self.cells[column * NEARBY_LAYERS + layer] = biomes.cells[biome_cell(lx, layer, lz)];
-        }
-    }
-
-    #[inline]
-    fn get(&self, (qx, qy, qz): (i32, i32, i32)) -> u16 {
-        let layer = (qy - (MIN_Y >> 2)).clamp(0, NEARBY_LAYERS as i32 - 1) as usize;
-        let column = (qz - self.north) as usize * NEARBY_SIDE + (qx - self.west) as usize;
-        self.cells
-            .get(column * NEARBY_LAYERS + layer)
-            .copied()
-            .unwrap_or(0)
-    }
-
-    /// The biome of a block. `last` keeps what the blocks of one column
-    /// between the same cell centres have in common.
-    #[inline]
-    fn biome(&self, blur: &Blur, (x, y, z): (i32, i32, i32), last: &mut Between) -> u16 {
-        let layer = (y - 2) >> 2;
-        if last.layer != layer {
-            let (qx, qz) = ((x - 2) >> 2, (z - 2) >> 2);
-            last.layer = layer;
-            last.biomes = std::array::from_fn(|corner| {
-                let (dx, dy, dz) = offsets(corner);
-                self.get((qx + dx, layer + dy, qz + dz))
-            });
-            last.mixed = last.biomes.iter().any(|biome| *biome != last.biomes[0]);
-            if last.mixed {
-                last.corners = blur.corners(qx, layer, qz);
-            }
-        }
-        if last.mixed {
-            last.biomes[nearest(&last.corners, x, y, z)]
-        } else {
-            last.biomes[0]
-        }
-    }
-}
-
-/// The eight biome cells around the blocks looked at last.
-struct Between {
-    layer: i32,
-    mixed: bool,
-    biomes: [u16; 8],
-    corners: Corners,
-}
-
-impl Default for Between {
-    fn default() -> Self {
-        Self {
-            layer: i32::MIN,
-            mixed: false,
-            biomes: [0; 8],
-            corners: [[0.0; 3]; 8],
         }
     }
 }

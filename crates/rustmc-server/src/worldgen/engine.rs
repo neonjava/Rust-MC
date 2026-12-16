@@ -204,7 +204,7 @@ fn run(shared: &Shared) {
                 if state.stopping {
                     return;
                 }
-                if let Some(task) = state.schedule.next() {
+                if let Some(task) = state.schedule.take() {
                     break task;
                 }
                 state = shared

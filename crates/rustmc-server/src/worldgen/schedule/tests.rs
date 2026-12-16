@@ -7,7 +7,7 @@ use super::*;
 /// Runs everything that is ready, returning the order of tasks.
 fn drain(schedule: &mut Schedule<Need>) -> Vec<Need> {
     let mut order = Vec::new();
-    while let Some(task) = schedule.next() {
+    while let Some(task) = schedule.take() {
         assert_eq!(
             task.inputs,
             needs(task.position, task.stage),
