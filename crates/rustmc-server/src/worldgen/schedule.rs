@@ -10,7 +10,9 @@
 //! Not done: cancelling chunks nobody wants any more.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::collections::{BinaryHeap, VecDeque};
+
+use rustc_hash::FxHashMap;
 
 /// A chunk position.
 pub type Position = (i32, i32);
@@ -27,8 +29,6 @@ pub enum Stage {
     /// Light and packet; needs 3x3 finished chunks.
     Send,
 }
-
-const STAGES: [Stage; 4] = [Stage::Terrain, Stage::Decorate, Stage::Finish, Stage::Send];
 
 /// One input of a task.
 type Need = (Position, Stage);
@@ -48,6 +48,17 @@ fn needs(position: Position, stage: Stage) -> Vec<Need> {
             needs
         }
         Stage::Send => around(position).map(|p| (p, Stage::Finish)).collect(),
+    }
+}
+
+/// The stages that read a stage, and whether they do so from all chunks
+/// around or only from their own.
+fn readers(stage: Stage) -> &'static [(Stage, bool)] {
+    match stage {
+        Stage::Terrain => &[(Stage::Decorate, true), (Stage::Finish, false)],
+        Stage::Decorate => &[(Stage::Finish, true)],
+        Stage::Finish => &[(Stage::Send, true)],
+        Stage::Send => &[],
     }
 }
 
@@ -82,7 +93,7 @@ pub struct Task<T> {
 /// The state of every chunk being made. `T` is a cheap handle to a piece.
 #[derive(Debug)]
 pub struct Schedule<T> {
-    pieces: HashMap<Need, Piece<T>>,
+    pieces: FxHashMap<Need, Piece<T>>,
     /// Ready tasks: earliest request first, later stages before earlier.
     ready: BinaryHeap<Reverse<(u64, Reverse<Stage>, Position)>>,
     idle: VecDeque<(u64, Need)>,
@@ -95,7 +106,7 @@ pub struct Schedule<T> {
 impl<T: Clone> Schedule<T> {
     pub fn new(keep: usize) -> Self {
         Self {
-            pieces: HashMap::new(),
+            pieces: FxHashMap::default(),
             ready: BinaryHeap::new(),
             idle: VecDeque::new(),
             asked: 0,
@@ -178,11 +189,9 @@ impl<T: Clone> Schedule<T> {
             self.retire(need);
         }
         let mut woken = 0;
-        for next in STAGES.into_iter().filter(|next| *next > stage) {
-            for reader in around(position) {
-                if !needs(reader, next).contains(&need) {
-                    continue;
-                }
+        for &(next, wide) in readers(stage) {
+            let reach = if wide { 0..9 } else { 4..5 };
+            for reader in around(position).skip(reach.start).take(reach.len()) {
                 let Some(piece) = self.pieces.get_mut(&(reader, next)) else {
                     continue;
                 };

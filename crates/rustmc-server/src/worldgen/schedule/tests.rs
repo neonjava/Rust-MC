@@ -78,3 +78,20 @@ fn dropped_pieces_are_made_again_and_memory_stays_bounded() {
         "asked again after dropping"
     );
 }
+
+#[test]
+fn readers_are_the_inverse_of_needs() {
+    for stage in [Stage::Terrain, Stage::Decorate, Stage::Finish, Stage::Send] {
+        for next in [Stage::Terrain, Stage::Decorate, Stage::Finish, Stage::Send] {
+            let from: Vec<_> = around((0, 0))
+                .filter(|reader| needs(*reader, next).contains(&((0, 0), stage)))
+                .collect();
+            let expected: Vec<_> = match readers(stage).iter().find(|(reader, _)| *reader == next) {
+                Some((_, true)) => around((0, 0)).collect(),
+                Some((_, false)) => vec![(0, 0)],
+                None => Vec::new(),
+            };
+            assert_eq!(from, expected, "{stage:?} read by {next:?}");
+        }
+    }
+}
