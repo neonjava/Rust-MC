@@ -14,6 +14,7 @@ mod animals;
 mod blocks;
 mod chat;
 mod clicks;
+mod combat;
 mod command_run;
 mod command_tree;
 mod commands;
@@ -22,6 +23,7 @@ mod drops;
 mod health;
 mod inventory;
 mod later;
+mod monsters;
 mod movement;
 mod players;
 mod speed;
@@ -126,6 +128,7 @@ struct Player {
     /// Entity ids of the other players spawned on this client.
     seen: HashSet<i32>,
     health: health::Health,
+    hurt_ticks: u32,
     xp: xp::PlayerXp,
     /// Creative-mode drop spam counter (decreases by 1 per tick).
     creative_drop_spam: u32,
@@ -153,11 +156,15 @@ pub struct Game {
     recipes: Option<Recipes>,
     drops: HashMap<i32, drops::Dropped>,
     animals: HashMap<i32, animals::Animal>,
+    monsters: HashMap<i32, monsters::Monster>,
+    arrows: HashMap<i32, monsters::Arrow>,
     xp_orbs: HashMap<i32, xp::XpOrb>,
     later: later::Later,
     item_entity_type: Option<u32>,
     xp_orb_entity_type: Option<u32>,
     animal_types: animals::AnimalTypeIds,
+    monster_types: monsters::MonsterTypeIds,
+    difficulty: combat::Difficulty,
     random: RandomSource,
     players: HashMap<ConnectionId, Player>,
     next_entity_id: i32,
@@ -218,6 +225,7 @@ impl Game {
         let dynamic_ids = DynamicRegistryIds::from_manifest(&manifest);
         let player_entity_type = ids.entity_type_id(players::PLAYER_ENTITY_TYPE);
         let animal_types = animals::AnimalTypeIds::from_ids(&ids);
+        let monster_types = monsters::MonsterTypeIds::from_ids(&ids);
         let mut game = Self {
             player_entity_type,
             ops: rules.ops,
@@ -230,11 +238,15 @@ impl Game {
             recipes: rules.recipes,
             drops: HashMap::new(),
             animals: HashMap::new(),
+            monsters: HashMap::new(),
+            arrows: HashMap::new(),
             xp_orbs: HashMap::new(),
             later: later::Later::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
             xp_orb_entity_type: ids.entity_type_id(xp::XP_ORB_ENTITY_TYPE),
             animal_types,
+            monster_types,
+            difficulty: combat::Difficulty::Normal,
             random: RandomSource::from_world_seed(level.seed as u64),
             ids,
             dynamic_ids,
@@ -402,6 +414,7 @@ impl Game {
                 sneaking: false,
                 speed: NORMAL_SPEED,
                 health: health::Health::restored(&data, position[1]),
+                hurt_ticks: 0,
                 xp: xp::PlayerXp::from_data(&data),
                 inventory: data.inventory,
                 kept: data.kept,
@@ -421,6 +434,7 @@ impl Game {
         self.send_inventory(id);
         self.send_health(id);
         self.send_experience(id);
+        self.send_difficulty(id);
         self.send_recipe_book(id);
     }
 
@@ -543,6 +557,7 @@ impl Game {
         self.tick_drops();
         self.tick_xp_orbs();
         self.tick_animals();
+        self.tick_monsters();
         self.tick_later();
         self.tick_health();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {

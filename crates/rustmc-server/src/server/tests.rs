@@ -3,6 +3,7 @@
 
 mod animals;
 mod inventory;
+mod monsters;
 mod speed;
 mod use_block;
 mod xp;

@@ -34,6 +34,7 @@ const REGISTRY_MOB_EFFECT: &str = "minecraft:mob_effect";
 const REGISTRY_ENTITY_TYPE: &str = "minecraft:entity_type";
 const REGISTRY_ATTRIBUTE: &str = "minecraft:attribute";
 const REGISTRY_SOUND_EVENT: &str = "minecraft:sound_event";
+const REGISTRY_PARTICLE_TYPE: &str = "minecraft:particle_type";
 
 const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const REGISTRY_TRIM_PATTERN: &str = "minecraft:trim_pattern";
@@ -217,6 +218,7 @@ pub struct ProtocolIds {
     entity_types: RegistryLookup,
     attributes: RegistryLookup,
     sound_events: RegistryLookup,
+    particle_types: RegistryLookup,
 }
 
 impl ProtocolIds {
@@ -287,6 +289,10 @@ impl ProtocolIds {
             Some(value) => RegistryLookup::parse(file, REGISTRY_SOUND_EVENT, Some(value))?,
             None => RegistryLookup::default(),
         };
+        let particle_types = match root_obj.get(REGISTRY_PARTICLE_TYPE) {
+            Some(value) => RegistryLookup::parse(file, REGISTRY_PARTICLE_TYPE, Some(value))?,
+            None => RegistryLookup::default(),
+        };
 
         Ok(Self {
             items,
@@ -296,6 +302,7 @@ impl ProtocolIds {
             entity_types,
             attributes,
             sound_events,
+            particle_types,
         })
     }
 
@@ -309,6 +316,12 @@ impl ProtocolIds {
     #[must_use]
     pub fn entity_type_id(&self, name: &str) -> Option<u32> {
         self.entity_types.id(name)
+    }
+
+    /// Returns the `minecraft:particle_type` protocol ID for `name`.
+    #[must_use]
+    pub fn particle_type_id(&self, name: &str) -> Option<u32> {
+        self.particle_types.id(name)
     }
 
     /// Returns the `minecraft:attribute` protocol ID for `name`.
