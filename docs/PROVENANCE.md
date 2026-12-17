@@ -1771,3 +1771,26 @@ Measured against the official 26.3 server across all 1,286 blocks in
 - **Side-by-side verification.** 304 checks (54 targeted connection scenarios +
   250 random placements and breaks in a 5x3x5 arena, seed 202611, checking all
   75 cells after each step) matched official 26.3 with **0 differences**.
+
+## In-block stacking (17 December 2026)
+
+Measured against the official 26.3 server for all six stackable-in-one-block
+families (`snow`, `#minecraft:candles`, `sea_pickle`, `turtle_egg`,
+`pink_petals`, `wildflowers`, and `leaf_litter`):
+
+- **Snow (`layers` `1..=8`).** Clicking the top face of `snow[layers=1..7]`
+  with `snow` increments `layers` even while sneaking; clicking a side face of
+  `snow[layers=1..7]` with `snow` places a new `snow[layers=1]` beside it
+  rather than replacing it; clicking an adjacent block into `snow[layers=1..7]`
+  increments `layers`; at `layers=8` snow connects as a full side face and a
+  top click places a new `snow[layers=1]` above; other items still replace
+  `snow[layers=1]` in place.
+- **Candles, sea pickles, turtle eggs, pink petals, wildflowers, leaf litter
+  (`1..=4`).** When not sneaking, clicking any face of a matching block (or an
+  adjacent block into it) increments its count property up to 4 while
+  preserving `lit`, `waterlogged`, `hatch`, and `facing`. Sneaking, a
+  different item, or count 4 falls through to normal placement beside/above
+  (`leaf_litter` does not overwrite itself even though it is in
+  `#minecraft:replaceable`).
+- **Side-by-side verification.** 53 cases covering all 6 families and Survival
+  item consumption matched official 26.3 with **0 differences**.

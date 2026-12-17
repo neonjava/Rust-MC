@@ -18,15 +18,17 @@
 //!   when the second part has no room, removing the partner half when breaking
 //!   either half, and dropping once in Survival.
 //!
-//! - Part 3 (connections): neighbour connections for fences, walls (`low`/
-//!   `tall`/`up`), glass panes, iron/copper bars, fence gates (`in_wall`),
+//! - Part 3 (connections & stacking): neighbour connections for fences, walls
+//!   (`low`/`tall`/`up`), glass panes, iron/copper bars, fence gates (`in_wall`),
 //!   stair corner shapes (`inner_*`/`outer_*`), and double chests (`chest`,
 //!   `trapped_chest`, `#minecraft:copper_chests`), updated on place, break, and
-//!   door/trapdoor/gate toggle across chunk borders.
+//!   door/trapdoor/gate toggle across chunk borders; in-block stacking for snow
+//!   layers (`1..=8`), candles (`1..=4`), sea pickles (`1..=4`), turtle eggs
+//!   (`1..=4`), pink petals, wildflowers, and leaf litter (`1..=4`).
 //!
-//! Not done: snow layer stacking, candle/pickle/petal stacking, hanging-sign
-//! `attached` under narrow supports, redstone wire neighbour shapes, and
-//! popping unsupported blocks off when their support breaks.
+//! Not done: hanging-sign `attached` under narrow supports, redstone wire
+//! neighbour shapes, and popping unsupported blocks off when their support
+//! breaks.
 //!
 //! Sources: measured against the official 26.3 server (docs/PROVENANCE.md,
 //! block placement); official 26.3 `reports/blocks.json`, block tags and loot
@@ -327,6 +329,48 @@ fn item_to_base_block(
     Some(mapped.to_owned())
 }
 
+/// Stacking specification for blocks that accumulate inside a single cell:
+/// `(property_name, max_count, is_snow)`.
+fn stackable_spec(block: &str, tags: &BlockTags) -> Option<(&'static str, u8, bool)> {
+    if block == "minecraft:snow" {
+        return Some(("layers", 8, true));
+    }
+    if tags.contains("minecraft:candles", block)
+        || block == "minecraft:candle"
+        || block.ends_with("_candle")
+    {
+        return Some(("candles", 4, false));
+    }
+    match block {
+        "minecraft:sea_pickle" => Some(("pickles", 4, false)),
+        "minecraft:turtle_egg" => Some(("eggs", 4, false)),
+        "minecraft:pink_petals" | "minecraft:wildflowers" => Some(("flower_amount", 4, false)),
+        "minecraft:leaf_litter" => Some(("segment_amount", 4, false)),
+        _ => None,
+    }
+}
+
+/// Increments a stackable block's count property in place, preserving all
+/// existing properties (`lit`, `waterlogged`, `hatch`, `facing`).
+fn increment_stack_state(
+    block: &str,
+    existing_props: &BTreeMap<&str, &str>,
+    prop: &str,
+    max: u8,
+    tables: &RegistryTables,
+) -> Option<u32> {
+    let cur: u8 = existing_props.get(prop)?.parse().ok()?;
+    if cur >= max {
+        return None;
+    }
+    let mut next_props: BTreeMap<String, String> = existing_props
+        .iter()
+        .map(|(&k, &v)| (k.to_owned(), v.to_owned()))
+        .collect();
+    next_props.insert(prop.to_owned(), (cur + 1).to_string());
+    lookup_state(tables, block, &next_props)
+}
+
 /// Resolves which cell the placement targets when a refusal must be undone on
 /// the actor's client.
 pub fn fallback_target(
@@ -338,6 +382,10 @@ pub fn fallback_target(
     if let Some(state) = block_at(request.clicked_pos)
         && let Some(key) = tables.state_name(state)
         && is_replaceable(key, tags)
+        && !(matches!(
+            parse_state_key(key).0,
+            "minecraft:snow" | "minecraft:leaf_litter"
+        ) && request.item == parse_state_key(key).0)
     {
         return request.clicked_pos;
     }
@@ -356,31 +404,49 @@ pub fn plan(
     let clicked_key = tables.state_name(clicked_state)?;
     let (clicked_block, clicked_props) = parse_state_key(clicked_key);
 
-    // Check same-slab double-slab merge when clicking directly on an existing half-slab.
+    // Check same-slab double-slab merge or in-block stacking when clicking directly
+    // on an existing matching block.
     if let Some(base_block) = item_to_base_block(request.item, None, tables)
         && let Some(base_props) = default_properties(tables, &base_block)
-        && is_slab(&base_block, &base_props, tables, tags)
         && clicked_block == base_block
-        && let Some(existing_type) = clicked_props.get("type").copied()
     {
-        let upper = request.cursor[1] > 0.5;
-        let merges_clicked = match existing_type {
-            "bottom" => request.face == Face::Up || (request.face.is_horizontal() && upper),
-            "top" => request.face == Face::Down || (request.face.is_horizontal() && !upper),
-            _ => false,
-        };
-        if merges_clicked {
-            let mut double_props = base_props;
-            double_props.insert("type".to_owned(), "double".to_owned());
-            if double_props.contains_key("waterlogged") {
-                double_props.insert("waterlogged".to_owned(), "false".to_owned());
+        if is_slab(&base_block, &base_props, tables, tags)
+            && let Some(existing_type) = clicked_props.get("type").copied()
+        {
+            let upper = request.cursor[1] > 0.5;
+            let merges_clicked = match existing_type {
+                "bottom" => request.face == Face::Up || (request.face.is_horizontal() && upper),
+                "top" => request.face == Face::Down || (request.face.is_horizontal() && !upper),
+                _ => false,
+            };
+            if merges_clicked {
+                let mut double_props = base_props;
+                double_props.insert("type".to_owned(), "double".to_owned());
+                if double_props.contains_key("waterlogged") {
+                    double_props.insert("waterlogged".to_owned(), "false".to_owned());
+                }
+                let id = lookup_state(tables, &base_block, &double_props)?;
+                return Some(vec![(request.clicked_pos, id)]);
             }
-            let id = lookup_state(tables, &base_block, &double_props)?;
-            return Some(vec![(request.clicked_pos, id)]);
+        }
+        if let Some((prop, max, is_snow)) = stackable_spec(&base_block, tags) {
+            let can_stack = if is_snow {
+                request.face == Face::Up
+            } else {
+                !request.sneaking
+            };
+            if can_stack
+                && let Some(id) =
+                    increment_stack_state(&base_block, &clicked_props, prop, max, tables)
+            {
+                return Some(vec![(request.clicked_pos, id)]);
+            }
         }
     }
 
-    let replacing_clicked = is_replaceable(clicked_key, tags);
+    let replacing_clicked = is_replaceable(clicked_key, tags)
+        && !(matches!(clicked_block, "minecraft:snow" | "minecraft:leaf_litter")
+            && request.item == clicked_block);
     let target_pos = if replacing_clicked {
         request.clicked_pos
     } else {
@@ -397,19 +463,26 @@ pub fn plan(
     let base_block = item_to_base_block(request.item, below_block, tables)?;
     let base_props = default_properties(tables, &base_block)?;
 
-    // Check same-slab merge when clicking a neighbour block into an existing half-slab.
-    if !replacing_clicked
-        && is_slab(&base_block, &base_props, tables, tags)
-        && target_block == base_block
-        && matches!(target_props.get("type").copied(), Some("bottom" | "top"))
-    {
-        let mut double_props = base_props;
-        double_props.insert("type".to_owned(), "double".to_owned());
-        if double_props.contains_key("waterlogged") {
-            double_props.insert("waterlogged".to_owned(), "false".to_owned());
+    // Check same-slab merge or in-block stacking when clicking a neighbour block
+    // into an existing matching block.
+    if !replacing_clicked && target_block == base_block {
+        if is_slab(&base_block, &base_props, tables, tags)
+            && matches!(target_props.get("type").copied(), Some("bottom" | "top"))
+        {
+            let mut double_props = base_props;
+            double_props.insert("type".to_owned(), "double".to_owned());
+            if double_props.contains_key("waterlogged") {
+                double_props.insert("waterlogged".to_owned(), "false".to_owned());
+            }
+            let id = lookup_state(tables, &base_block, &double_props)?;
+            return Some(vec![(target_pos, id)]);
         }
-        let id = lookup_state(tables, &base_block, &double_props)?;
-        return Some(vec![(target_pos, id)]);
+        if let Some((prop, max, is_snow)) = stackable_spec(&base_block, tags)
+            && (is_snow || !request.sneaking)
+            && let Some(id) = increment_stack_state(&base_block, &target_props, prop, max, tables)
+        {
+            return Some(vec![(target_pos, id)]);
+        }
     }
 
     if !is_replaceable(target_key, tags) {

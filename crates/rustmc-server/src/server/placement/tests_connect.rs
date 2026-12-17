@@ -143,6 +143,45 @@ fn tables_connect() -> RegistryTables {
         first_slab = false;
     }
 
+    for l in 1..=8 {
+        add(
+            &format!("minecraft:snow[layers={l}]"),
+            (l == 1).then_some("minecraft:snow"),
+        );
+    }
+    for c in 1..=4 {
+        add(
+            &format!("minecraft:candle[candles={c},lit=false,waterlogged=false]"),
+            (c == 1).then_some("minecraft:candle"),
+        );
+        add(
+            &format!("minecraft:candle[candles={c},lit=true,waterlogged=false]"),
+            None,
+        );
+        add(
+            &format!("minecraft:sea_pickle[pickles={c},waterlogged=false]"),
+            (c == 1).then_some("minecraft:sea_pickle"),
+        );
+        add(
+            &format!("minecraft:turtle_egg[eggs={c},hatch=0]"),
+            (c == 1).then_some("minecraft:turtle_egg"),
+        );
+        for facing in ["north", "south", "west", "east"] {
+            add(
+                &format!("minecraft:pink_petals[facing={facing},flower_amount={c}]"),
+                (c == 1 && facing == "north").then_some("minecraft:pink_petals"),
+            );
+            add(
+                &format!("minecraft:leaf_litter[facing={facing},segment_amount={c}]"),
+                (c == 1 && facing == "north").then_some("minecraft:leaf_litter"),
+            );
+        }
+    }
+    add(
+        "minecraft:grass_block[snowy=false]",
+        Some("minecraft:grass_block"),
+    );
+
     RegistryTables::new(
         SUPPORTED_VERSION,
         SUPPORTED_PROTOCOL,
@@ -168,7 +207,12 @@ fn tags_connect() -> BlockTags {
             "causes_suffocation",
             r#"{"values":["minecraft:stone","minecraft:melon","minecraft:soul_sand","minecraft:composter"]}"#,
         ),
-        ("replaceable", r#"{"values":["minecraft:air"]}"#),
+        (
+            "replaceable",
+            r#"{"values":["minecraft:air","minecraft:snow","minecraft:leaf_litter"]}"#,
+        ),
+        ("candles", r#"{"values":["minecraft:candle"]}"#),
+        ("dirt", r#"{"values":["minecraft:grass_block"]}"#),
         (
             "fences",
             r#"{"values":["minecraft:oak_fence","minecraft:spruce_fence","minecraft:nether_brick_fence"]}"#,
@@ -424,7 +468,7 @@ fn stairs_corners_update_neighbours_and_cascading_fences() {
     let tags = tags_connect();
     let mut w = HashMap::new();
     for x in -1..=1 {
-        for z in -1..=1 {
+        for z in -2..=1 {
             w.insert((x, 63, z), tables.state("minecraft:stone").unwrap().id);
         }
     }
@@ -604,5 +648,176 @@ fn double_chests_pair_across_chunk_borders_respect_sneaking_and_unpair_on_break(
     assert_eq!(
         name_at(&w, (16, 64, 0), &tables),
         "minecraft:copper_chest[facing=south,type=left,waterlogged=false]"
+    );
+}
+
+#[test]
+fn in_block_stacking_handles_snow_candles_pickles_eggs_petals_and_leaf_litter() {
+    let tables = tables_connect();
+    let tags = tags_connect();
+    let mut w = HashMap::new();
+    for x in -1..=1 {
+        for z in -2..=1 {
+            w.insert(
+                (x, 63, z),
+                tables
+                    .state("minecraft:grass_block[snowy=false]")
+                    .unwrap()
+                    .id,
+            );
+        }
+    }
+
+    let click = |item, clicked: BlockPos, face: Face, yaw: f32, sneaking: bool| PlacementRequest {
+        item,
+        clicked_pos: clicked,
+        face,
+        cursor: [0.5, 0.5, 0.5],
+        yaw,
+        pitch: 0.0,
+        sneaking,
+    };
+
+    // Snow: top clicks stack 1..8 (and layer 8 connects to adjacent fence); side click places beside.
+    apply_place(
+        &mut w,
+        click("minecraft:oak_fence", (-1, 63, 0), Face::Up, 0.0, false),
+        &tables,
+        &tags,
+    );
+    apply_place(
+        &mut w,
+        click("minecraft:snow", (0, 63, 0), Face::Up, 0.0, false),
+        &tables,
+        &tags,
+    );
+    assert_eq!(
+        name_at(&w, (-1, 64, 0), &tables),
+        "minecraft:oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]"
+    );
+    for _ in 2..=8 {
+        apply_place(
+            &mut w,
+            click("minecraft:snow", (0, 64, 0), Face::Up, 0.0, true),
+            &tables,
+            &tags,
+        );
+    }
+    assert_eq!(name_at(&w, (0, 64, 0), &tables), "minecraft:snow[layers=8]");
+    assert_eq!(
+        name_at(&w, (-1, 64, 0), &tables),
+        "minecraft:oak_fence[east=true,north=false,south=false,waterlogged=false,west=false]"
+    );
+    // Layer 8 top click places layer 1 above; side click on snow[1] places beside.
+    apply_place(
+        &mut w,
+        click("minecraft:snow", (0, 64, 0), Face::Up, 0.0, false),
+        &tables,
+        &tags,
+    );
+    assert_eq!(name_at(&w, (0, 65, 0), &tables), "minecraft:snow[layers=1]");
+    apply_place(
+        &mut w,
+        click("minecraft:snow", (0, 65, 0), Face::South, 0.0, false),
+        &tables,
+        &tags,
+    );
+    assert_eq!(name_at(&w, (0, 65, 0), &tables), "minecraft:snow[layers=1]");
+    assert_eq!(name_at(&w, (0, 65, 1), &tables), "minecraft:snow[layers=1]");
+
+    // Lit candle preserves `lit=true` while stacking to 4; sneaking suppresses stacking.
+    w.insert(
+        (1, 64, 0),
+        tables
+            .state("minecraft:candle[candles=1,lit=true,waterlogged=false]")
+            .unwrap()
+            .id,
+    );
+    apply_place(
+        &mut w,
+        click("minecraft:candle", (1, 64, 0), Face::Up, 0.0, false),
+        &tables,
+        &tags,
+    );
+    assert_eq!(
+        name_at(&w, (1, 64, 0), &tables),
+        "minecraft:candle[candles=2,lit=true,waterlogged=false]"
+    );
+    apply_place(
+        &mut w,
+        click("minecraft:candle", (1, 64, 0), Face::South, 0.0, true),
+        &tables,
+        &tags,
+    );
+    assert_eq!(
+        name_at(&w, (1, 64, 0), &tables),
+        "minecraft:candle[candles=2,lit=true,waterlogged=false]"
+    );
+    assert_eq!(
+        name_at(&w, (1, 64, 1), &tables),
+        "minecraft:candle[candles=1,lit=false,waterlogged=false]"
+    );
+
+    // Pink petals & leaf_litter stack 1..4 preserving facing; leaf_litter does not overwrite itself at 4.
+    apply_place(
+        &mut w,
+        click("minecraft:pink_petals", (0, 63, -1), Face::Up, 90.0, false),
+        &tables,
+        &tags,
+    );
+    apply_place(
+        &mut w,
+        click("minecraft:pink_petals", (0, 64, -1), Face::Up, 180.0, false),
+        &tables,
+        &tags,
+    );
+    assert_eq!(
+        name_at(&w, (0, 64, -1), &tables),
+        "minecraft:pink_petals[facing=east,flower_amount=2]"
+    );
+
+    apply_place(
+        &mut w,
+        click("minecraft:leaf_litter", (-1, 63, -1), Face::Up, 90.0, false),
+        &tables,
+        &tags,
+    );
+    for _ in 2..=4 {
+        apply_place(
+            &mut w,
+            click(
+                "minecraft:leaf_litter",
+                (-1, 64, -1),
+                Face::Up,
+                180.0,
+                false,
+            ),
+            &tables,
+            &tags,
+        );
+    }
+    assert_eq!(
+        name_at(&w, (-1, 64, -1), &tables),
+        "minecraft:leaf_litter[facing=east,segment_amount=4]"
+    );
+    apply_place(
+        &mut w,
+        click(
+            "minecraft:leaf_litter",
+            (-1, 64, -1),
+            Face::North,
+            180.0,
+            false,
+        ),
+        &tables,
+        &tags,
+    );
+    assert_eq!(
+        name_at(&w, (-1, 64, -1), &tables),
+        "minecraft:leaf_litter[facing=east,segment_amount=4]"
+    );
+    assert_eq!(
+        name_at(&w, (-1, 64, -2), &tables),
+        "minecraft:leaf_litter[facing=south,segment_amount=1]"
     );
 }
