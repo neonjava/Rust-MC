@@ -5,6 +5,7 @@ mod animals;
 mod inventory;
 mod speed;
 mod use_block;
+mod xp;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
