@@ -13,7 +13,8 @@ const PLACEMENT_REGISTRIES_REPORT: &str = r#"{
         "minecraft:oak_stairs": { "protocol_id": 3 },
         "minecraft:oak_slab": { "protocol_id": 4 },
         "minecraft:torch": { "protocol_id": 5 },
-        "minecraft:short_grass": { "protocol_id": 6 }
+        "minecraft:short_grass": { "protocol_id": 6 },
+        "minecraft:grass_block": { "protocol_id": 7 }
     } },
     "minecraft:data_component_type": { "entries": {
         "minecraft:max_stack_size": { "protocol_id": 1 }
@@ -32,7 +33,13 @@ fn placement_registry_table() -> (String, RegistryTables) {
     let mut next_id = 0u32;
     for b in Block::ALL {
         let id = b as u32;
-        states.insert(b.state_name().to_owned(), serde_json::json!(id));
+        let name = b.state_name();
+        states.insert(name.to_owned(), serde_json::json!(id));
+        if let Some((base, _)) = name.split_once('[') {
+            states
+                .entry(base.to_owned())
+                .or_insert_with(|| serde_json::json!(id));
+        }
         next_id = next_id.max(id + 1);
     }
     let mut add = |key: &str, default_for: Option<&str>| {
@@ -119,6 +126,7 @@ fn start_placement_server() -> (TestServer, RegistryTables) {
         "oak_slab",
         "torch",
         "short_grass",
+        "grass_block",
     ] {
         std::fs::write(
             items.join(format!("{item}.json")),
@@ -129,6 +137,10 @@ fn start_placement_server() -> (TestServer, RegistryTables) {
     let tag_dir = dir.join("data/minecraft/tags/block");
     std::fs::create_dir_all(&tag_dir).expect("tags");
     for (name, body) in [
+        (
+            "causes_suffocation",
+            r#"{"values":["minecraft:stone","minecraft:oak_log","minecraft:grass_block"]}"#,
+        ),
         (
             "replaceable",
             r#"{"values":["minecraft:air","minecraft:water","minecraft:short_grass"]}"#,
@@ -321,8 +333,9 @@ fn placed_blocks_get_oriented_states_slabs_wall_torches_and_replace_grass() {
     click_block(&mut builder, (2, top + 1, 0), 0, 0.0, 7);
     wait_ack(&mut builder, 7);
 
-    // 5. Place short_grass on top of the double slab, then replace it in place with stone.
-    hold_item(&mut builder, 6, 1);
+    // 5. Place grass_block on top of the double slab, then short_grass on it,
+    //    then replace the short_grass in place with stone.
+    hold_item(&mut builder, 7, 1);
     click_block(&mut builder, (2, top + 1, 0), 1, 1.0, 8);
     wait_ack(&mut builder, 8);
     let seen = receive_until(&mut watcher, play::clientbound::BLOCK_UPDATE);
@@ -330,15 +343,26 @@ fn placed_blocks_get_oriented_states_slabs_wall_torches_and_replace_grass() {
         block_update_of(&seen),
         (
             (2, top + 2, 0),
-            tables.state("minecraft:short_grass").unwrap().id
+            tables.state("minecraft:grass_block").unwrap().id
         )
     );
-    hold_item(&mut builder, 1, 1);
-    click_block(&mut builder, (2, top + 2, 0), 1, 0.5, 9);
+    hold_item(&mut builder, 6, 1);
+    click_block(&mut builder, (2, top + 2, 0), 1, 1.0, 9);
     wait_ack(&mut builder, 9);
     let seen = receive_until(&mut watcher, play::clientbound::BLOCK_UPDATE);
     assert_eq!(
         block_update_of(&seen),
-        ((2, top + 2, 0), tables.state("minecraft:stone").unwrap().id)
+        (
+            (2, top + 3, 0),
+            tables.state("minecraft:short_grass").unwrap().id
+        )
+    );
+    hold_item(&mut builder, 1, 1);
+    click_block(&mut builder, (2, top + 3, 0), 1, 0.5, 10);
+    wait_ack(&mut builder, 10);
+    let seen = receive_until(&mut watcher, play::clientbound::BLOCK_UPDATE);
+    assert_eq!(
+        block_update_of(&seen),
+        ((2, top + 3, 0), tables.state("minecraft:stone").unwrap().id)
     );
 }

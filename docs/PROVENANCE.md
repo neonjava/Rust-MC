@@ -1794,3 +1794,34 @@ families (`snow`, `#minecraft:candles`, `sea_pickle`, `turtle_egg`,
   `#minecraft:replaceable`).
 - **Side-by-side verification.** 53 cases covering all 6 families and Survival
   item consumption matched official 26.3 with **0 differences**.
+
+## Block support and cascading pop-off (17 December 2026)
+
+Measured against the official 26.3 server across floor (27 supports x 21
+blocks), side (17 supports x 9 blocks), ceiling (14 supports x 5 blocks), and
+floor-removal pop-off (29 blocks) matrices, plus official 26.3
+`#minecraft:supports_*` block tags:
+
+- **Geometric face support.** Four measured predicates govern attachment:
+  full 16x16 face (`buttons`, `levers`, `wall_torch`, `ladder`,
+  `tripwire_hook`, `doors`, `leaf_litter`, `amethyst_cluster`,
+  `wall_hanging_sign`), narrow centre support (`torch`, `lantern`, `candle`
+  placement, `ceiling_hanging_sign`, ceiling `bell`), rigid rim (`rail`,
+  `repeater`, `comparator`, and combined with centre for `pressure_plates`),
+  and legacy solid (`signs`, `banners`, `cake`), plus non-air (`carpets`),
+  `#minecraft:cannot_support_snow_layer` / `#minecraft:support_override_snow_layer`
+  (`snow`), and official `#minecraft:supports_*` tags (flowers, saplings,
+  crops, stems, cactus, sugar cane, bamboo, fungi, dripleaves).
+- **Pop-off and exceptions.** Breaking or toggling a supporting block pops off
+  unsupported neighbours in bounded BFS cascades (clearing both halves of
+  two-part doors/tall plants with a single Survival loot drop) and refreshes
+  neighbouring connections, snowy ground (`snowy=true/false` under
+  `#minecraft:snow`), and leaf `distance` (`1..=7` from `#minecraft:logs`).
+  Confirmed exceptions that stay when their floor breaks: `red_bed`, `candle`,
+  `flower_pot`, and `turtle_egg`.
+- **1,000-step 5x4x5 side-by-side verification.** Extended `place.py` with
+  `part3` running 500 random placements and breaks in a 5x4x5 arena across 40
+  kinds of blocks, comparing all 100 cells after every step, across two fixed
+  seeds:
+  - Seed `202631`: **500 / 500 steps matched (0 differences)**.
+  - Seed `202632`: **500 / 500 steps matched (0 differences)**.

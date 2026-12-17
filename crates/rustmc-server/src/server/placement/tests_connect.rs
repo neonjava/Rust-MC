@@ -205,7 +205,7 @@ fn tags_connect() -> BlockTags {
     for (name, body) in [
         (
             "causes_suffocation",
-            r#"{"values":["minecraft:stone","minecraft:melon","minecraft:soul_sand","minecraft:composter"]}"#,
+            r#"{"values":["minecraft:stone","minecraft:grass_block","minecraft:melon","minecraft:soul_sand","minecraft:composter"]}"#,
         ),
         (
             "replaceable",
@@ -716,6 +716,7 @@ fn in_block_stacking_handles_snow_candles_pickles_eggs_petals_and_leaf_litter() 
         &tags,
     );
     assert_eq!(name_at(&w, (0, 65, 0), &tables), "minecraft:snow[layers=1]");
+    w.insert((0, 64, 1), tables.state("minecraft:stone").unwrap().id);
     apply_place(
         &mut w,
         click("minecraft:snow", (0, 65, 0), Face::South, 0.0, false),

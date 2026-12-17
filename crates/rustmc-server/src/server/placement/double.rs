@@ -250,7 +250,26 @@ pub(super) fn is_full_block(state_key: &str, tags: &BlockTags) -> bool {
     {
         return true;
     }
-    tags.contains("minecraft:causes_suffocation", block)
+    let suffocates = if tags.contains("minecraft:causes_suffocation", "minecraft:stone") {
+        tags.contains("minecraft:causes_suffocation", block)
+    } else {
+        !is_replaceable(state_key, tags)
+            && !matches!(
+                name,
+                "air"
+                    | "cave_air"
+                    | "void_air"
+                    | "water"
+                    | "lava"
+                    | "torch"
+                    | "wall_torch"
+                    | "lever"
+                    | "ladder"
+                    | "redstone_wire"
+                    | "snow"
+            )
+    };
+    suffocates
         && !PARTIAL_PROPERTIES.iter().any(|key| props.contains_key(key))
         && !PARTIAL_TAGS.iter().any(|tag| tags.contains(tag, block))
         && !PARTIAL_BLOCKS.contains(&name)

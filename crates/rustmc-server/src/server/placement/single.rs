@@ -50,25 +50,34 @@ fn quantized_sin_cos(radians: f32) -> (f32, f32) {
     (sin_val, cos_val)
 }
 
-/// The axis direction closest to where the player looks: the longest part of
-/// the view vector. Between equally long ones north and south win, then east
-/// and west, as measured at the diagonals.
-pub fn nearest_looking_direction(yaw: f32, pitch: f32) -> Face {
+/// All six directions ordered from closest to furthest from where the player
+/// looks, matching Minecraft's quantized trig view vector.
+pub(super) fn nearest_looking_directions(yaw: f32, pitch: f32) -> [Face; 6] {
     let (sin_yaw, cos_yaw) = quantized_sin_cos((-yaw).to_radians());
     let (sin_pitch, cos_pitch) = quantized_sin_cos(pitch.to_radians());
-    let parts = [
+    let mut axes = [
         (cos_yaw * cos_pitch, Face::South, Face::North),
         (sin_yaw * cos_pitch, Face::East, Face::West),
         (-sin_pitch, Face::Up, Face::Down),
     ];
-    let mut longest = parts[0];
-    for part in &parts[1..] {
-        if part.0.abs() > longest.0.abs() {
-            longest = *part;
+    // Stable sort descending by absolute component (ties keep Z > X > Y).
+    for i in 1..axes.len() {
+        let mut j = i;
+        while j > 0 && axes[j].0.abs() > axes[j - 1].0.abs() {
+            axes.swap(j, j - 1);
+            j -= 1;
         }
     }
-    let (length, forwards, backwards) = longest;
-    if length > 0.0 { forwards } else { backwards }
+    let dir = |(len, pos, neg): (f32, Face, Face)| if len > 0.0 { pos } else { neg };
+    let (d0, d1, d2) = (dir(axes[0]), dir(axes[1]), dir(axes[2]));
+    [d0, d1, d2, d2.opposite(), d1.opposite(), d0.opposite()]
+}
+
+/// The axis direction closest to where the player looks: the longest part of
+/// the view vector. Between equally long ones north and south win, then east
+/// and west, as measured at the diagonals.
+pub fn nearest_looking_direction(yaw: f32, pitch: f32) -> Face {
+    nearest_looking_directions(yaw, pitch)[0]
 }
 
 /// 16-direction standing rotation (`0..=15`) from player yaw.
@@ -338,9 +347,11 @@ pub(super) fn apply_single_block_properties(
             Face::Down => true,
             Face::Up => false,
             _ => {
-                if is_support(below_key, tags) {
+                if below_key.is_some_and(|k| super::support::supports_center(k, Face::Up, tags)) {
                     false
-                } else if is_support(above_key, tags) {
+                } else if above_key
+                    .is_some_and(|k| super::support::supports_center(k, Face::Down, tags))
+                {
                     true
                 } else {
                     return None;

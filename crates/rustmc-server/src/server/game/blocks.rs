@@ -367,14 +367,42 @@ impl Game {
         changed
     }
 
-    /// Recomputes and applies neighbour-connection updates around `changed`.
+    /// Recomputes and applies neighbour-connection updates and pops off any
+    /// blocks whose support disappeared around `changed` (in bounded passes).
     pub(super) fn update_neighbours(&mut self, changed: &[BlockPos]) {
-        let updates =
-            placement::neighbour_updates(changed, &self.source.tables, &self.block_tags, |p| {
-                self.store.block(p.0, p.1, p.2)
-            });
-        for (pos, state) in updates {
-            let _ = self.set_block(pos, state);
+        const MAX_PASSES: usize = 16;
+        let mut frontier: Vec<BlockPos> = changed.to_vec();
+        for _ in 0..MAX_PASSES {
+            if frontier.is_empty() {
+                break;
+            }
+            let mut next_frontier = Vec::new();
+            let popped =
+                placement::pop_unsupported(&frontier, &self.source.tables, &self.block_tags, |p| {
+                    self.store.block(p.0, p.1, p.2)
+                });
+            for item in popped {
+                if self.set_block(item.pos, item.clear_state) {
+                    if item.drop_loot {
+                        self.drop_popped_loot(item.pos, item.old_state);
+                    }
+                    next_frontier.push(item.pos);
+                }
+            }
+            let mut conn_seeds = frontier;
+            conn_seeds.extend_from_slice(&next_frontier);
+            let updates = placement::neighbour_updates(
+                &conn_seeds,
+                &self.source.tables,
+                &self.block_tags,
+                |p| self.store.block(p.0, p.1, p.2),
+            );
+            for (pos, state) in updates {
+                if self.set_block(pos, state) {
+                    next_frontier.push(pos);
+                }
+            }
+            frontier = next_frontier;
         }
     }
 

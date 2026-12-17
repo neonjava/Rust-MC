@@ -189,6 +189,21 @@ impl Game {
         pos: (i32, i32, i32),
         state: u32,
     ) {
+        self.drop_block_loot_inner(Some(breaker), pos, state);
+    }
+
+    /// Rolls the loot of a block that popped off when its support disappeared
+    /// (without using any player tool).
+    pub(super) fn drop_popped_loot(&mut self, pos: (i32, i32, i32), state: u32) {
+        self.drop_block_loot_inner(None, pos, state);
+    }
+
+    fn drop_block_loot_inner(
+        &mut self,
+        breaker: Option<ConnectionId>,
+        pos: (i32, i32, i32),
+        state: u32,
+    ) {
         let Some(loot) = &self.loot else {
             return;
         };
@@ -199,9 +214,8 @@ impl Game {
         let Some(table) = loot.block(&block) else {
             return;
         };
-        let tool = self
-            .players
-            .get(&breaker)
+        let tool = breaker
+            .and_then(|id| self.players.get(&id))
             .and_then(|player| player.inventory.held_item())
             .map(|stack| {
                 (

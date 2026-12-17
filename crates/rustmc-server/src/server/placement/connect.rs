@@ -733,7 +733,51 @@ fn recompute_block(
         return (next != state_id).then_some(next);
     }
 
-    // 6. Double chests (joining partner on placement, reverting to `single` on break)
+    // 6. Snowy ground (`grass_block`, `podzol`, `mycelium`) turns `snowy=true`
+    //    under `#minecraft:snow` (`snow`, `snow_block`, `powder_snow`).
+    if borrowed.contains_key("snowy") {
+        let snowy = key_at(Face::Up.step(pos)).is_some_and(|above| {
+            let ab = parse_state_key(above).0;
+            tags.contains("minecraft:snow", ab)
+                || matches!(
+                    ab,
+                    "minecraft:snow" | "minecraft:snow_block" | "minecraft:powder_snow"
+                )
+        });
+        let mut props = owned_props();
+        props.insert(
+            "snowy".to_owned(),
+            if snowy { "true" } else { "false" }.to_owned(),
+        );
+        let next = lookup_state(tables, block, &props)?;
+        return (next != state_id).then_some(next);
+    }
+
+    // 7. Leaves (`distance` 1..=7 from `#minecraft:logs`)
+    if tags.contains("minecraft:leaves", block) && borrowed.contains_key("distance") {
+        let mut best: u8 = 7;
+        for face in ALL_FACES {
+            if let Some(nbr_key) = key_at(face.step(pos)) {
+                let (nb, np) = parse_state_key(nbr_key);
+                let d = if tags.contains("minecraft:logs", nb) {
+                    1
+                } else if tags.contains("minecraft:leaves", nb) {
+                    np.get("distance")
+                        .and_then(|v| v.parse::<u8>().ok())
+                        .map_or(7, |v| v.saturating_add(1).min(7))
+                } else {
+                    7
+                };
+                best = best.min(d);
+            }
+        }
+        let mut props = owned_props();
+        props.insert("distance".to_owned(), best.to_string());
+        let next = lookup_state(tables, block, &props)?;
+        return (next != state_id).then_some(next);
+    }
+
+    // 7. Double chests (joining partner on placement, reverting to `single` on break)
     if is_chest(block, tags) {
         let facing = borrowed.get("facing").copied().and_then(parse_horizontal)?;
         let cur_type = borrowed.get("type").copied()?;
@@ -860,7 +904,7 @@ pub fn neighbour_updates(
             if seen_order.insert(pos) {
                 order.push(pos);
             }
-            for face in [Face::North, Face::South, Face::West, Face::East, Face::Down] {
+            for face in ALL_FACES {
                 let nbr = face.step(pos);
                 if queued.insert(nbr) {
                     queue.push_back(nbr);

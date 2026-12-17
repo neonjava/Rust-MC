@@ -267,6 +267,10 @@ fn test_tags() -> BlockTags {
     std::fs::create_dir_all(&tag_dir).expect("tag dir");
     for (name, values) in [
         (
+            "causes_suffocation",
+            r#"{"values":["minecraft:stone","minecraft:grass_block","minecraft:oak_log","minecraft:jungle_log"]}"#,
+        ),
+        (
             "replaceable",
             r#"{"values":["minecraft:air","minecraft:water","minecraft:lava","minecraft:short_grass","minecraft:fern","minecraft:snow","minecraft:vine"]}"#,
         ),

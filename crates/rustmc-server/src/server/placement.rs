@@ -18,17 +18,19 @@
 //!   when the second part has no room, removing the partner half when breaking
 //!   either half, and dropping once in Survival.
 //!
-//! - Part 3 (connections & stacking): neighbour connections for fences, walls
-//!   (`low`/`tall`/`up`), glass panes, iron/copper bars, fence gates (`in_wall`),
-//!   stair corner shapes (`inner_*`/`outer_*`), and double chests (`chest`,
-//!   `trapped_chest`, `#minecraft:copper_chests`), updated on place, break, and
-//!   door/trapdoor/gate toggle across chunk borders; in-block stacking for snow
+//! - Part 3 (connections, stacking & support): neighbour connections for
+//!   fences, walls (`low`/`tall`/`up`), glass panes, iron/copper bars, fence
+//!   gates (`in_wall`), stair corner shapes (`inner_*`/`outer_*`), double
+//!   chests (`chest`, `trapped_chest`, `#minecraft:copper_chests`), snowy
+//!   ground (`snowy=true/false`), and leaf `distance` (`1..=7`), updated on
+//!   place, break, and toggle across chunk borders; in-block stacking for snow
 //!   layers (`1..=8`), candles (`1..=4`), sea pickles (`1..=4`), turtle eggs
-//!   (`1..=4`), pink petals, wildflowers, and leaf litter (`1..=4`).
+//!   (`1..=4`), pink petals, wildflowers, and leaf litter (`1..=4`); support
+//!   checks, look-ordered face fallback for attachable blocks, and cascading
+//!   pop-off with Survival loot drops when support breaks.
 //!
-//! Not done: hanging-sign `attached` under narrow supports, redstone wire
-//! neighbour shapes, and popping unsupported blocks off when their support
-//! breaks.
+//! Not done: hanging-sign `attached` under narrow supports, rail curves/slopes,
+//! and redstone wire neighbour shapes.
 //!
 //! Sources: measured against the official 26.3 server (docs/PROVENANCE.md,
 //! block placement); official 26.3 `reports/blocks.json`, block tags and loot
@@ -38,6 +40,7 @@
 mod connect;
 mod double;
 mod single;
+mod support;
 
 use std::collections::BTreeMap;
 
@@ -47,6 +50,7 @@ use crate::vanilla::feature::BlockTags;
 pub use connect::neighbour_updates;
 pub use double::{break_partner, clear_state_for, loot_source};
 pub use single::{horizontal_from_yaw, nearest_looking_direction, rotation16};
+pub use support::{PoppedBlock, can_survive, pop_unsupported};
 
 /// A world block coordinate `(x, y, z)`.
 pub type BlockPos = (i32, i32, i32);
@@ -371,6 +375,93 @@ fn increment_stack_state(
     lookup_state(tables, block, &next_props)
 }
 
+/// Whether `base_block` can try alternate attachment faces (floor/wall/ceiling)
+/// when the clicked face does not support it.
+fn allows_face_fallback(base_block: &str, tags: &BlockTags) -> bool {
+    tags.contains("minecraft:buttons", base_block)
+        || base_block == "minecraft:lever"
+        || base_block == "minecraft:bell"
+        || base_block == "minecraft:ladder"
+        || base_block == "minecraft:tripwire_hook"
+        || base_block == "minecraft:torch"
+        || base_block.ends_with("_torch")
+        || base_block.ends_with("_sign")
+        || base_block.ends_with("_banner")
+        || base_block.ends_with("lantern")
+}
+
+/// Builds candidate `(placed_block, props)` for `base_block` at `target_pos`,
+/// trying the clicked face first and then look-ordered fallback faces for
+/// attachable blocks whose clicked face does not support them.
+#[allow(clippy::too_many_arguments)]
+fn resolve_supported_state(
+    base_block: &str,
+    request: &PlacementRequest<'_>,
+    target_pos: BlockPos,
+    target_key: &str,
+    below_key: Option<&str>,
+    above_key: Option<&str>,
+    tables: &RegistryTables,
+    tags: &BlockTags,
+    block_at: &impl Fn(BlockPos) -> Option<u32>,
+) -> Option<(String, BTreeMap<String, String>)> {
+    let try_face = |face: Face| -> Option<(String, BTreeMap<String, String>)> {
+        let (placed_block, is_wall_variant) =
+            single::resolve_wall_variant(base_block, face, tables)?;
+        let mut props = default_properties(tables, &placed_block)?;
+        if !single::has_required_support(
+            &placed_block,
+            is_wall_variant,
+            face,
+            target_pos,
+            below_key,
+            above_key,
+            target_key,
+            tables,
+            tags,
+            block_at,
+        ) {
+            return None;
+        }
+        let mut req = *request;
+        req.face = face;
+        single::apply_single_block_properties(
+            &placed_block,
+            is_wall_variant,
+            &mut props,
+            &req,
+            target_key,
+            below_key,
+            above_key,
+            tables,
+            tags,
+        )?;
+        if !support::can_place_at(target_pos, &placed_block, &props, tables, tags, block_at) {
+            return None;
+        }
+        Some((placed_block, props))
+    };
+
+    if let Some(found) = try_face(request.face) {
+        return Some(found);
+    }
+    if !allows_face_fallback(base_block, tags) {
+        return None;
+    }
+
+    // Try alternate attachment faces in the player's looking order (pointing
+    // towards the supporting block means the placed block faces `dir.opposite()`).
+    for look_dir in single::nearest_looking_directions(request.yaw, request.pitch) {
+        let candidate_face = look_dir.opposite();
+        if candidate_face == request.face {
+            continue;
+        }
+        if let Some(found) = try_face(candidate_face) {
+            return Some(found);
+        }
+    }
+    None
+}
 /// Resolves which cell the placement targets when a refusal must be undone on
 /// the actor's client.
 pub fn fallback_target(
@@ -489,35 +580,16 @@ pub fn plan(
         return None;
     }
 
-    let (mut placed_block, is_wall_variant) =
-        single::resolve_wall_variant(&base_block, request.face, tables)?;
-    let mut props = default_properties(tables, &placed_block)?;
-
-    if !single::has_required_support(
-        &placed_block,
-        is_wall_variant,
-        request.face,
+    let (mut placed_block, mut props) = resolve_supported_state(
+        &base_block,
+        request,
         target_pos,
+        target_key,
         below_key,
         above_key,
-        target_key,
         tables,
         tags,
         &block_at,
-    ) {
-        return None;
-    }
-
-    single::apply_single_block_properties(
-        &placed_block,
-        is_wall_variant,
-        &mut props,
-        request,
-        target_key,
-        below_key,
-        above_key,
-        tables,
-        tags,
     )?;
 
     connect::apply_chest_placement(
@@ -557,3 +629,5 @@ mod tests;
 mod tests_connect;
 #[cfg(test)]
 mod tests_double;
+#[cfg(test)]
+mod tests_support;
