@@ -18,16 +18,22 @@
 //!   when the second part has no room, removing the partner half when breaking
 //!   either half, and dropping once in Survival.
 //!
-//! Not done: neighbour connections (fences, walls, panes, bars, stair corners,
-//! double chests — Part 3); snow layer stacking, candle/pickle/petal stacking,
-//! hanging-sign `attached` under narrow supports, redstone wire neighbour
-//! shapes, and popping unsupported blocks off when their support breaks.
+//! - Part 3 (connections): neighbour connections for fences, walls (`low`/
+//!   `tall`/`up`), glass panes, iron/copper bars, fence gates (`in_wall`),
+//!   stair corner shapes (`inner_*`/`outer_*`), and double chests (`chest`,
+//!   `trapped_chest`, `#minecraft:copper_chests`), updated on place, break, and
+//!   door/trapdoor/gate toggle across chunk borders.
+//!
+//! Not done: snow layer stacking, candle/pickle/petal stacking, hanging-sign
+//! `attached` under narrow supports, redstone wire neighbour shapes, and
+//! popping unsupported blocks off when their support breaks.
 //!
 //! Sources: measured against the official 26.3 server (docs/PROVENANCE.md,
 //! block placement); official 26.3 `reports/blocks.json`, block tags and loot
 //! tables (loaded at runtime, never committed); minecraft.wiki
 //! `Java Edition protocol/Packets` (Use Item On face order).
 
+mod connect;
 mod double;
 mod single;
 
@@ -36,6 +42,7 @@ use std::collections::BTreeMap;
 use crate::chunk_adapter::RegistryTables;
 use crate::vanilla::feature::BlockTags;
 
+pub use connect::neighbour_updates;
 pub use double::{break_partner, clear_state_for, loot_source};
 pub use single::{horizontal_from_yaw, nearest_looking_direction, rotation16};
 
@@ -409,7 +416,7 @@ pub fn plan(
         return None;
     }
 
-    let (placed_block, is_wall_variant) =
+    let (mut placed_block, is_wall_variant) =
         single::resolve_wall_variant(&base_block, request.face, tables)?;
     let mut props = default_properties(tables, &placed_block)?;
 
@@ -440,6 +447,16 @@ pub fn plan(
         tags,
     )?;
 
+    connect::apply_chest_placement(
+        &mut placed_block,
+        &mut props,
+        target_pos,
+        request,
+        tables,
+        tags,
+        &block_at,
+    );
+
     let mut edits = if let Some(kind) = double::classify(&placed_block, &props, tags) {
         double::plan_two_part(
             kind,
@@ -452,7 +469,8 @@ pub fn plan(
             &block_at,
         )?
     } else {
-        let state_id = lookup_state(tables, &placed_block, &props)?;
+        let raw_id = lookup_state(tables, &placed_block, &props)?;
+        let state_id = connect::recompute_placed(target_pos, raw_id, tables, tags, &block_at);
         vec![(target_pos, state_id)]
     };
 
@@ -462,5 +480,7 @@ pub fn plan(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_connect;
 #[cfg(test)]
 mod tests_double;

@@ -449,6 +449,7 @@ impl Game {
             Some("upper") => Some(((action.pos.0, action.pos.1 - 1, action.pos.2), "lower")),
             _ => None,
         };
+        let mut changed = vec![action.pos];
         if let Some((other_pos, expected_half)) = other
             && let Some(other_id) = self.store.block(other_pos.0, other_pos.1, other_pos.2)
             && let Some(other_name) = self.source.tables.state_name(other_id).map(str::to_owned)
@@ -456,11 +457,14 @@ impl Game {
             let (other_base, other_props) = split_state(&other_name);
             if other_base == base && prop(other_props, "half") == Some(expected_half) {
                 let other_next_key = with_props(other_base, other_props, &[("open", open_str)]);
-                if let Ok(other_next) = self.source.tables.state(&other_next_key) {
-                    let _ = self.set_block(other_pos, other_next.id);
+                if let Ok(other_next) = self.source.tables.state(&other_next_key)
+                    && self.set_block(other_pos, other_next.id)
+                {
+                    changed.push(other_pos);
                 }
             }
         }
+        self.update_neighbours(&changed);
         if let Some(player) = self.players.get(&id) {
             player.acknowledge(action.sequence);
         }
@@ -495,6 +499,7 @@ impl Game {
         if !self.set_block(action.pos, next.id) {
             return false;
         }
+        self.update_neighbours(&[action.pos]);
         if let Some(player) = self.players.get(&id) {
             player.acknowledge(action.sequence);
         }
@@ -541,6 +546,7 @@ impl Game {
         if !self.set_block(action.pos, next.id) {
             return false;
         }
+        self.update_neighbours(&[action.pos]);
         if let Some(player) = self.players.get(&id) {
             player.acknowledge(action.sequence);
         }

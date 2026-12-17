@@ -353,6 +353,10 @@ pub(super) fn apply_single_block_properties(
         );
     }
 
+    if props.contains_key("persistent") && tags.contains("minecraft:leaves", block) {
+        props.insert("persistent".to_owned(), "true".to_owned());
+    }
+
     if block == "minecraft:redstone_wire" {
         for dir in ["north", "south", "east", "west"] {
             if props.contains_key(dir) {

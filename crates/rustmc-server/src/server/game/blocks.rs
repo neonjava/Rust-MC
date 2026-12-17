@@ -7,12 +7,13 @@
 //! Done: creative inventory slots and the held hotbar slot; breaking
 //! (instantly in creative, on finished digging in survival, removing both
 //! halves of two-part blocks with one survival drop); placing the held
-//! block item with vanilla single-block and two-part states (`placement`),
+//! block item with vanilla single-block, two-part, and neighbour-connection
+//! states (`placement`), updating neighbouring fences, walls, panes, bars,
+//! fence gates, stair corners, and double chests on place, break, and toggle;
 //! replacing `#minecraft:replaceable` blocks and merging slabs, within reach
 //! and not inside a player; survival placement uses up one item; Block Update
 //! to every player who has the chunk and Block Changed Ack to the actor.
-//! Not done: dig times and tool rules (survival basics phase), neighbour
-//! connections (`placement`), and a check that
+//! Not done: dig times and tool rules (survival basics phase), and a check that
 //! nothing stands between the player and the block: a modified client can act
 //! through walls within reach.
 //!
@@ -215,8 +216,9 @@ impl Game {
         } else {
             None
         };
-        let broken = self.resolve(id, action.pos, allowed.then_some(air), action.sequence);
+        let broken = allowed && self.set_block(action.pos, air);
         if broken && let Some(state) = current {
+            let mut changed = vec![action.pos];
             if survival {
                 let (loot_pos, loot_state) =
                     placement::loot_source(action.pos, state, partner, &self.source.tables);
@@ -226,7 +228,18 @@ impl Game {
                 let clear = placement::clear_state_for(partner_pos, &self.source.tables, |p| {
                     self.store.block(p.0, p.1, p.2)
                 });
-                self.set_block(partner_pos, clear);
+                if self.set_block(partner_pos, clear) {
+                    changed.push(partner_pos);
+                }
+            }
+            self.update_neighbours(&changed);
+        }
+        if let Some(player) = self.players.get(&id) {
+            player.acknowledge(action.sequence);
+            if !broken && let Some(state) = current {
+                player
+                    .handle
+                    .send(Outgoing::Packet(block_update(action.pos, state)));
             }
         }
         Ok(())
@@ -318,9 +331,10 @@ impl Game {
         Ok(())
     }
 
-    /// Applies every edit in `changes` (or refuses when `None`), acknowledges
-    /// `sequence` to the actor and sends the resulting state to everyone who
-    /// has the chunk, the actor included, so a refused prediction is undone.
+    /// Applies every edit in `changes` (or refuses when `None`), propagates
+    /// neighbour-connection updates, acknowledges `sequence` to the actor and
+    /// sends the resulting state to everyone who has the chunk, the actor
+    /// included, so a refused prediction is undone.
     /// Returns whether any block changed.
     fn resolve_edits(
         &mut self,
@@ -329,13 +343,17 @@ impl Game {
         changes: Option<&[(BlockPos, u32)]>,
         sequence: u32,
     ) -> bool {
-        let mut changed = false;
+        let mut applied = Vec::new();
         if let Some(edits) = changes {
             for &(pos, state) in edits {
                 if self.set_block(pos, state) {
-                    changed = true;
+                    applied.push(pos);
                 }
             }
+        }
+        let changed = !applied.is_empty();
+        if changed {
+            self.update_neighbours(&applied);
         }
         if let Some(player) = self.players.get(&actor) {
             player.acknowledge(sequence);
@@ -349,27 +367,15 @@ impl Game {
         changed
     }
 
-    /// Applies `change` at `pos` (or refuses it when `None`), acknowledges
-    /// `sequence` to the actor and sends the resulting state to everyone who
-    /// has the chunk, the actor included, so a refused prediction is undone.
-    /// Returns whether the block changed.
-    fn resolve(
-        &mut self,
-        actor: ConnectionId,
-        pos: (i32, i32, i32),
-        change: Option<u32>,
-        sequence: u32,
-    ) -> bool {
-        let changed = change.is_some_and(|state| self.set_block(pos, state));
-        if let Some(player) = self.players.get(&actor) {
-            player.acknowledge(sequence);
-            if !changed && let Some(current) = self.store.block(pos.0, pos.1, pos.2) {
-                player
-                    .handle
-                    .send(Outgoing::Packet(block_update(pos, current)));
-            }
+    /// Recomputes and applies neighbour-connection updates around `changed`.
+    pub(super) fn update_neighbours(&mut self, changed: &[BlockPos]) {
+        let updates =
+            placement::neighbour_updates(changed, &self.source.tables, &self.block_tags, |p| {
+                self.store.block(p.0, p.1, p.2)
+            });
+        for (pos, state) in updates {
+            let _ = self.set_block(pos, state);
         }
-        changed
     }
 
     /// Changes one block: the journal, the store and every viewer. An edit

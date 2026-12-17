@@ -1729,3 +1729,45 @@ A script sent the same random clicks to the official 26.3 server and to RustMC:
 and 60 clicks, a third of them on the result. After every click both servers
 sent the whole window. All 47 slots were equal after each of 1,870 clicks
 (seed 7). Creative players may also put items straight into the grid.
+
+## Block neighbour connections (17 December 2026)
+
+Measured against the official 26.3 server across all 1,286 blocks in
+`reports/blocks.json` plus directional states (`oak_fence`, `nether_brick_fence`,
+`cobblestone_wall`, `glass_pane`, `iron_bars`, `copper_bars`, `oak_fence_gate`,
+`oak_stairs`, `chest`, `trapped_chest`, and `#minecraft:copper_chests`):
+
+- **Sturdy side faces and connection exceptions.** Every non-exception block
+  with a full horizontal side face connects to fences, walls, panes, and bars:
+  full blocks plus `composter`, `mud`, `soul_sand`, double slabs, and 8-layer
+  snow; directional sturdy faces on stairs (`facing`, plus the inner-corner
+  side on `inner_left`/`inner_right`, none on `outer_*`), doors (flush face
+  depending on `open` and `hinge`), open trapdoors (`facing.opposite()`),
+  `*_shelf` (`facing.opposite()`), extended pistons (`facing.opposite()`), and
+  `piston_head` (`facing`). Exceptions that never connect: `#minecraft:leaves`,
+  `#minecraft:shulker_boxes`, `barrier`, `melon`, `pumpkin`, `carved_pumpkin`,
+  `jack_o_lantern`, `chorus_flower`, and `chorus_plant`.
+- **Families.** `#minecraft:wooden_fences` connect to each other and
+  perpendicular `#minecraft:fence_gates`; `nether_brick_fence` connects only to
+  itself and perpendicular fence gates; `#minecraft:bars` and `*_glass_pane`
+  connect to each other and `#minecraft:walls`; `#minecraft:walls` connect to
+  walls, bars, panes, and perpendicular fence gates; `#minecraft:fence_gates`
+  set `in_wall=true` when a wall sits on either perpendicular side.
+- **Walls (`up` and `low`/`tall`).** Connected sides become `tall` when the
+  block above covers that arm at `y = 0` (full bottom blocks, bottom/double
+  slabs, bottom stairs, bottom closed trapdoors, carpets, upper connected
+  walls/fences/panes/bars, and closed perpendicular fence gates). `up` is
+  `true` for `#minecraft:wall_post_override`, an upper wall with `up=true`,
+  non-aligned horizontal connections, or a centre-occupying block above without
+  a matching straight `tall` line.
+- **Stairs and double chests.** Stair `shape` checks the front perpendicular
+  same-half neighbour before the back neighbour and is blocked when a
+  same-facing same-half stair sits on the opposite perpendicular side. Double
+  chests check clockwise first (new `left`, partner `right`) then
+  counter-clockwise; sneaking only pairs when clicking a perpendicular side of
+  a compatible single chest (adopting its facing); `#minecraft:copper_chests`
+  pair across oxidation/waxing states using the less-oxidized unwaxed variant;
+  breaking one half reverts the other to `single`.
+- **Side-by-side verification.** 304 checks (54 targeted connection scenarios +
+  250 random placements and breaks in a 5x3x5 arena, seed 202611, checking all
+  75 cells after each step) matched official 26.3 with **0 differences**.
