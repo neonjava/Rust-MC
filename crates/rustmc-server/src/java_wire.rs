@@ -554,6 +554,42 @@ pub(crate) fn put_nbt_translate(key: &str, out: &mut Vec<u8>) -> Result<(), Wire
     Ok(())
 }
 
+/// Append a network NBT text component `{"with": numbers, "translate": key}`: a
+/// translated message with whole numbers in it, encoded as the official server
+/// does.
+pub(crate) fn put_nbt_translate_with(
+    key: &str,
+    numbers: &[i32],
+    out: &mut Vec<u8>,
+) -> Result<(), WireError> {
+    const TAG_INT: u8 = 3;
+    const TAG_LIST: u8 = 9;
+    const TAG_COMPOUND: u8 = 10;
+    const TAG_END: u8 = 0;
+    if numbers.is_empty() {
+        return put_nbt_translate(key, out);
+    }
+    let start = out.len();
+    out.extend([TAG_COMPOUND, TAG_LIST]);
+    let mut write = || {
+        put_nbt_string_payload("with", out)?;
+        out.push(TAG_INT);
+        out.extend((numbers.len() as i32).to_be_bytes());
+        for number in numbers {
+            out.extend(number.to_be_bytes());
+        }
+        out.push(NBT_TAG_STRING);
+        put_nbt_string_payload("translate", out)?;
+        put_nbt_string_payload(key, out)
+    };
+    if let Err(err) = write() {
+        out.truncate(start);
+        return Err(err);
+    }
+    out.push(TAG_END);
+    Ok(())
+}
+
 /// Decode an NBT string payload (`u16` length plus modified UTF-8, without a tag byte).
 pub(crate) fn read_nbt_string(input: &[u8]) -> Result<(String, usize), WireError> {
     let (length_bytes, rest) = input.split_first_chunk::<2>().ok_or(WireError::Truncated)?;

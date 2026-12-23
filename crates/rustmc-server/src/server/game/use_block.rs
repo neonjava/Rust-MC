@@ -411,6 +411,7 @@ impl Game {
             || self.try_open_furnace(id, action.pos, action.sequence, base)
             || self.try_open_container(id, action.pos, action.sequence, base, props)
             || self.try_use_sign(id, action, base, props)
+            || self.try_use_bed(id, action, base)
         {
             return true;
         }

@@ -6,7 +6,7 @@
 //! Done: kicks for non-finite or out-of-world coordinates, for more than one
 //! move in a tick and for hovering; moves that are too far (`pace`) or go
 //! through blocks (`walls`) are undone with a teleport back; moves sent before
-//! the client confirmed a teleport are ignored; the view follows the player.
+//! the client confirmed a teleport and moves of who sleeps are ignored; the view follows the player.
 //! TODO: what `pace` and `walls` name; players who stand on boats or other
 //! entities, once there are any.
 //!
@@ -112,6 +112,13 @@ impl Game {
         }
         if changes_place && !player.pace.takes_move() {
             return Err(INVALID_MOVE);
+        }
+        if player.asleep.is_some() {
+            // Who sleeps stays in bed; a client that thinks otherwise is told.
+            if player.has_strayed(position) {
+                return self.undo_move(id);
+            }
+            return Ok(());
         }
         if player.pace.is_too_far(position) || self.is_walled_off(id, position) {
             return self.undo_move(id);

@@ -14,7 +14,7 @@ const REACTION_MS: u64 = 300;
 /// Longest wait for something that comes later, such as a button release.
 const WAIT_LIMIT: Duration = Duration::from_secs(10);
 
-fn switch_registry_table() -> (String, std::collections::HashMap<String, u32>) {
+pub(super) fn switch_registry_table() -> (String, std::collections::HashMap<String, u32>) {
     use crate::server::world::flat::Block;
     let mut states = serde_json::Map::new();
     let mut ids = std::collections::HashMap::new();
@@ -39,6 +39,10 @@ fn switch_registry_table() -> (String, std::collections::HashMap<String, u32>) {
         "minecraft:lever[face=floor,facing=north,powered=true]",
         "minecraft:stone_button[face=floor,facing=north,powered=false]",
         "minecraft:stone_button[face=floor,facing=north,powered=true]",
+        "minecraft:red_bed[facing=north,occupied=false,part=foot]",
+        "minecraft:red_bed[facing=north,occupied=false,part=head]",
+        "minecraft:red_bed[facing=north,occupied=true,part=foot]",
+        "minecraft:red_bed[facing=north,occupied=true,part=head]",
     ];
     for name in extra {
         states.insert(name.to_owned(), serde_json::json!(next_id));
@@ -84,7 +88,7 @@ const SWITCH_REGISTRIES: &str = r#"{
     } }
 }"#;
 
-fn start_switch_server(
+pub(super) fn start_switch_server(
     dir: &std::path::Path,
     edits: &[(i32, i32, i32, u32)],
 ) -> (TestServer, std::collections::HashMap<String, u32>) {
@@ -148,7 +152,7 @@ fn start_switch_server(
     )
 }
 
-fn decode_block_update(body: &[u8]) -> ((i32, i32, i32), u32) {
+pub(super) fn decode_block_update(body: &[u8]) -> ((i32, i32, i32), u32) {
     let packed = i64::from_be_bytes(body[..8].try_into().expect("pos"));
     let (state, _) = read_varint(&body[8..]).expect("varint").expect("state");
     (unpack_block_position(packed), state)
@@ -162,7 +166,7 @@ fn decode_sound_id_and_pitch(body: &[u8]) -> (u32, f32) {
     (holder - 1, pitch)
 }
 
-fn use_block(client: &mut Client, pos: (i32, i32, i32), face: u32, sequence: u32) {
+pub(super) fn use_block(client: &mut Client, pos: (i32, i32, i32), face: u32, sequence: u32) {
     let body = encode_use_item_on(&UseItemOn {
         hand: 0,
         pos,
@@ -177,7 +181,7 @@ fn use_block(client: &mut Client, pos: (i32, i32, i32), face: u32, sequence: u32
     client.send(play::serverbound::USE_ITEM_ON, &body);
 }
 
-fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
+pub(super) fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
     let mut out = Vec::new();
     let deadline = std::time::Instant::now() + duration;
     let _ = client

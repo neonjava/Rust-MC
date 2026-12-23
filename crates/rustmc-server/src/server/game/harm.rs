@@ -68,6 +68,8 @@ const CROUCHING_HEIGHT: f64 = 1.5;
 /// Height of a crawling or swimming player, and of their eyes.
 const CRAWLING_HEIGHT: f64 = 0.6;
 const CRAWLING_EYE: f64 = 0.4;
+/// Width and height of a sleeping player, and how high their eyes are.
+const SLEEPING_SIZE: f64 = 0.2;
 /// How wide the box at eye height is that walls are checked with, as a share of
 /// the body.
 const EYE_WIDTH: f64 = 0.8;
@@ -193,6 +195,7 @@ pub enum Body {
     Standing,
     Crouching,
     Crawling,
+    Sleeping,
 }
 
 impl Body {
@@ -201,6 +204,7 @@ impl Body {
             Self::Standing => STANDING_HEIGHT,
             Self::Crouching => CROUCHING_HEIGHT,
             Self::Crawling => CRAWLING_HEIGHT,
+            Self::Sleeping => SLEEPING_SIZE,
         }
     }
 
@@ -209,12 +213,16 @@ impl Body {
             Self::Standing => super::reach::eye_position(feet, false),
             Self::Crouching => super::reach::eye_position(feet, true),
             Self::Crawling => [feet[0], feet[1] + CRAWLING_EYE, feet[2]],
+            Self::Sleeping => [feet[0], feet[1] + SLEEPING_SIZE, feet[2]],
         }
     }
 
     fn shape(self) -> Shape {
         Shape {
-            half_width: HALF_WIDTH,
+            half_width: match self {
+                Self::Sleeping => SLEEPING_SIZE / 2.0,
+                _ => HALF_WIDTH,
+            },
             height: self.height(),
             eye_height: self.eye([0.0; 3])[1],
         }
@@ -283,6 +291,11 @@ fn suffocating_height(state: &str, tags: &BlockTags) -> Option<f64> {
         || OPEN_FULL_BLOCKS.contains(&name);
     (!open && tags.contains("minecraft:causes_suffocation", base) && is_full_block(state, tags))
         .then_some(1.0)
+}
+
+/// Whether the block `state` takes the breath of who is in it.
+pub(super) fn suffocates(state: &str, tags: &BlockTags) -> bool {
+    suffocating_height(state, tags).is_some()
 }
 
 /// The kind of fluid in a cell and how far up the cell it stands.
@@ -481,9 +494,13 @@ impl Game {
             let at = surroundings(position, body.shape(), sneaking, &self.block_tags, state_at);
             // Like the official server, the body gives way one tick later.
             let vulnerable = takes_damage(player.game_mode);
-            let next_body = vulnerable
-                .then(|| body_that_fits(position, sneaking, &self.block_tags, state_at))
-                .flatten();
+            let next_body = if player.asleep.is_some() {
+                Some(Body::Sleeping)
+            } else {
+                vulnerable
+                    .then(|| body_that_fits(position, sneaking, &self.block_tags, state_at))
+                    .flatten()
+            };
             let tick = self.tick;
             let flicker = 1 + self.random.next_int_bounded(2) as i32;
             let Some(player) = self.players.get_mut(&id) else {

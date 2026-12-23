@@ -21,7 +21,7 @@ Minecraft Java 26.3 client, no mods needed.
 | **World** | The Overworld with biomes, caves, ores, trees, plants and light. About 98% of blocks match worlds made by the official server ([how it is measured](docs/PARITY.md)) |
 | **Building** | Breaking and placing blocks; fences, walls and panes that connect; torches, signs and flowers that fall without support; doors, trapdoors, gates, levers and buttons; flowing water and lava; falling sand and gravel |
 | **Items** | The full inventory, crafting with the recipe book, chests, barrels and furnaces |
-| **Survival** | Tools that wear out, hunger and food, experience, armor slots, fall damage, lava, fire, drowning, suffocation and freezing, death and respawning |
+| **Survival** | Tools that wear out, hunger and food, experience, armor slots, fall damage, lava, fire, drowning, suffocation and freezing, death and respawning, beds that skip the night |
 | **Mobs** | Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers. They walk, look, hunt and sound as on the official server and find their way around walls and dangers. Lava, fire, water, cold and falls hurt them too |
 | **Farming** | Crops, trees, bamboo, kelp and other plants grow; bone meal, hoes and wet farmland work |
 | **Effects** | Poison, speed, regeneration and the other status effects, from food and commands; no potions yet |

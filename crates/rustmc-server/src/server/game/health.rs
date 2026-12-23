@@ -6,7 +6,7 @@
 //! change rule; how far players fall (what it does is in `harm::landing`); void damage below the world; fast and slow natural
 //! regeneration and difficulty-dependent starving (in `hunger`); death with
 //! the respawn screen, a death message to everyone and the inventory dropped;
-//! respawn at the world spawn with full health; persistence in `player.dat`.
+//! respawn with full health at the bed (`sleep`) or the world spawn; persistence in `player.dat`.
 //! Absorption is taken before health; effects are gone after death.
 //! TODO: translated death messages (the English text is sent). Damage by mobs
 //! and players is in `combat`; lava, fire, water and harmful blocks in `harm`.
@@ -224,6 +224,12 @@ impl Game {
         if player.health.dead {
             return;
         }
+        if player.asleep.is_some() {
+            self.wake(id);
+        }
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
         let amount = player.health.soak_up(amount);
         player.health.health -= amount;
         let pkt = player.health.sync_packet();
@@ -321,8 +327,9 @@ impl Game {
         Ok(())
     }
 
-    /// Brings a dead player back at the world spawn.
-    fn respawn_player(&mut self, id: ConnectionId) {
+    /// Brings a dead player back at their bed, or else at the world spawn. While
+    /// the chunks around the bed are loading, `tick_revivals` asks again.
+    pub(super) fn respawn_player(&mut self, id: ConnectionId) {
         // Looked at first: a client can ask for this at any time, and finding
         // a place is not for free.
         let Some(mode) = self
@@ -333,7 +340,10 @@ impl Game {
         else {
             return;
         };
-        let spawn = self.arrival(mode);
+        let Ok(home) = self.come_home(id) else {
+            return;
+        };
+        let spawn = home.map_or_else(|| self.arrival(mode), |stand| stand.position);
         let compass = self.compass_target();
         let tick = self.tick;
         let day_time = self.day_time;
@@ -341,6 +351,10 @@ impl Game {
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
+        player.revives_since = None;
+        if let Some(home) = home {
+            (player.yaw, player.pitch) = (home.yaw, 0.0);
+        }
         player.health = super::health::Health::default();
         player.flying = false;
         // Official 26.3 forgets the sneaking key until the client reports it.

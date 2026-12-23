@@ -6,7 +6,8 @@
 //!
 //! Measured rules (official Java 26.3, docs/PROVENANCE.md):
 //! - `serverbound::PLAYER_COMMAND` (packet 42) toggles sprinting with action
-//!   `1` (`START_SPRINTING`) and `2` (`STOP_SPRINTING`). Sprinting is refused
+//!   `1` (`START_SPRINTING`) and `2` (`STOP_SPRINTING`). Action `0`
+//!   leaves the bed (`sleep`). Sprinting is refused
 //!   and cleared whenever `food <= 6` in Survival/Adventure.
 //! - Exhaustion (capped at `40.0`, ignored in Creative/Spectator):
 //!   - Sprinting on ground: `0.1 * round(horizontal_m * 100) * 0.01`.
@@ -88,6 +89,7 @@ pub const NORMAL_STARVE_FLOOR: f32 = 1.0;
 pub const MIN_SPRINT_FOOD: u32 = 7;
 
 /// `serverbound::PLAYER_COMMAND` (42) action IDs measured on Java 26.3.
+pub const ACTION_LEAVE_BED: u32 = 0;
 pub const ACTION_START_SPRINTING: u32 = 1;
 pub const ACTION_STOP_SPRINTING: u32 = 2;
 
@@ -304,7 +306,8 @@ pub(super) fn speed_up(attributes: &mut Attributes, sprinting: bool) {
 }
 
 impl Game {
-    /// Handles `serverbound::PLAYER_COMMAND` (packet 42: start/stop sprinting).
+    /// Handles `serverbound::PLAYER_COMMAND` (packet 42: start/stop sprinting,
+    /// leave the bed).
     pub(super) fn player_command(
         &mut self,
         id: ConnectionId,
@@ -337,6 +340,7 @@ impl Game {
             ACTION_STOP_SPRINTING => {
                 player.sprinting = false;
             }
+            ACTION_LEAVE_BED => self.wake(id),
             _ => {}
         }
         Ok(())

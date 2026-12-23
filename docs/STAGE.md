@@ -66,7 +66,8 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [x] Crops, farmland, saplings and other plants that grow, with bone meal and hoes
 - [x] Bows with arrows you can collect again, and shields that stop blows, arrows and explosions
 - [x] Status effects of players, from food and commands
-- [ ] Enchanting, brewing and sleeping in beds; effects of mobs
+- [x] Beds: sleeping, skipping the night and coming back there after death
+- [ ] Enchanting and brewing; effects of mobs
 - [ ] Villagers and every other animal and monster
 
 ## Playing together

@@ -117,6 +117,7 @@ impl Game {
                 ],
                 _ => KEEP_VIEW,
             };
+            self.wake(id);
             self.teleport_player(id, position, turns);
             if let Some(target) = &facing {
                 self.face(id, target);
@@ -158,7 +159,12 @@ impl Game {
     }
 
     /// Moves and turns a player and makes their client follow.
-    fn teleport_player(&mut self, id: ConnectionId, position: [f64; 3], turns: [Turn; 2]) {
+    pub(in crate::server::game) fn teleport_player(
+        &mut self,
+        id: ConnectionId,
+        position: [f64; 3],
+        turns: [Turn; 2],
+    ) {
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };

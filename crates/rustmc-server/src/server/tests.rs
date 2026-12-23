@@ -20,6 +20,7 @@ mod inventory;
 mod monsters;
 mod placement;
 mod signs;
+mod sleep;
 mod ticks;
 mod use_block;
 mod xp;

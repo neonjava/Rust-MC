@@ -11,17 +11,18 @@
 //!   order, to the player and to everyone who sees them; a player who comes
 //!   into view, and the player itself at join, get every entry that differs
 //!   from its default. Entries: index 0 entity flags (Byte, `0x01`
-//!   burning, `0x02` crouching, `0x20` invisible, `0x40` glowing), 1 air (VarInt), 6 pose (Pose: 0 standing, 5
-//!   crouching), 7 how frozen (VarInt), 9 health (Float), 10 particles of
-//!   effects, 11 whether they are faint (Boolean),
+//!   burning, `0x02` crouching, `0x20` invisible, `0x40` glowing), 1 air (VarInt), 6 pose (Pose: 0 standing, 2
+//!   sleeping, 5 crouching), 7 how frozen (VarInt), 9 health (Float), 10 particles of
+//!   effects, 11 whether they are faint (Boolean), 14 the bed
+//!   of a sleeper (Optional Position),
 //!   15 main arm (HumanoidArm: 0 left, 1 right), 16 skin parts (Byte),
 //!   17 absorption (Float).
 //! - The crouching flag changes when the input arrives; the pose follows on
 //!   the next tick and stays standing while flying.
 //! - `Swing Animation` (123): `entity_id`, `hand`, `type`, `duration`, from
 //!   the held item's `attack_animation` (on `punch`) or `interact_animation`
-//!   (when a block use or placement succeeds) component. Never sent to the
-//!   swinging player. A successful use sends it twice in the same tick.
+//!   (when a block use or placement succeeds) component. Not sent to the
+//!   swinging player, except for a click on a bed. A successful use sends it twice in the same tick.
 //! - `Set Equipment` (104): `entity_id` and `(slot | 0x80 if more, Slot)`
 //!   pairs; at spawn only non-empty slots, live every changed slot.
 //!
@@ -40,7 +41,7 @@ use super::effects::{EffectKind, ShownEffects};
 use super::{Game, Player, reason};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
-use crate::java_wire::put_varint;
+use crate::java_wire::{pack_block_position, put_varint};
 use crate::net::framing::Packet;
 use crate::net::login::{MAIN_HAND_RIGHT, parse_client_settings};
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
@@ -61,6 +62,8 @@ const META_HEALTH: u8 = 9;
 /// The particles of effects, and whether they are all faint.
 const META_PARTICLES: u8 = 10;
 const META_FAINT: u8 = 11;
+/// The bed somebody sleeps in.
+const META_BED: u8 = 14;
 const META_MAIN_HAND: u8 = 15;
 const META_SKIN_PARTS: u8 = 16;
 const META_ABSORPTION: u8 = 17;
@@ -69,6 +72,7 @@ pub(super) const TYPE_VARINT: u8 = 1;
 const TYPE_FLOAT: u8 = 3;
 const TYPE_BOOLEAN: u8 = 8;
 const TYPE_PARTICLES: u8 = 17;
+const TYPE_OPTIONAL_BLOCK_POS: u8 = 11;
 const TYPE_POSE: u8 = 20;
 const TYPE_HUMANOID_ARM: u8 = 42;
 const META_END: u8 = 0xFF;
@@ -80,6 +84,7 @@ const FLAG_INVISIBLE: u8 = 0x20;
 const FLAG_GLOWING: u8 = 0x40;
 /// Pose ids.
 pub(super) const POSE_STANDING: u8 = 0;
+const POSE_SLEEPING: u8 = 2;
 const POSE_CROUCHING: u8 = 5;
 
 /// Entity Event `55`: swap the main and off hand items visually.
@@ -125,6 +130,7 @@ pub struct PlayerEntityData {
     frozen: i32,
     health: f32,
     effects: ShownEffects,
+    bed: Option<(i32, i32, i32)>,
     main_hand: u8,
     skin_parts: u8,
     absorption: f32,
@@ -140,6 +146,7 @@ impl PlayerEntityData {
         frozen: 0,
         health: 1.0,
         effects: ShownEffects::NONE,
+        bed: None,
         main_hand: MAIN_HAND_RIGHT,
         skin_parts: 0,
         absorption: 0.0,
@@ -150,10 +157,12 @@ impl PlayerEntityData {
         Self {
             flags: entity_flags(player),
             air: player.health.exposure.air,
-            pose: player.pose,
+            // The bed and the pose go together, without the tick in between.
+            pose: shown_pose(player),
             frozen: player.health.exposure.frozen,
             health: player.health.health.max(0.0),
             effects: player.effects.shown(),
+            bed: player.asleep.map(|asleep| asleep.bed()),
             main_hand: player.main_hand,
             skin_parts: player.skin_parts,
             absorption: player.health.absorption,
@@ -196,6 +205,13 @@ impl PlayerEntityData {
         }
         if self.effects.faint != base.effects.faint {
             body.extend([META_FAINT, TYPE_BOOLEAN, u8::from(self.effects.faint)]);
+        }
+        if self.bed != base.bed {
+            body.extend([META_BED, TYPE_OPTIONAL_BLOCK_POS]);
+            body.push(u8::from(self.bed.is_some()));
+            if let Some((x, y, z)) = self.bed {
+                body.extend(pack_block_position(x, y, z).to_be_bytes());
+            }
         }
         if self.main_hand != base.main_hand {
             body.extend([META_MAIN_HAND, TYPE_HUMANOID_ARM]);
@@ -242,6 +258,15 @@ fn next_pose(player: &Player) -> u8 {
         POSE_CROUCHING
     } else {
         POSE_STANDING
+    }
+}
+
+/// The pose of `player` now, who leaves the pose of a sleeper with the bed.
+fn shown_pose(player: &Player) -> u8 {
+    if player.asleep.is_some() {
+        POSE_SLEEPING
+    } else {
+        player.pose
     }
 }
 
@@ -422,8 +447,26 @@ impl Game {
     /// Broadcasts the swing of a block use or placement that succeeded with
     /// `hand`.
     pub(super) fn broadcast_use_swing(&self, id: ConnectionId, hand: Hand) {
+        for packet in self.use_swing(id, hand) {
+            if let Some(player) = self.players.get(&id) {
+                self.send_about(id, player.entity_id, &packet, false);
+            }
+        }
+    }
+
+    /// Shows a player their own swing, when their client leaves it to the server
+    /// what a click does.
+    pub(super) fn show_own_swing(&self, id: ConnectionId, hand: Hand) {
+        for packet in self.use_swing(id, hand) {
+            if let Some(player) = self.players.get(&id) {
+                player.handle.send(Outgoing::Shared(packet));
+            }
+        }
+    }
+
+    fn use_swing(&self, id: ConnectionId, hand: Hand) -> Vec<Arc<Packet>> {
         let Some(player) = self.players.get(&id) else {
-            return;
+            return Vec::new();
         };
         let stack = match hand {
             Hand::Main => player.inventory.held_item(),
@@ -431,9 +474,7 @@ impl Game {
         };
         let animation = self.items.interact_animation(stack.map(ItemStack::item));
         let packet = Arc::new(swing_animation_packet(player.entity_id, hand, animation));
-        for _ in 0..USE_SWING_PACKETS {
-            self.send_about(id, player.entity_id, &packet, false);
-        }
+        vec![packet; USE_SWING_PACKETS]
     }
 
     /// Broadcasts Entity Event 55 (swap hands) to viewers after swapping
@@ -516,6 +557,7 @@ mod tests {
         frozen: 0,
         health: 15.0,
         effects: ShownEffects::NONE,
+        bed: None,
         main_hand: 0,
         skin_parts: 0x05,
         absorption: 0.0,

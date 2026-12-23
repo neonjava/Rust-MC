@@ -10,8 +10,9 @@
 //! `pitcher_plant`, `small_dripleaf`), clearing the other half when overwriting
 //! a replaceable two-high plant, partner removal on break, and selecting the
 //! loot-bearing half so Survival drops once.
-//! TODO: redstone powering of doors and sleeping in beds. Opening doors is in
-//! `server::game::use_block`, and what a door or plant stands on in `support`.
+//! TODO: redstone powering of doors. Opening doors is in
+//! `server::game::use_block`, sleeping in beds in `server::game::sleep`, and
+//! what a door or plant stands on in `support`.
 //!
 //! Sources: measured against the official 26.3 server (docs/PROVENANCE.md,
 //! block placement); official 26.3 `reports/blocks.json`, block tags, and

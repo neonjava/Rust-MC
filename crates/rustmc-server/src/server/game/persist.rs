@@ -231,6 +231,12 @@ impl Game {
         self.journal_work.signs.insert(pos);
     }
 
+    /// Notes that something in a player's file changed this tick that has to
+    /// outlast a crash.
+    pub(super) fn note_player_change(&mut self, id: ConnectionId) {
+        self.journal_work.players.insert(id);
+    }
+
     /// Adds this tick's container changes and the files of players whose
     /// items changed to the journal and makes the tick durable.
     fn flush_journal(&mut self) -> Result<(), String> {

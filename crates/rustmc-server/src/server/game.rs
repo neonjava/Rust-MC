@@ -51,6 +51,7 @@ mod reach;
 mod recipe_book;
 mod shield;
 mod signs;
+mod sleep;
 mod stats;
 mod stride;
 mod ticks;
@@ -211,6 +212,10 @@ struct Player {
     in_use: Option<using::InUse>,
     /// Items that cannot be used yet, and the tick from which they can.
     cooldowns: BTreeMap<String, u64>,
+    /// The bed the player lies in, if they are asleep.
+    asleep: Option<sleep::Asleep>,
+    /// Since when a dead player waits for the chunks around their bed.
+    revives_since: Option<u64>,
 }
 
 /// The world-owning game loop.
@@ -630,9 +635,12 @@ impl Game {
                 digging: None,
                 in_use: None,
                 cooldowns: BTreeMap::new(),
+                asleep: None,
+                revives_since: None,
             },
         );
         if let Some(player) = self.players.get_mut(&id) {
+            player.restore_sleep();
             player.refresh_effects();
         }
         self.online.store(self.players.len(), Ordering::Relaxed);
@@ -807,14 +815,19 @@ impl Game {
         self.tick_effects();
         self.tick_health();
         self.tick_harm();
+        self.tick_sleep();
+        self.tick_revivals();
         self.tick_attributes();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {
             self.save_all();
         }
         if tick.is_multiple_of(CANCEL_INTERVAL_TICKS) {
             let players = &self.players;
-            self.store
-                .cancel_unviewed(|position| players.values().any(|p| p.view.touches(position)));
+            self.store.cancel_unviewed(|position| {
+                players
+                    .values()
+                    .any(|p| p.view.touches(position) || p.waits_for(position))
+            });
         }
         if tick.is_multiple_of(UNLOAD_INTERVAL_TICKS) {
             let players = &self.players;
@@ -828,7 +841,9 @@ impl Game {
                 spawn_chunks.contains(&position)
                     || falling_chunks.contains(&position)
                     || self.entity_work.is_unsaved(position)
-                    || players.values().any(|p| p.view.contains(position))
+                    || players
+                        .values()
+                        .any(|p| p.view.contains(position) || p.waits_for(position))
             });
             self.store.set_players(self.players.len());
             self.unload_chunk_ticks(&unloaded);
@@ -861,6 +876,7 @@ impl Game {
     fn take_leaving_player(&mut self, id: ConnectionId) -> Option<Player> {
         self.cancel_dig(id);
         self.stop_using(id);
+        let was_asleep = self.get_up(id);
         if !self.close_open_window(id, false) {
             self.put_held_back(id);
         }
@@ -869,6 +885,9 @@ impl Game {
         self.save_player(&player);
         self.online.store(self.players.len(), Ordering::Relaxed);
         self.depart(&player.profile, player.entity_id);
+        if was_asleep {
+            self.announce_sleepers();
+        }
         Some(player)
     }
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Beds work: players sleep at night when no monster is near, and once everybody sleeps it becomes morning. The bed is where they come back after death, beside it at a free and safe place as on the official server. A straw bed lasts one night and is no place to come back to.
 - Status effects work: poison, regeneration, speed, haste, resistance, fire resistance, absorption, invisibility and the rest are given, run out, stack and are saved as on the official server. Golden apples, pufferfish, rotten flesh, spider eyes and other food give theirs, milk and honey take them away. Potions and the effects of mobs come later.
 - `/effect` and `/attribute` for players.
 - Pickaxes and shovels hit as hard as their material says; before, all pickaxes were equally strong, and so were all shovels. The client is told how fast each weapon is, how well armor protects, and that Creative players reach farther.

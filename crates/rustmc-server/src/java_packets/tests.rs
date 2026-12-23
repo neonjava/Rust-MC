@@ -334,6 +334,12 @@ fn every_packet_id_matches_the_official_report() {
         ),
         (
             "play",
+            "clientbound",
+            "minecraft:animate",
+            play::clientbound::ANIMATE,
+        ),
+        (
+            "play",
             "serverbound",
             "minecraft:client_command",
             play::serverbound::CLIENT_COMMAND,

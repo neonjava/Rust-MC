@@ -62,6 +62,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Block support](provenance/block-support.md) | What holds torches, rails, signs, doors, carpets and plants, and what falls without it |
 | [How plants grow](provenance/growing.md) | Crops, farmland, tall plants, trees from saplings, spreading grass, bone meal, hoes and trampling |
 | [Status effects and attributes](provenance/effects.md) | What the 40 effects do and when, how two of a kind stack, attributes and their limits, damage, digging, packets, and food |
+| [Beds and sleeping](provenance/sleeping.md) | When players can sleep, waking, skipping the night, where they stand up and respawn, straw beds, and the files |
 | [Harmful blocks and fluids](provenance/harmful-blocks.md) | Lava, fire, drowning, suffocation, magma, cactus, campfires, powder snow and falls |
 | [Hunger, eating and experience](provenance/hunger-and-experience.md) | Survival hunger, healing and starving; Eating and drinking; Experience orbs and `Set Experience` |
 | [Animals and monsters](provenance/animals-and-monsters.md) | Cow animal behavior and protocol packets; Pig, sheep, and chicken packets and behavior; Hostile monsters, equipment, motion, and explosions |
