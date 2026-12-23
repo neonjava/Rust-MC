@@ -39,8 +39,8 @@ use crate::storage::nbt::Tag;
 const STAYS: i16 = 1_200;
 /// Ticks it trembles after it hit a block; it cannot be taken so long.
 const SHAKE: u8 = 7;
-/// How it pushes who it hits: sideways and up, the same at any speed.
-const PUSH: [f64; 2] = [0.4, 0.3608];
+/// How it pushes who it hits, the same at any speed.
+const PUSH: f64 = 0.4;
 /// What players are told of it: what is left after a tick on the ground.
 const PLAYER_PUSH: [f64; 2] = [0.2184, 0.2752];
 /// Half the width, and half the height, of an arrow.

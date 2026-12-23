@@ -527,6 +527,24 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:move_entity_pos",
+            play::clientbound::MOVE_ENTITY_POS,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:move_entity_pos_rot",
+            play::clientbound::MOVE_ENTITY_POS_ROT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:move_entity_rot",
+            play::clientbound::MOVE_ENTITY_ROT,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:set_entity_motion",
             play::clientbound::SET_ENTITY_MOTION,
         ),

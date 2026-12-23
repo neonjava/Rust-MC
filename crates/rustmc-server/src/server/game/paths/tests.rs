@@ -175,11 +175,11 @@ fn a_mob_walks_around_walls_out_of_a_trap_and_through_a_maze() {
     ];
     for walker in [ZOMBIE, COW] {
         let (ticks, trace) = walk(walker, [2, 0, 5], [14, 0, 5], &mut Course::of(&gap));
-        assert!(passes(&trace, &[[8, 0, 9]]) && ticks < 160, "{ticks}");
+        assert!(passes(&trace, &[[8, 0, 9]]) && ticks < 170, "{ticks}");
         let (ticks, _) = walk(walker, [7, 0, 5], [14, 0, 5], &mut Course::of(&pocket));
-        assert!(ticks < 170, "{ticks}");
+        assert!(ticks < 185, "{ticks}");
         let (ticks, _) = walk(walker, [2, 0, 5], [14, 0, 5], &mut Course::of(&maze));
-        assert!(ticks < 340, "{ticks}");
+        assert!(ticks < 360, "{ticks}");
     }
 }
 

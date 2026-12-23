@@ -89,7 +89,7 @@ const OPEN_FULL_BLOCKS: [&str; 2] = ["chorus_flower", "mangrove_roots"];
 /// How far below the feet the block lies that a player walks on.
 const GROUND_DEPTH: f64 = 0.2;
 /// World Event: a block breaks, with its particles and sound.
-const EVENT_BLOCK_BREAKS: i32 = 2001;
+pub(super) const EVENT_BLOCK_BREAKS: i32 = 2001;
 
 /// A way the world hurts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

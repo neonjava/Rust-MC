@@ -93,7 +93,7 @@ the official Java 26.3 server: 80 arrows on Easy, 130 on Normal and 115 on Hard.
   stays up, and the arrow flies when the target is seen again. If the target is in
   Creative or far away, the bow goes down.
 
-RustMC does not do how skeletons walk around their target yet.
+How skeletons walk around their target is in [How mobs behave](mob-behaviour.md).
 
 ## Monsters going away (22 December 2026)
 

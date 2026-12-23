@@ -489,3 +489,12 @@ they never find a way and look again and again.
 | 300 cows that wander | 0.8 ms | 1.1 ms |
 | 200 zombies around a walled-in player | 0.6 ms | 1.5 ms |
 | Both | 1.3 ms | 2.6 ms, longest 6.5 ms |
+
+The mobs that behave as measured ([sources](provenance/mob-behaviour.md)), with 400 of
+all eight kinds within 45 blocks of four players on a flat world at night, over 12 seconds:
+
+| | Before | Now |
+| --- | --- | --- |
+| Processor time per tick, all threads | 1.96 ms | 1.83 ms |
+| Packets per second to one player | 6,901 | 2,112 |
+| Traffic per second to one player | 146 kB | 21 kB |

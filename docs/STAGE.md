@@ -40,7 +40,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [x] Stairs, logs, slabs, doors and beds placed the way you face and click
 - [x] Doors, trapdoors, gates, levers and buttons
 - [x] Fences, walls, panes and stair corners that connect
-- [x] Torches, rails, signs, doors, carpets and flowers that fall when what holds them is gone (vines, cactus, sugar cane and bamboo still stay)
+- [x] Torches, rails, signs, doors, carpets, flowers, cactus, sugar cane and bamboo that fall when what holds them is gone (plain vines still stay)
 - [x] Chests that join to double chests
 - [x] Chests, barrels, the crafting table and furnaces, saved in official chunks
 - [x] Water and lava flowing, sand and gravel falling
@@ -54,6 +54,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [x] Lava, fire, drowning, suffocation, powder snow, magma blocks, cactus and campfires
 - [x] The same dangers for animals and monsters, which keep clear of them
 - [x] Mobs that find their way around walls, over bridges and up steps
+- [x] Mobs that walk, look, hunt, push and sound as on the official server, and young animals that stay near the grown
 - [x] Water, hay, slime, beds, ladders and webs that soften or end a fall
 - [x] Mined blocks drop items, and you pick them up
 - [x] The whole inventory, armor slots, off hand and throwing items

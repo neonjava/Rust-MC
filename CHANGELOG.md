@@ -6,6 +6,7 @@
 - Bone meal, hoes and shovels work on what they work on in the official game.
 - Bows work: the longer they are drawn the harder they shoot, up to a critical hit, and arrows can be collected again. Arrows of players and skeletons fly, hit, stick, bounce off and fall as on the official server, also hurt animals and other monsters, and stay in the world after a restart.
 - Shields go up with the use button, as on the official server, and no longer while sneaking. They stop blows, arrows and explosions from the front, wear out, and an axe takes them down for five seconds.
+- Animals and monsters walk, turn their heads, hunt, push each other and sound as on the official server. Skeletons circle their target, spiders leap, young animals stay with the grown ones, and cows, pigs and chickens have different voices. A hunting zombie takes a third of the network traffic it takes on the official server.
 - Animals and monsters find their way: around walls and fences, out of traps, over bridges and up steps, with detours around water, fire and lava, as on the official server. Before, they walked straight ahead and stood still at the first wall.
 - Clicking a block no longer disconnects a player whose client rounded the place of the click to just outside the block.
 - A new world starts players on land, at the place the official server chooses for the same seed, and no longer in the middle of an ocean. The place is saved with the world. Worlds from 0.3.0 and earlier keep theirs, and a world of the official server uses its own.

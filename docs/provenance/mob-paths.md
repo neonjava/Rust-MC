@@ -68,7 +68,6 @@ One run each; the official zombies ran twice, with the second run shown.
   stay.
 - Official spiders and creepers did not jump 5 blocks down. A cow up there is too far
   from the wheat and comes only if it happens to wander closer, on both servers.
-- Official mobs begin to walk up to a second after they see somebody.
 
 ## Our own choices
 

@@ -12,10 +12,12 @@
 
 use std::collections::BTreeMap;
 
+use super::hunt::Hunt;
 use crate::server::ProtocolIds;
 use crate::server::game::combat::Difficulty;
 use crate::server::game::entity_files::ChunkPos;
 use crate::server::game::harm::{Exposure, Frailty, MobBody, Protection, Shape};
+use crate::server::game::mobs::{Mind, Pose, speed};
 use crate::server::game::paths::{Dares, Route, Traveller, Walker};
 use crate::storage::nbt::Tag;
 
@@ -111,13 +113,15 @@ impl MonsterKind {
         }
     }
 
-    pub(super) fn move_speed(self) -> f64 {
-        match self {
-            Self::Zombie => 0.115,
-            Self::Skeleton => 0.12,
-            Self::Spider => 0.15,
-            Self::Creeper => 0.12,
-        }
+    /// Blocks a tick, when it `hunts` and when it only wanders.
+    pub(super) fn pace(self, hunts: bool) -> f64 {
+        let (attribute, idle) = match self {
+            Self::Zombie => (0.23, 1.0),
+            Self::Skeleton => (0.25, 1.0),
+            Self::Spider => (0.3, 0.8),
+            Self::Creeper => (0.25, 0.8),
+        };
+        speed(attribute, if hunts { 1.0 } else { idle })
     }
 
     pub(super) fn melee_damage(self, difficulty: Difficulty) -> f32 {
@@ -147,6 +151,16 @@ impl MonsterKind {
             Self::Zombie => Some("minecraft:entity.zombie.ambient"),
             Self::Skeleton => Some("minecraft:entity.skeleton.ambient"),
             Self::Spider => Some("minecraft:entity.spider.ambient"),
+            Self::Creeper => None,
+        }
+    }
+
+    /// How its feet sound. Those of creepers sound like the ground.
+    pub(super) fn step_sound(self) -> Option<&'static str> {
+        match self {
+            Self::Zombie => Some("minecraft:entity.zombie.step"),
+            Self::Skeleton => Some("minecraft:entity.skeleton.step"),
+            Self::Spider => Some("minecraft:entity.spider.step"),
             Self::Creeper => None,
         }
     }
@@ -231,14 +245,16 @@ pub(in crate::server::game) struct Monster {
     pub bow_changed: bool,
     pub fuse_ticks: u32,
     pub provoked_ticks: u32,
+    pub hunt: Hunt,
+    /// Whether it looks angry: a zombie raises its arms.
+    pub is_angry: bool,
+    pub looked_angry: bool,
     /// Ticks since a player was near or hurt it.
     pub left_alone_ticks: u32,
     pub wander_target: Option<[f64; 2]>,
     /// The way it is on.
     pub route: Option<Route>,
-    pub idle_ticks: u32,
-    pub ambient_ticks: u32,
-    pub moved: bool,
+    pub mind: Mind,
     pub meta_dirty: bool,
     /// The tags it was read with; RustMC's own values replace theirs.
     pub other: BTreeMap<String, Tag>,
@@ -266,6 +282,25 @@ impl Monster {
             range,
             speed,
             climbs: self.kind == MonsterKind::Spider,
+        }
+    }
+
+    /// Where its eyes are.
+    pub(super) fn eyes(&self) -> [f64; 3] {
+        let [x, y, z] = self.position;
+        [x, y + self.kind.eye_height(), z]
+    }
+
+    /// How it stands now, for those who see it.
+    pub(super) fn pose(&self) -> Pose {
+        Pose {
+            entity_id: self.entity_id,
+            position: self.position,
+            velocity: self.velocity,
+            yaw: self.yaw,
+            pitch: self.pitch,
+            head: self.mind.look.head,
+            on_ground: self.on_ground,
         }
     }
 
@@ -320,12 +355,13 @@ impl Monster {
             bow_changed: false,
             fuse_ticks: 0,
             provoked_ticks: 0,
+            hunt: Hunt::default(),
+            is_angry: false,
+            looked_angry: false,
             left_alone_ticks: 0,
             wander_target: None,
             route: None,
-            idle_ticks: 0,
-            ambient_ticks: 200,
-            moved: false,
+            mind: Mind::default(),
             meta_dirty: false,
             other: BTreeMap::new(),
             saved_in: None,
