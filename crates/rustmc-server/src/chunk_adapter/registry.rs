@@ -536,6 +536,11 @@ impl RegistryTables {
         self.biome_names.get(&id).map(String::as_str)
     }
 
+    /// Every biome with its id.
+    pub fn biomes(&self) -> impl Iterator<Item = (&str, u32)> {
+        self.biomes.iter().map(|(name, id)| (name.as_str(), *id))
+    }
+
     pub fn biome(&self, name: &str) -> Result<u32, RegistryError> {
         self.biomes
             .get(name)

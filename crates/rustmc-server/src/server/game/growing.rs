@@ -23,7 +23,7 @@
 
 mod crops;
 mod kinds;
-mod light;
+pub(super) mod light;
 mod melt;
 mod spread;
 mod tall;
@@ -59,10 +59,16 @@ const LOOK_INTERVAL: u64 = 20;
 
 /// The chunks from `from` to `to` (inclusive) in the row `z`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Span {
+pub(super) struct Span {
     z: i32,
     from: i32,
     to: i32,
+}
+
+impl Span {
+    pub(super) fn length(&self) -> usize {
+        (self.to - self.from + 1) as usize
+    }
 }
 
 /// Which chunks grow at the moment.
@@ -87,7 +93,7 @@ impl Growing {
     /// The covered chunk with this number, if there are as many.
     pub(super) fn chunk(&self, mut number: usize) -> Option<(i32, i32)> {
         for span in &self.spans {
-            let length = (span.to - span.from + 1) as usize;
+            let length = span.length();
             if number < length {
                 return Some((span.from + number as i32, span.z));
             }
@@ -99,7 +105,7 @@ impl Growing {
 
 /// Joins squares of chunks, each a centre and a radius, into rows in which no
 /// chunk appears twice.
-fn covered(views: impl Iterator<Item = ((i32, i32), i32)>) -> Vec<Span> {
+pub(super) fn covered(views: impl Iterator<Item = ((i32, i32), i32)>) -> Vec<Span> {
     let mut rows: Vec<Span> = views
         .flat_map(|((x, z), radius)| {
             (z - radius..=z + radius).map(move |z| Span {

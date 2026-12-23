@@ -2,7 +2,8 @@
 //! and creepers, with
 //! chasing AI, melee & ranged bow attacks, spider wall climbing & daylight
 //! neutrality, undead sunlight burning, creeper fuse & block-breaking explosions,
-//! natural night spawning, despawning (`despawn`), and vanilla loot + XP drops.
+//! appearing by themselves (`spawning`) and going away (`despawn`), and vanilla loot
+//! + XP drops.
 //!
 //! Why: Survival gameplay needs genuine nighttime danger and combat loops with
 //! distinct mob behaviors, armor/shield counterplay, and loot rewards.
@@ -10,15 +11,14 @@
 //! skeleton bow equipment + shooting (`archer`) + retreat; spider daylight
 //! neutrality + provocation + vertical wall
 //! climbing; creeper silent approach + 30-tick swell/cancel fuse + `EXPLODE`
-//! (`36`) packet (what it does: `explosion`); natural night spawning
-//! (`24..48` blocks), despawning far from players or on Peaceful;
+//! (`36`) packet (what it does: `explosion`); appearing in
+//! the dark by biome, despawning far from players or on Peaceful;
 //! player melee attacks with knockback, hurt frames, death animation, vanilla
 //! loot, and `5 XP` orb drops.
 //! Kept in the world's entity files (`entity_files`). What the world does to
 //! them, sunlight among it: `harm::mobs`.
 //! Whom they hunt and how they come near: `hunt`.
-//! TODO: mob heads that charged creepers leave, monsters that ride others, and cave
-//! block-light spawning during daytime.
+//! TODO: mob heads that charged creepers leave, and monsters that ride others.
 //!
 //! Sources: entity type IDs (`zombie=154`, `skeleton=118`, `spider=127`,
 //! `creeper=32`, `arrow=6`), metadata indices (index `0` on-fire, index `9`
@@ -34,6 +34,7 @@ mod kinds;
 mod packets;
 mod persist;
 mod shearing;
+pub mod spawning;
 mod species;
 mod turning;
 mod villager;
@@ -117,21 +118,8 @@ const YOUNG_XP_REWARD: u32 = 12;
 /// The chance that a new zombie is a young one.
 const YOUNG_CHANCE: f32 = 0.05;
 
-/// The kinds that appear by themselves.
-/// TODO: which appear where, from the biome data.
-const SPAWNED: [MonsterKind; 4] = [
-    MonsterKind::Zombie,
-    MonsterKind::Skeleton,
-    MonsterKind::Spider,
-    MonsterKind::Creeper,
-];
-const NATURAL_HOSTILE_CAP: usize = 24;
-const NATURAL_HOSTILE_INTERVAL: u64 = 100;
-
 /// The part of a day in which the sun does not burn monsters.
 const SUNLESS: std::ops::Range<u64> = 12_542..23_460;
-/// The most light of the sky in which monsters come.
-const SPAWN_LIGHT: u8 = 7;
 /// Spiders leave players alone in more light than this.
 const SPIDER_LIGHT: u8 = 11;
 
@@ -381,7 +369,7 @@ impl Game {
             return;
         }
         self.despawn_far_monsters();
-        self.maybe_spawn_natural_monster();
+        self.spawn_natural_monsters();
 
         let targets: Vec<(ConnectionId, [f64; 3])> = self
             .players
@@ -723,40 +711,6 @@ impl Game {
             }
         }
         true
-    }
-
-    fn maybe_spawn_natural_monster(&mut self) {
-        if self.tick == 0
-            || !self.tick.is_multiple_of(NATURAL_HOSTILE_INTERVAL)
-            || !self.game_rules.is_on(GameRule::SpawnMobs)
-            || !self.game_rules.is_on(GameRule::SpawnMonsters)
-            || !(self.weather.is_thundering() || self.sky_light() <= SPAWN_LIGHT)
-            || self.monsters.len() >= NATURAL_HOSTILE_CAP
-            || self.players.is_empty()
-        {
-            return;
-        }
-        let Some(anchor) = self.players.values().next().map(|p| p.position) else {
-            return;
-        };
-        let kind = SPAWNED[(self.random.next_int() as usize) % SPAWNED.len()];
-        let angle = self.random.next_double() * std::f64::consts::TAU;
-        let dist = 24.0 + self.random.next_double() * 24.0;
-        let x = (anchor[0] + angle.cos() * dist).floor() as i32;
-        let z = (anchor[2] + angle.sin() * dist).floor() as i32;
-        let base_y = anchor[1].floor() as i32;
-        for y in (base_y - 8..=base_y + 8).rev() {
-            if self.is_monster_solid(x, y, z)
-                && !self.is_monster_solid(x, y + 1, z)
-                && !self.is_monster_solid(x, y + 2, z)
-            {
-                let _ = self.spawn_monster(
-                    kind,
-                    [f64::from(x) + 0.5, f64::from(y + 1), f64::from(z) + 0.5],
-                );
-                break;
-            }
-        }
     }
 
     /// What a monster leaves that died at `pos`.

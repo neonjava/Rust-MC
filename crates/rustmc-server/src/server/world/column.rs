@@ -131,6 +131,27 @@ impl Column {
         })
     }
 
+    /// The state of all blocks in the section at the height `y`, if they are known
+    /// to be the same.
+    pub fn uniform_at(&self, y: i32) -> Option<u32> {
+        match self.sections[Self::locate(y)?.0] {
+            Section::Uniform(state) => Some(state),
+            Section::Mixed(_) => None,
+        }
+    }
+
+    /// The first height above all sections that are not only `air`. `None` if there
+    /// are only such.
+    pub fn top_of_sections(&self, air: impl Fn(u32) -> bool) -> Option<i32> {
+        let is_empty =
+            |section: &Section| matches!(section, Section::Uniform(state) if air(*state));
+        let highest = self
+            .sections
+            .iter()
+            .rposition(|section| !is_empty(section))?;
+        Some(OVERWORLD_MIN_Y + ((highest + 1) * SECTION_HEIGHT) as i32)
+    }
+
     /// The section that holds the height `y`, if it is in the world.
     pub fn section_of(y: i32) -> Option<usize> {
         Self::locate(y).map(|(section, _)| section)

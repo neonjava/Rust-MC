@@ -8,7 +8,8 @@
 //! The search goes backwards along the ways light takes, with the same losses
 //! per block and the same closed faces of slabs, stairs and farmland as the
 //! light that players get. The time of day does not matter for plants. Snow and
-//! ice ask the same about the light of blocks alone.
+//! ice ask the same about the light of blocks alone, and monsters, which come only
+//! where no torch reaches, about both apart.
 //!
 //! Done: light from the sky and from blocks.
 //! Sources: `worldgen::light`; measurements on the official Java 26.3 server
@@ -30,22 +31,45 @@ const STEPS: [(Dir, Pos); 6] = [
     (Dir::East, (1, 0, 0)),
     (Dir::Down, (0, -1, 0)),
 ];
-/// Steps to the furthest light that can matter: level 8, the lowest asked
-/// for, comes from a light of 15 seven steps away.
-const FURTHEST: i32 = 7;
-const WIDTH: usize = 2 * FURTHEST as usize + 1;
 /// A block not reached yet.
 const UNKNOWN: u8 = u8::MAX;
 
-/// The place of `at` in a cube around `middle`, if it is near enough.
-fn place(middle: Pos, at: Pos) -> Option<usize> {
-    let axis = |at: i32, middle: i32| {
-        let offset = at - middle + FURTHEST;
-        usize::try_from(offset)
-            .ok()
-            .filter(|offset| *offset < WIDTH)
-    };
-    Some((axis(at.0, middle.0)? * WIDTH + axis(at.1, middle.1)?) * WIDTH + axis(at.2, middle.2)?)
+/// Which light counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::server::game) enum Lamp {
+    Sky,
+    /// Torches, lava and the like.
+    Block,
+    Any,
+}
+
+/// A cube of blocks around the one that is asked about, as large as light of the
+/// wanted level can come from.
+struct Cube {
+    middle: Pos,
+    reach: i32,
+    width: usize,
+}
+
+impl Cube {
+    fn new(middle: Pos, level: u8) -> Self {
+        let reach = i32::from(FULL.saturating_sub(level));
+        Self {
+            middle,
+            reach,
+            width: 2 * reach as usize + 1,
+        }
+    }
+
+    /// The place of `at` in the cube, if it is near enough.
+    fn place(&self, at: Pos) -> Option<usize> {
+        let axis = |at: i32, middle: i32| {
+            let offset = usize::try_from(at - middle + self.reach).ok()?;
+            (offset < self.width).then_some(offset)
+        };
+        let (x, y) = (axis(at.0, self.middle.0)?, axis(at.1, self.middle.1)?);
+        Some((x * self.width + y) * self.width + axis(at.2, self.middle.2)?)
+    }
 }
 
 impl Game {
@@ -54,7 +78,8 @@ impl Game {
     pub(super) fn is_lit(&self, pos: Pos, level: u8) -> bool {
         // Only the flat world of the tests has no light.
         self.store.light_blocks().is_none_or(|blocks| {
-            self.is_lit_from_above(blocks, pos, level) || self.finds_light(blocks, pos, level, true)
+            self.is_lit_from_above(blocks, pos, level)
+                || self.finds_light(blocks, pos, level, Lamp::Any)
         })
     }
 
@@ -63,18 +88,41 @@ impl Game {
         let furthest = i32::from(FULL.saturating_sub(level));
         self.store.light_blocks().is_some_and(|blocks| {
             // Most snow lies far from any torch.
-            self.store.may_glow_near(pos, furthest) && self.finds_light(blocks, pos, level, false)
+            self.store.may_glow_near(pos, furthest)
+                && self.finds_light(blocks, pos, level, Lamp::Block)
         })
     }
 
+    /// Whether light of one kind reaches `pos` with at least `level`. Where nothing
+    /// is known about light, there is only the sky.
+    pub(in crate::server::game) fn is_reached(&self, pos: Pos, level: u8, lamp: Lamp) -> bool {
+        let Some(blocks) = self.store.light_blocks() else {
+            return lamp != Lamp::Block;
+        };
+        match lamp {
+            Lamp::Block => self.is_lit_by_blocks(pos, level),
+            Lamp::Sky | Lamp::Any => {
+                self.is_lit_from_above(blocks, pos, level)
+                    || self.finds_light(blocks, pos, level, lamp)
+            }
+        }
+    }
+
+    /// Whether nothing at all is between `pos` and the sky.
+    pub(in crate::server::game) fn is_under_sky(&self, pos: Pos) -> bool {
+        let blocks = self.store.light_blocks();
+        blocks.is_none_or(|blocks| self.sees_sky(blocks, pos))
+    }
+
     /// Searches around `pos` for light that reaches it with `level`.
-    fn finds_light(&self, blocks: &BlockTable, pos: Pos, level: u8, with_sky: bool) -> bool {
+    fn finds_light(&self, blocks: &BlockTable, pos: Pos, level: u8, lamp: Lamp) -> bool {
         let state = |(x, y, z): Pos| {
             let state = self.store.block(x, y, z)?;
             u16::try_from(state).ok()
         };
         // How strong the light in each block near by must be.
-        let mut needed = [UNKNOWN; WIDTH * WIDTH * WIDTH];
+        let cube = Cube::new(pos, level);
+        let mut needed = vec![UNKNOWN; cube.width.pow(3)];
         let mut waiting: Vec<(Pos, u8)> = vec![(pos, level)];
         // The least first, so that each block is worked through once.
         for now in level..=FULL {
@@ -85,7 +133,9 @@ impl Game {
                     continue;
                 }
                 let Some(here) = state(at) else { continue };
-                if blocks.emission(here) >= now || (with_sky && self.sees_sky(blocks, at)) {
+                if (lamp != Lamp::Sky && blocks.emission(here) >= now)
+                    || (lamp != Lamp::Block && self.sees_sky(blocks, at))
+                {
                     return true;
                 }
                 let wanted = now + blocks.opacity(here).max(1);
@@ -94,7 +144,7 @@ impl Game {
                 }
                 for (dir, (dx, dy, dz)) in STEPS {
                     let from = (at.0 + dx, at.1 + dy, at.2 + dz);
-                    let Some(known) = place(pos, from).map(|place| &mut needed[place]) else {
+                    let Some(known) = cube.place(from).map(|place| &mut needed[place]) else {
                         continue;
                     };
                     if *known <= wanted {

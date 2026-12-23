@@ -67,7 +67,12 @@ impl Shapes {
     }
 
     /// The boxes of block state `id`, whose key is `state`.
-    pub(super) fn of(&mut self, id: u32, state: &str, tags: &BlockTags) -> &[Cuboid] {
+    pub(in crate::server::game) fn of(
+        &mut self,
+        id: u32,
+        state: &str,
+        tags: &BlockTags,
+    ) -> &[Cuboid] {
         self.known
             .entry(id)
             .or_insert_with(|| (self.shape)(state, tags))

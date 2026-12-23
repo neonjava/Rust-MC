@@ -154,6 +154,13 @@ pub(in crate::server::game) fn cuboids(key: &str, tags: &BlockTags) -> Vec<Cuboi
             _ => upright(),
         };
         vec![turned]
+    } else if name == "flower_pot" || name.starts_with("potted_") {
+        vec![Cuboid::new([5.0, 0.0, 5.0], [11.0, 6.0, 11.0])]
+    } else if name == "pitcher_crop" {
+        vec![Cuboid::new([5.0, 0.0, 5.0], [11.0, 3.0, 11.0])]
+    } else if name.ends_with("_wall_hanging_sign") {
+        // The beam it hangs from.
+        vec![Cuboid::new([0.0, 14.0, 6.0], [PARTS, PARTS, 10.0]).turned(facing)]
     } else if name == "ladder" {
         vec![upright()]
     } else if is("lanterns") {

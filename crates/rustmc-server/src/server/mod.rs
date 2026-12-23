@@ -33,6 +33,7 @@ use game::Game;
 use world::store::ChunkStore;
 use world::workers::{ChunkWorkers, ColumnSource};
 
+use self::game::monsters::spawning::lists::SpawnLists;
 use crate::chunk_adapter::RegistryTables;
 use crate::protocol::ids::ProtocolIds;
 use crate::storage::journal::Journal;
@@ -183,6 +184,20 @@ pub fn run(
         );
         None
     };
+    let biomes = config.loot_data.join("minecraft/worldgen/biome");
+    let spawn_lists = if biomes.is_dir() {
+        let lists = SpawnLists::load(&config.loot_data, &source.tables);
+        Some(lists.map_err(ServerError::Registry)?)
+    } else {
+        log::event(
+            "biomes_missing",
+            &[
+                ("path", &biomes.display()),
+                ("effect", &"no monsters appear by themselves"),
+            ],
+        );
+        None
+    };
     let recipes = if config.loot_data.join("minecraft").join("recipe").is_dir() {
         Some(
             crate::recipes::Recipes::load(&config.loot_data)
@@ -321,6 +336,7 @@ pub fn run(
             profiles,
             items,
             loot,
+            spawn_lists,
             block_tags,
             recipes,
         },

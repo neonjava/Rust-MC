@@ -46,7 +46,7 @@ mod inventory;
 mod later;
 mod lightning;
 mod mobs;
-mod monsters;
+pub mod monsters;
 mod movement;
 mod paths;
 mod players;
@@ -110,6 +110,7 @@ use crate::storage::world_files::LevelData;
 use crate::vanilla::feature::BlockTags;
 use crate::vanilla::random::RandomSource;
 use crate::world::inventory::PlayerInventory;
+use monsters::spawning::lists::SpawnLists;
 
 /// Length of one game tick at 20 ticks per second.
 pub const TICK: Duration = Duration::from_millis(50);
@@ -258,6 +259,10 @@ pub struct Game {
     recent_ticks: about::RecentTicks,
     started: Instant,
     loot: Option<LootTables>,
+    /// Which monsters appear in which biome.
+    spawn_lists: Option<SpawnLists>,
+    /// What the blocks looked at so far mean to a monster that wants to appear.
+    spawn_spots: monsters::spawning::place::Spots,
     game_rules: GameRules,
     recipes: Option<Recipes>,
     drops: HashMap<i32, drops::Dropped>,
@@ -324,6 +329,7 @@ pub struct Rules {
     pub profiles: Profiles,
     pub items: ItemTable,
     pub loot: Option<LootTables>,
+    pub spawn_lists: Option<SpawnLists>,
     pub block_tags: BlockTags,
     pub recipes: Option<Recipes>,
 }
@@ -377,6 +383,8 @@ impl Game {
             recent_ticks: about::RecentTicks::default(),
             started: Instant::now(),
             loot: rules.loot,
+            spawn_lists: rules.spawn_lists,
+            spawn_spots: Default::default(),
             game_rules,
             recipes: rules.recipes,
             drops: HashMap::new(),

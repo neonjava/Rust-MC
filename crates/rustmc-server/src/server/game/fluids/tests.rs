@@ -155,6 +155,7 @@ pub(in crate::server::game) fn make_game(
             ops: Ops::load(&dir.join("ops.json")).expect("ops"),
             items: ItemTable::default(),
             loot: None,
+            spawn_lists: None,
             block_tags,
             recipes: None,
             profiles: crate::server::profiles::Profiles::unanswered(),

@@ -20,6 +20,11 @@ pub fn is_passable_block(state_name: &str) -> bool {
     if short == "snow" {
         return has_prop(props, "layers", "1");
     }
+    if short == "pitcher_crop" {
+        // Its bulb stands in the way.
+        // TODO: measure the older ones.
+        return !has_prop(props, "age", "0");
+    }
     if short.ends_with("_fence_gate") || short.ends_with("_door") || short.ends_with("_trapdoor") {
         return has_prop(props, "open", "true");
     }
@@ -62,7 +67,6 @@ pub fn is_passable_block(state_name: &str) -> bool {
         "wither_rose",
         "torchflower",
         "torchflower_crop",
-        "pitcher_crop",
         "pitcher_plant",
         "sunflower",
         "lilac",
@@ -120,6 +124,13 @@ pub fn is_passable_block(state_name: &str) -> bool {
         "detector_rail",
         "activator_rail",
         "powder_snow",
+        "big_dripleaf_stem",
+        "small_dripleaf",
+        "frogspawn",
+        "golden_dandelion",
+        "pale_hanging_moss",
+        "red_shrub",
+        "resin_clump",
     ];
     if PASSABLE_EXACT.contains(&short) {
         return true;
@@ -137,6 +148,10 @@ pub fn is_passable_block(state_name: &str) -> bool {
         "_coral_fan",
         "_coral_wall_fan",
     ];
+    // A pot with a plant is a pot, and the sign on a bracket has a beam above it.
+    if short.starts_with("potted_") || short.ends_with("_wall_hanging_sign") {
+        return false;
+    }
     PASSABLE_SUFFIXES
         .iter()
         .any(|suffix| short.ends_with(suffix))
@@ -167,6 +182,8 @@ mod tests {
             "minecraft:snow[layers=1]",
             "minecraft:oak_fence_gate[facing=north,in_wall=false,open=true,powered=false]",
             "minecraft:torch",
+            "minecraft:oak_hanging_sign[rotation=0]",
+            "minecraft:frogspawn",
         ] {
             assert!(is_passable_block(passable), "{passable} should be passable");
         }
@@ -176,6 +193,8 @@ mod tests {
             "minecraft:stone",
             "minecraft:oak_log[axis=y]",
             "minecraft:snow[layers=2]",
+            "minecraft:potted_oak_sapling",
+            "minecraft:oak_wall_hanging_sign[facing=north]",
             "minecraft:oak_fence_gate[facing=north,in_wall=false,open=false,powered=false]",
         ] {
             assert!(!is_passable_block(solid), "{solid} should be solid");

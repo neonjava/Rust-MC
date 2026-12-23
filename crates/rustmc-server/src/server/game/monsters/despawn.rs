@@ -51,7 +51,7 @@ fn goes(mob: &mut Monster, away: f64, roll: u32) -> bool {
     mob.left_alone_ticks > LEFT_ALONE_TICKS && roll == 0
 }
 
-fn stays_for_good(mob: &Monster) -> bool {
+pub(super) fn stays_for_good(mob: &Monster) -> bool {
     mob.other
         .get(PERSISTENCE)
         .and_then(Tag::as_i32)

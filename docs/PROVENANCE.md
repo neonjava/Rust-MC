@@ -58,6 +58,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Whitelist and bans](provenance/whitelist-and-bans.md) | Whitelist; bans of players and addresses |
 | [Movement checks](provenance/movement-checks.md) | Which moves are undone, and when hovering ends the connection |
 | [Commands](provenance/commands.md) | Teleporting with a direction |
+| [Natural spawning](provenance/natural-spawning.md) | Where, when and how many monsters appear by themselves |
 | [World spawn](provenance/world-spawn.md) | Where a new world starts players, how they are spread, and where compasses point |
 | [Block support](provenance/block-support.md) | What holds torches, rails, signs, doors, carpets and plants, and what falls without it |
 | [How plants grow](provenance/growing.md) | Crops, farmland, tall plants, trees from saplings, spreading grass, bone meal, hoes and trampling |
