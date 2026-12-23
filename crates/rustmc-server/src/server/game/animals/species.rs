@@ -289,8 +289,8 @@ pub(in crate::server::game) struct Animal {
     pub wool_color: u8,
     pub sheared: bool,
     pub voice_type: VoiceType,
-    /// Ticks until sheared sheep tries to graze grass to regrow wool.
-    pub graze_ticks: u32,
+    /// For how many more ticks a sheep eats.
+    pub meal_ticks: u32,
     /// Ticks until adult chicken lays an egg.
     pub egg_ticks: u32,
     pub mind: Mind,
@@ -425,7 +425,7 @@ impl Animal {
             wool_color,
             sheared,
             voice_type: VoiceType::Classic,
-            graze_ticks: 100,
+            meal_ticks: 0,
             egg_ticks: 6_000,
             mind: Mind::default(),
             meta_dirty: false,

@@ -7,8 +7,8 @@
 //! steps up to 0.6 blocks without a jump and jumps of one block; falls that get
 //! faster, speed that builds up and runs out over a few ticks, chickens that flutter
 //! down, floating in fluids, and spiders on walls.
-//! TODO: slower steps on soul sand and ice, being pushed by water and by other
-//! mobs, and sinking slowly in lava, webs and powder snow.
+//! TODO: slower steps on soul sand and ice, being pushed by water, and
+//! sinking slowly in lava, webs and powder snow.
 //!
 //! Sources: minecraft.wiki `Entity` (gravity 0.08, drag 0.98) and `Jumping`
 //! (0.42), `Slipperiness` (0.6 and 0.91, which make the grip); the step height as measured for players
@@ -58,6 +58,11 @@ pub(super) struct Stance {
     pub position: [f64; 3],
     pub velocity: [f64; 3],
     pub on_ground: bool,
+}
+
+/// The part of its speed that a mob still has after a tick without steps.
+pub(super) fn kept(on_ground: bool) -> f64 {
+    1.0 - if on_ground { GRIP } else { GLIDE }
 }
 
 /// Moves a mob that wants to go along `way`, or was `knocked` and flies, on by

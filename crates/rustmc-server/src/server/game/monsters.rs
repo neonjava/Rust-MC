@@ -80,7 +80,10 @@ const LOOK_RANGE: f64 = 8.0;
 /// How near a place a monster is there.
 const REACHED: f64 = 0.4;
 const MELEE_COOLDOWN_TICKS: u32 = 20;
+/// Ticks for which one steps up to its prey with a hit. Spiders, which are
+/// faster, do so for a shorter time.
 const STEP_UP_TICKS: u32 = 5;
+const SPIDER_STEP_UP_TICKS: u32 = 3;
 const CREEPER_FUSE_TICKS: u32 = 30;
 const CREEPER_IGNITE_RANGE: f64 = 3.0;
 const CREEPER_CANCEL_RANGE: f64 = 7.0;
@@ -410,9 +413,14 @@ impl Game {
                             ));
                         }
                         // It steps up to its prey with each hit, and is pushed
-                        // back until the next.
+                        // back until the next. Behind a corner it walks on.
                         let since = MELEE_COOLDOWN_TICKS - mob.attack_cooldown;
-                        comes = !reaches || since < STEP_UP_TICKS;
+                        let steps_up = if mob.kind == MonsterKind::Spider {
+                            SPIDER_STEP_UP_TICKS
+                        } else {
+                            STEP_UP_TICKS
+                        };
+                        comes = !reaches || !mob.hunt.sees || since < steps_up;
                         mob.leap(&prey, &mut self.random);
                     }
                     MonsterKind::Skeleton => {

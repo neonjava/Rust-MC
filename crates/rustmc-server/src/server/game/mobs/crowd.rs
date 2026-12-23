@@ -6,17 +6,21 @@
 //! Players are not pushed here: their own clients do that.
 //! TODO: harm in a crowd that is too dense (game rule `max_entity_cramming`).
 //!
-//! Sources: six cows put into one place, and zombies at a player who stands
-//! still, on the official 26.3 server (docs/provenance/mob-behaviour.md).
+//! Sources: 42 pairs of mobs at set distances, six cows put into one place, and
+//! zombies at a player who stands still, on the official 26.3 server (docs/provenance/mob-behaviour.md).
 
 use std::collections::{BTreeMap, HashMap};
 
 use super::super::Game;
+use super::super::stride::kept;
 use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
 
-/// What a push adds to the speed of a mob.
+/// How far a push moves a mob in its first tick, along the longer side of the gap.
+/// It is weaker for bodies less than a block apart.
 const PUSH: f64 = 0.05;
+/// Two mobs push each other twice in a tick, once in the turn of each.
+const MOB_PUSH: f64 = 2.0 * PUSH;
 /// Length of the sides of the cells that bodies are sorted into, wider than any
 /// of these mobs.
 const CELL: f64 = 2.0;
@@ -52,13 +56,15 @@ impl Body {
         if dx.abs() >= width || dz.abs() >= width || dy >= other.height || -dy >= self.height {
             return None;
         }
-        let away = dx.hypot(dz);
-        if away < SAME_PLACE {
+        let most = if other.is_mob { MOB_PUSH } else { PUSH };
+        let longer = dx.abs().max(dz.abs());
+        if longer < SAME_PLACE {
             // One goes this way and the other that way.
-            let side = if self.id < other.id { PUSH } else { -PUSH };
+            let side = if self.id < other.id { most } else { -most };
             return Some([side, 0.0]);
         }
-        Some([dx / away * PUSH, dz / away * PUSH])
+        let push = most * longer.sqrt().min(1.0) / longer;
+        Some([dx * push, dz * push])
     }
 }
 
@@ -121,15 +127,17 @@ impl Game {
             }
         }
         for (id, [x, z]) in pushes(&cells) {
-            let velocity = match self.animals.get_mut(&id) {
-                Some(animal) => &mut animal.velocity,
+            let (velocity, on_ground) = match self.animals.get_mut(&id) {
+                Some(animal) => (&mut animal.velocity, animal.on_ground),
                 None => match self.monsters.get_mut(&id) {
-                    Some(mob) => &mut mob.velocity,
+                    Some(mob) => (&mut mob.velocity, mob.on_ground),
                     None => continue,
                 },
             };
-            velocity[0] += x;
-            velocity[2] += z;
+            // Its next stride slows it down first, which a push does not feel.
+            let kept = kept(on_ground);
+            velocity[0] += x / kept;
+            velocity[2] += z / kept;
         }
     }
 }
@@ -161,13 +169,41 @@ mod tests {
         // On both sides of the border of a cell.
         let mut pushed = pushes(&sorted(&[cow(1, 1.8), cow(2, 2.2)]));
         pushed.sort_by_key(|(id, _)| *id);
-        assert_eq!(pushed, [(1, [-PUSH, 0.0]), (2, [PUSH, 0.0])]);
+        let [(1, [left, _]), (2, [right, _])] = pushed[..] else {
+            panic!("both are pushed: {pushed:?}");
+        };
+        // 0.1 times the root of the gap of 0.4.
+        assert!((left + 0.0632).abs() < 0.0001 && (right - 0.0632).abs() < 0.0001);
         assert!(pushes(&sorted(&[cow(1, 1.0), cow(2, 1.95)])).is_empty());
         let above = Body {
             feet: [1.0, 1.4, 0.0],
             ..cow(2, 1.0)
         };
         assert!(pushes(&sorted(&[cow(1, 1.0), above])).is_empty());
+    }
+
+    #[test]
+    fn a_push_goes_along_both_sides_and_grows_up_to_a_block() {
+        let spider = |id, [x, z]: [f64; 2]| Body {
+            half_width: 0.7,
+            feet: [x, 0.0, z],
+            ..cow(id, 0.0)
+        };
+        let push = |gap| spider(1, gap).pushed_by(&spider(2, [0.0; 2])).unwrap();
+        let is = |[x, z]: [f64; 2], [a, b]: [f64; 2]| {
+            assert!((x - a).abs() < 0.0001 && (z - b).abs() < 0.0001, "{x} {z}");
+        };
+        is(push([0.8, 0.2]), [0.0894, 0.0224]);
+        is(push([-0.5, 0.5]), [-0.0707, 0.0707]);
+        is(push([1.2, 0.6]), [MOB_PUSH, PUSH]);
+        let player = Body {
+            is_mob: false,
+            ..spider(2, [0.0; 2])
+        };
+        is(
+            spider(1, [1.2, 0.0]).pushed_by(&player).unwrap(),
+            [PUSH, 0.0],
+        );
     }
 
     #[test]
@@ -184,7 +220,7 @@ mod tests {
     #[test]
     fn a_dense_crowd_pushes_no_harder_than_a_few() {
         let bodies: Vec<_> = (0..200).map(|id| cow(id, 0.001 * f64::from(id))).collect();
-        let most = MOST as f64 * PUSH + 1e-9;
+        let most = MOST as f64 * MOB_PUSH + 1e-9;
         for (_, [x, z]) in pushes(&sorted(&bodies)) {
             assert!(x.hypot(z) <= most);
         }

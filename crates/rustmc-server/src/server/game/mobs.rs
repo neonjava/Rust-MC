@@ -6,8 +6,7 @@
 //! Done: heads that turn by themselves (`look`), speeds and turns (`steer`),
 //! idle walks (`wander`), short packets for viewers (`show`),
 //! crowds that part (`crowd`), voices and steps (`voice`).
-//! TODO: goals of each kind in one place, senses such as hearing
-//! (docs/plans/mobs.md).
+//! TODO: goals of each kind in one place, senses such as hearing.
 //!
 //! Sources: recordings of the official 26.3 server
 //! (docs/provenance/mob-behaviour.md).

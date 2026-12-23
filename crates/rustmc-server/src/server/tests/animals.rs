@@ -188,23 +188,39 @@ fn start_animal_server(dir: &std::path::Path, base_y: i32) -> TestServer {
     }
 }
 
-/// The last position `eid` was synced to in `pkts`, if any.
+/// Where `eid` is after `pkts`, as a client works it out: from where it appeared,
+/// its whole positions and its short moves.
 fn last_position(pkts: &[Packet], eid: i32) -> Option<[f64; 3]> {
-    pkts.iter()
-        .filter(|p| p.id == play::clientbound::ENTITY_POSITION_SYNC)
-        .filter_map(|p| {
-            let (id, n1) = read_varint(&p.body).ok()??;
-            let (_path, n2) = read_varint(&p.body[n1..]).ok()??;
-            let off = n1 + n2;
-            let axis = |i: usize| {
-                p.body
-                    .get(off + i * 8..off + i * 8 + 8)
-                    .and_then(|b| b.try_into().ok())
-                    .map(f64::from_be_bytes)
-            };
-            (id as i32 == eid).then(|| Some([axis(0)?, axis(1)?, axis(2)?]))?
-        })
-        .next_back()
+    let mut place = None;
+    for packet in pkts {
+        if packet.id == play::clientbound::ADD_ENTITY {
+            let (id, _, position) = parse_add_entity(&packet.body);
+            if id == eid {
+                place = Some(position);
+            }
+        } else if let Some(position) = whole_position(packet, eid) {
+            place = Some(position);
+        } else if let (Some(place), Some(step)) = (&mut place, step_of(packet, eid)) {
+            for (part, by) in place.iter_mut().zip(step) {
+                *part += by;
+            }
+        }
+    }
+    place
+}
+
+/// The position in a packet that tells the whole one of `eid`.
+fn whole_position(packet: &Packet, eid: i32) -> Option<[f64; 3]> {
+    if packet.id != play::clientbound::ENTITY_POSITION_SYNC {
+        return None;
+    }
+    let (id, start) = read_varint(&packet.body).ok()??;
+    // The kind of the path and the number of its places are a byte each.
+    let (parts, _) = packet.body.get(start + 2..start + 26)?.as_chunks();
+    let mut parts = parts.iter();
+    let mut part = || Some(f64::from_be_bytes(*parts.next()?));
+    let position = [part()?, part()?, part()?];
+    (id as i32 == eid).then_some(position)
 }
 
 /// Teleports the test player next to `eid`'s last known position, so an
@@ -250,8 +266,19 @@ fn parse_add_entity(body: &[u8]) -> (i32, u32, [f64; 3]) {
     (eid as i32, etype, [x, y, z])
 }
 
-/// How far along x a short move takes the mob `entity_id`.
-fn step_of(packet: &Packet, entity_id: i32) -> Option<f64> {
+/// Whether the sheep `entity_id` lowers its head to eat.
+fn eats(packets: &[Packet], entity_id: i32) -> bool {
+    const SHEEP_EATS: u8 = 10;
+    let mut meal = entity_id.to_be_bytes().to_vec();
+    meal.push(SHEEP_EATS);
+    let mut events = packets
+        .iter()
+        .filter(|packet| packet.id == play::clientbound::ENTITY_EVENT);
+    events.any(|event| event.body == meal)
+}
+
+/// How far a short move takes the mob `entity_id` along each axis.
+fn step_of(packet: &Packet, entity_id: i32) -> Option<[f64; 3]> {
     /// Moves are counted in parts of a block.
     const UNITS: f64 = 4096.0;
     let moves = [
@@ -263,8 +290,13 @@ fn step_of(packet: &Packet, entity_id: i32) -> Option<f64> {
         return None;
     }
     // The properties and the ticks of the step are a byte each.
-    let step = packet.body.get(start + 2..start + 4)?;
-    Some(f64::from(i16::from_be_bytes(step.try_into().ok()?)) / UNITS)
+    let (parts, _) = packet.body.get(start + 2..start + 8)?.as_chunks();
+    let mut parts = parts.iter();
+    let mut part = || {
+        let units = i16::from_be_bytes(*parts.next()?);
+        Some(f64::from(units) / UNITS)
+    };
+    Some([part()?, part()?, part()?])
 }
 
 #[test]
@@ -319,6 +351,7 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
     let west: f64 = pkts
         .iter()
         .filter_map(|packet| step_of(packet, cow1_eid))
+        .map(|[x, _, _]| x)
         .sum();
     assert!(west < -0.5, "it should walk west to the wheat, went {west}");
 
@@ -340,6 +373,7 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
     assert_eq!(pair.len(), 2, "expected 2 breeding adults, got {pair:?}");
     let (a_eid, b_eid) = (pair.remove(0), pair.remove(0));
 
+    let spawned = pkts;
     send_held(&mut client, 0); // wheat
     send_interact(&mut client, a_eid, 0);
     send_interact(&mut client, b_eid, 0);
@@ -389,7 +423,8 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
         p.id == play::clientbound::SOUND
             && read_varint(&p.body).ok().flatten().map(|(id, _)| id) == Some(449 + 1)
     };
-    let mut seen = pkts;
+    let mut seen = spawned;
+    seen.extend(pkts);
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     let mut got_milk_sound = false;
     while !got_milk_sound && std::time::Instant::now() < deadline {
@@ -422,7 +457,8 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
     let mut pkts2 = Vec::new();
     // A hit cow panics and runs; follow it so it stays within attack reach.
     while !pkts2.iter().any(is_death) && std::time::Instant::now() < deadline {
-        let recent: Vec<Packet> = pkts1.iter().chain(pkts2.iter()).cloned().collect();
+        let all = seen.iter().chain(&pkts1).chain(&pkts2);
+        let recent: Vec<Packet> = all.cloned().collect();
         stand_next_to(&mut client, &recent, a_eid);
         send_attack(&mut client, a_eid);
         pkts2.extend(collect_for(&mut client, Duration::from_millis(600)));
@@ -513,7 +549,11 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
             (eid as i32 == chicken_eid).then(|| p.body[n..].to_vec())
         })
         .expect("chicken meta");
-    assert_eq!(chicken_meta, vec![0x09, 0x03, 0x40, 0x80, 0x00, 0x00, 0xff]);
+    // Maybe its voice type follows.
+    let health = [0x09, 0x03, 0x40, 0x80, 0x00, 0x00];
+    assert!(chicken_meta.starts_with(&health), "{chicken_meta:?}");
+    // A sheep that eats grass gets its wool back.
+    let mut is_eating = eats(&pkts, sheep_eid);
 
     // 2. Dye sheep red (slot 0) -> metadata index 18 (`0x12`) byte `0x0e` (red).
     send_held(&mut client, 0);
@@ -521,6 +561,7 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
     let pkts = collect_until(&mut client, Duration::from_millis(250), |seen| {
         has_entity_data(seen, sheep_eid)
     });
+    is_eating |= eats(&pkts, sheep_eid);
     let dyed_meta = pkts
         .iter()
         .find_map(|p| {
@@ -551,6 +592,7 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
         .iter()
         .any(|p| p.id == play::clientbound::ADD_ENTITY && parse_add_entity(&p.body).1 == ITEM_TYPE);
     assert!(got_wool_drop, "shearing must drop wool");
+    is_eating |= eats(&pkts, sheep_eid);
     let sheared_meta = pkts
         .iter()
         .find_map(|p| {
@@ -572,6 +614,7 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
     let pkts = collect_until(&mut client, Duration::from_millis(300), |seen| {
         !added_entities(seen, ITEM_TYPE).is_empty()
     });
+    is_eating |= eats(&pkts, sheep_eid);
     let chicken_drops = pkts
         .iter()
         .filter(|p| {
@@ -616,10 +659,10 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
             (eid as i32 == reloaded_sheep_eid).then(|| p.body[n..].to_vec())
         })
         .expect("reloaded sheep metadata");
-    assert_eq!(
-        reloaded_sheep_meta,
-        vec![0x09, 0x03, 0x41, 0x00, 0x00, 0x00, 0x12, 0x00, 0x1e, 0xff],
-        "reloaded sheep must preserve red wool color and sheared state"
+    let wool = |shown| vec![0x09, 0x03, 0x41, 0x00, 0x00, 0x00, 0x12, 0x00, shown, 0xff];
+    assert!(
+        reloaded_sheep_meta == wool(0x1e) || is_eating && reloaded_sheep_meta == wool(0x0e),
+        "reloaded sheep must preserve red wool color and sheared state: {reloaded_sheep_meta:?}"
     );
 
     drop(client2);

@@ -7,8 +7,8 @@
 //! feathers, eggs, breeding herds that survive server restarts) built on one
 //! shared entity lifecycle and AABB physics engine.
 //! Done: `cow`, `pig`, `sheep`, and `chicken` spawn/track/remove per viewer
-//! chunk; young ones that
-//! follow the grown (`family`); AABB walking, 1-block ledge jumping, water buoyancy, chicken
+//! chunk; young ones that follow the grown (`family`); sheep that eat grass
+//! (`graze`); AABB walking, 1-block ledge jumping, water buoyancy, chicken
 //! slow-fall; species food tempting and same-species breeding into baby mobs;
 //! cow bucket milking; sheep shearing, 16-color dyeing, and grass grazing wool
 //! regrowth; chicken periodic egg laying; `serverbound::ATTACK` damage,
@@ -27,6 +27,7 @@
 //! minecraft.wiki `Cow`, `Pig`, `Sheep`, `Chicken`.
 
 mod family;
+mod graze;
 mod packets;
 mod persist;
 pub(super) mod physics;
@@ -82,9 +83,6 @@ pub const MATE_COMPLETE_TICKS: u32 = 20;
 /// Minimum/range ticks between chicken egg lays (5..=10 minutes).
 const EGG_LAY_MIN_TICKS: u32 = 6_000;
 const EGG_LAY_RANGE_TICKS: u32 = 6_000;
-/// Minimum/range ticks between sheared sheep grazing checks.
-const GRAZE_MIN_TICKS: u32 = 100;
-const GRAZE_RANGE_TICKS: u32 = 140;
 
 /// Distance within which an animal follows a player holding its food.
 pub const TEMPT_RANGE: f64 = 10.0;
@@ -191,7 +189,7 @@ impl Game {
             wool_color: 0,
             sheared: false,
             voice_type: self.voice_of_newborn(kind),
-            graze_ticks: GRAZE_MIN_TICKS + self.random.next_int() % GRAZE_RANGE_TICKS,
+            meal_ticks: 0,
             egg_ticks: EGG_LAY_MIN_TICKS + self.random.next_int() % EGG_LAY_RANGE_TICKS,
             mind: Mind {
                 look: Look::along(mob.yaw),
@@ -512,7 +510,6 @@ impl Game {
         let mut heard: Vec<([f64; 3], Speaker, &str)> = Vec::new();
         let herds = self.herds();
         let mut eggs: Vec<[f64; 3]> = Vec::new();
-        let mut grazes: Vec<(i32, i32, i32, i32)> = Vec::new();
         // Those that moved, and from where.
         let mut stepped = Vec::new();
 
@@ -569,27 +566,10 @@ impl Game {
                 }
             }
 
-            // Sheared sheep grazes grass block underneath to regrow wool.
-            if animal.kind == AnimalKind::Sheep && animal.sheared && animal.on_ground {
-                if animal.graze_ticks <= 1 {
-                    let gx = animal.position[0].floor() as i32;
-                    let gy = (animal.position[1] - 0.1).floor() as i32;
-                    let gz = animal.position[2].floor() as i32;
-                    if self.is_grass_block(gx, gy, gz) {
-                        animal.sheared = false;
-                        animal.meta_dirty = true;
-                        grazes.push((eid, gx, gy, gz));
-                    }
-                    animal.graze_ticks =
-                        GRAZE_MIN_TICKS + self.random.next_int() % GRAZE_RANGE_TICKS;
-                } else {
-                    animal.graze_ticks -= 1;
-                }
-            }
-
             // The first of these that applies: flee, find a partner, follow
-            // food, wander.
+            // food, stay with the grown, eat grass, wander.
             let mut goal: Option<([f64; 3], Doing)> = None;
+            let mut is_eating = false;
             // What it cannot take its eyes off.
             let mut watches = None;
             if animal.panic_ticks > 0 {
@@ -645,6 +625,8 @@ impl Game {
             {
                 animal.wander_target = None;
                 goal = Some((grown, Doing::Joins));
+            } else if self.graze(&mut animal) {
+                is_eating = true;
             } else if let Some(place) = animal.wander_target {
                 if is_there(animal.position, place) {
                     animal.wander_target = None;
@@ -655,6 +637,10 @@ impl Game {
                 animal.wander_target = wander_off(animal.position, &mut self.random);
             }
 
+            if !is_eating {
+                // Something else came up.
+                animal.meal_ticks = 0;
+            }
             let mut way = [0.0; 2];
             // Whether the way it goes was already checked for dangers.
             let mut is_checked = false;
@@ -729,12 +715,6 @@ impl Game {
             self.spawn_xp_orbs([mid[0], mid[1] + 0.5, mid[2]], xp);
         }
 
-        for (eid, gx, gy, gz) in grazes {
-            self.broadcast_animal_event(eid, ENTITY_EVENT_SHEEP_EAT);
-            if let Ok(dirt) = self.source.tables.state("minecraft:dirt") {
-                self.set_block((gx, gy, gz), dirt.id);
-            }
-        }
         for pos in eggs {
             self.play_animal_sound(pos, "minecraft:entity.chicken.egg", 1.0, 1.0);
             self.drop_item_stack("minecraft:egg", 1, [pos[0], pos[1] + 0.3, pos[2]]);

@@ -78,3 +78,21 @@ fn animals_of_an_earlier_version_move_into_the_entity_files() {
     assert_eq!(mob.other.get("Age"), Some(&Tag::Int(-100)));
     std::fs::remove_dir_all(dir).expect("clean up");
 }
+
+#[test]
+fn an_animal_keeps_its_voice() {
+    let mut pig = Animal::new_for_test(AnimalKind::Pig, 5, [0.5, 64.0, 0.5], 0, 0, false);
+    let voice = |name: &str| tags(&[("sound_variant", Tag::String(name.to_owned()))]);
+    pig.read_tags(voice("minecraft:mini"));
+    let saved = pig.tag().expect("alive");
+    let mini = Tag::String("minecraft:mini".to_owned());
+    assert_eq!(saved.get("sound_variant"), Some(&mini));
+    // Pigs have no such voice, and one of a data pack is not known.
+    for other in ["minecraft:moody", "pack:deep"] {
+        pig.read_tags(voice(other));
+        assert_eq!(pig.voice_type.name(), "minecraft:mini");
+    }
+    let sheep = Animal::new_for_test(AnimalKind::Sheep, 6, [0.5, 64.0, 0.5], 0, 0, false);
+    let saved = sheep.tag().expect("alive");
+    assert_eq!(saved.get("sound_variant"), None);
+}

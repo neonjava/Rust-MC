@@ -35,8 +35,9 @@ pub(in crate::server::game) fn turned(from: f32, to: f32, most: f32) -> f32 {
 
 /// The yaw of a body that goes along `way`, unless it stands.
 pub(in crate::server::game) fn yaw_along([x, z]: [f64; 2]) -> Option<f32> {
-    /// Slower than this it stands.
-    const STANDS: f64 = 0.001;
+    /// Slower than this it only makes the last bit of its way, for which it
+    /// does not turn. The slowest pace is three times as fast.
+    const STANDS: f64 = 0.03;
     (x.hypot(z) > STANDS).then(|| (-x).atan2(z).to_degrees() as f32)
 }
 
