@@ -309,11 +309,11 @@ impl Game {
         {
             packets.push(equipment);
         }
-        if let Some(consuming) = &player.consuming {
-            packets.push(super::eating::hand_active_metadata_packet(
+        if let Some(state) = &player.in_use {
+            packets.push(super::using::hand_active_metadata_packet(
                 player.entity_id,
                 true,
-                consuming.hand == 1,
+                state.hand == 1,
             ));
         }
         packets

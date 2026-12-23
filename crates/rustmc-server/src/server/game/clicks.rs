@@ -392,6 +392,10 @@ impl Game {
         if player.game_mode == GameMode::Spectator || player.health.dead {
             return Ok(());
         }
+        // An arrow goes where the player looked in this moment.
+        if yaw.is_finite() && pitch.is_finite() {
+            (player.yaw, player.pitch) = (yaw, pitch.clamp(-90.0, 90.0));
+        }
         let slot = match hand {
             0 => player.inventory.held_slot(),
             _ => OFF_HAND_SLOT,
@@ -406,7 +410,11 @@ impl Game {
             return Ok(());
         };
         let Some(worn) = self.items.worn(stack.item()).filter(|worn| worn.by_use) else {
-            let _ = self.try_start_consuming(id, hand as u8, slot, &stack);
+            let hand = hand as u8;
+            let _ = player.cooldowns.contains_key(stack.item())
+                || self.draw_bow(id, hand, slot, &stack)
+                || self.raise_shield(id, hand, slot, &stack)
+                || self.try_start_consuming(id, hand, slot, &stack);
             return Ok(());
         };
         let place = match worn.slot {

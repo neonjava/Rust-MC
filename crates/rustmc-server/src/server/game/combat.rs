@@ -1,12 +1,11 @@
 //! Combat mechanics: world difficulty, vanilla armor defense/toughness
-//! reduction, shield blocking, entity-to-player damage with hurt immunity and
+//! reduction, entity-to-player damage with hurt immunity and
 //! knockback, and PvP melee combat.
 //!
 //! Why: hostile monsters and player-vs-player fights need server-authoritative
 //! damage mitigation, knockback, hurt animations, and difficulty scaling.
 //! Done: `Difficulty` enum (`Peaceful/Easy/Normal/Hard`) with `Change Difficulty`
-//! packet (`10`); full vanilla armor points + toughness formula; directional
-//! shield blocking while sneaking with a shield; 10-tick player hurt immunity,
+//! packet (`10`); full vanilla armor points + toughness formula; 10-tick player hurt immunity,
 //! `Damage Event`, `Hurt Animation`, `Set Entity Motion` knockback, and PvP
 //! `attack_player`.
 //! TODO: attack cooldown sweep scaling, critical-hit jumping multiplier,
@@ -14,7 +13,7 @@
 //!
 //! Sources: minecraft.wiki `Armor` (defense points, toughness, and damage
 //! formula `damage * (1 - clamp(max(def/5, def - 4*damage/(tough+8)), 0, 20)/25)`),
-//! `Difficulty`, `Shield`; `Change Difficulty` (`10`) and `Set Entity Motion`
+//! `Difficulty`; `Change Difficulty` (`10`) and `Set Entity Motion`
 //! (`103`) verified live on Official Java 26.3 (`docs/PROVENANCE.md`).
 
 use std::sync::Arc;
@@ -28,13 +27,14 @@ use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
 use crate::protocol::entity_spawn::velocity::put_velocity;
 use crate::server::connection::{ConnectionId, Outgoing};
-use crate::world::inventory::{
-    CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT, OFF_HAND_SLOT, PlayerInventory,
-};
+use crate::world::inventory::{CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT, PlayerInventory};
 
 /// Invulnerability ticks after a player takes entity damage.
 pub const PLAYER_HURT_IMMUNITY_TICKS: u32 = 10;
 /// Knockback impulse applied on melee hits.
+/// How far a sound is heard, and how many places it can have in a block.
+const SOUND_RANGE: f64 = 16.0;
+const SOUND_PLACES: f64 = 8.0;
 const PVP_KNOCKBACK_HORIZ: f64 = 0.4;
 const PVP_KNOCKBACK_VERT: f64 = 0.35;
 
@@ -94,16 +94,6 @@ pub fn damage_after_armor(damage: f32, defense: f32, toughness: f32) -> f32 {
     damage * (1.0 - effective / 25.0)
 }
 
-/// Whether the player is actively blocking with a shield (holding a shield in
-/// main hand or off-hand while sneaking).
-pub fn is_shield_blocking(inventory: &PlayerInventory, sneaking: bool) -> bool {
-    if !sneaking {
-        return false;
-    }
-    inventory.held_item().map(ItemStack::item) == Some("minecraft:shield")
-        || inventory.get_slot(OFF_HAND_SLOT).map(ItemStack::item) == Some("minecraft:shield")
-}
-
 /// Encodes clientbound `Set Entity Motion` (packet `103`): `eid: VarInt` + `LpVec3`.
 pub fn entity_motion_packet(entity_id: i32, velocity: [f64; 3]) -> Packet {
     let mut body = Vec::with_capacity(12);
@@ -113,6 +103,24 @@ pub fn entity_motion_packet(entity_id: i32, velocity: [f64; 3]) -> Packet {
         id: clientbound::SET_ENTITY_MOTION,
         body,
     }
+}
+
+/// Which of the volume sliders a sound belongs to, as clients number them.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum SoundSource {
+    Hostile = 5,
+    Neutral = 6,
+    Players = 7,
+}
+
+/// The speed of a body at `at` after a blow from `from` that pushes it `sideways`
+/// and `up`.
+pub(super) fn pushed(from: [f64; 3], at: [f64; 3], [sideways, up]: [f64; 2]) -> [f64; 3] {
+    /// Closer than this there is no direction to push in.
+    const TOO_CLOSE: f64 = 0.001;
+    let [x, z] = [at[0] - from[0], at[2] - from[2]];
+    let length = x.hypot(z).max(TOO_CLOSE);
+    [x / length * sideways, up, z / length * sideways]
 }
 
 impl Game {
@@ -151,21 +159,20 @@ impl Game {
         let Some(player) = self.players.get(&target_id) else {
             return false;
         };
-        if player.health.dead
-            || !takes_damage(player.game_mode)
-            || player.hurt_ticks > 0
-            || raw_damage <= 0.0
-        {
+        if player.health.dead || !takes_damage(player.game_mode) || raw_damage <= 0.0 {
             return false;
         }
-        let target_eid = player.entity_id;
-        let target_pos = player.position;
-        if is_shield_blocking(&player.inventory, player.sneaking) {
-            self.play_combat_sound(target_pos, "minecraft:item.shield.block", 1.0, 1.0);
-            if let Some(p) = self.players.get_mut(&target_id) {
-                p.hurt_ticks = PLAYER_HURT_IMMUNITY_TICKS;
-                p.last_hurt = raw_damage;
+        let (target_eid, target_pos) = (player.entity_id, player.position);
+        if self.block_blow(target_id, raw_damage, source_pos) {
+            if matches!(cause, Cause::Player(_)) {
+                self.knock_shield_down(target_id, attacker_eid);
             }
+            return false;
+        }
+        let Some(player) = self.players.get(&target_id) else {
+            return false;
+        };
+        if player.hurt_ticks > 0 {
             return false;
         }
         let (defense, toughness) = worn_armor_stats(&player.inventory);
@@ -275,16 +282,28 @@ impl Game {
         volume: f32,
         pitch: f32,
     ) {
+        self.play_sound(SoundSource::Players, pos, sound, volume, pitch);
+    }
+
+    /// Plays a sound for all who are near enough to hear it.
+    pub(super) fn play_sound(
+        &mut self,
+        source: SoundSource,
+        pos: [f64; 3],
+        sound: &str,
+        volume: f32,
+        pitch: f32,
+    ) {
         let Some(sound_id) = self.ids.sound_event_id(sound) else {
             return;
         };
         let seed = self.random.next_long();
         let mut body = Vec::new();
         put_varint(sound_id + 1, &mut body);
-        put_varint(7, &mut body); // PLAYERS
-        body.extend(((pos[0] * 8.0) as i32).to_be_bytes());
-        body.extend(((pos[1] * 8.0) as i32).to_be_bytes());
-        body.extend(((pos[2] * 8.0) as i32).to_be_bytes());
+        put_varint(source as u32, &mut body);
+        for part in pos {
+            body.extend(((part * SOUND_PLACES) as i32).to_be_bytes());
+        }
         body.extend(volume.to_be_bytes());
         body.extend(pitch.to_be_bytes());
         body.extend(seed.to_be_bytes());
@@ -293,10 +312,8 @@ impl Game {
             body,
         });
         for viewer in self.players.values() {
-            let d2 = (viewer.position[0] - pos[0]).powi(2)
-                + (viewer.position[1] - pos[1]).powi(2)
-                + (viewer.position[2] - pos[2]).powi(2);
-            if d2 <= 256.0 {
+            let away: [f64; 3] = std::array::from_fn(|axis| viewer.position[axis] - pos[axis]);
+            if away.iter().map(|part| part * part).sum::<f64>() <= SOUND_RANGE * SOUND_RANGE {
                 viewer.handle.send(Outgoing::Shared(Arc::clone(&pkt)));
             }
         }

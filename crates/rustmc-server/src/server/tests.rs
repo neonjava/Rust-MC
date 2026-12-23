@@ -7,6 +7,7 @@
 mod access;
 mod animals;
 mod appearance;
+mod bows;
 mod chat;
 mod chests;
 mod crafting_table;

@@ -7,12 +7,11 @@
 //! TODO: mob variants (husk, stray, cave spider) and baby zombies.
 //!
 //! Sources: entity type IDs (`zombie=154`, `skeleton=118`, `spider=127`,
-//! `creeper=32`, `arrow=6`) and sound names from Official Java 26.3
+//! `creeper=32`) and sound names from Official Java 26.3
 //! `reports/registries.json`; bounds and damage values from minecraft.wiki.
 
 use std::collections::BTreeMap;
 
-use super::ARROW_ENTITY_TYPE;
 use crate::server::ProtocolIds;
 use crate::server::game::combat::Difficulty;
 use crate::server::game::entity_files::ChunkPos;
@@ -171,14 +170,13 @@ impl MonsterKind {
     }
 }
 
-/// Protocol entity-type IDs for hostile monsters & arrows resolved from `registries.json`.
+/// Protocol entity-type IDs for hostile monsters resolved from `registries.json`.
 #[derive(Debug, Clone, Copy, Default)]
 pub(in crate::server::game) struct MonsterTypeIds {
     pub zombie: Option<u32>,
     pub skeleton: Option<u32>,
     pub spider: Option<u32>,
     pub creeper: Option<u32>,
-    pub arrow: Option<u32>,
 }
 
 impl MonsterTypeIds {
@@ -188,7 +186,6 @@ impl MonsterTypeIds {
             skeleton: ids.entity_type_id("minecraft:skeleton"),
             spider: ids.entity_type_id("minecraft:spider"),
             creeper: ids.entity_type_id("minecraft:creeper"),
-            arrow: ids.entity_type_id(ARROW_ENTITY_TYPE),
         }
     }
 

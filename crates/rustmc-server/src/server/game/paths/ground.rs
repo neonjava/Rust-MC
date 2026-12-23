@@ -142,6 +142,12 @@ impl Terrain for WorldTerrain<'_> {
 }
 
 impl Game {
+    /// Whether a place is in water.
+    pub(in crate::server::game) fn is_water_at(&mut self, position: [f64; 3]) -> bool {
+        let cell = position.map(|part| part.floor() as i32);
+        self.terrain().ground(cell) == Ground::Water
+    }
+
     pub(super) fn terrain(&mut self) -> WorldTerrain<'_> {
         WorldTerrain {
             blocks: WorldBlocks {

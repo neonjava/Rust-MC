@@ -5,6 +5,7 @@
 //! code.
 //! Done: NBT reading and writing, region reading.
 
+pub mod arrows;
 pub mod chunk;
 pub mod containers;
 pub mod entities;

@@ -4,7 +4,8 @@
 //! Why: commands, digging, durability, and eating must match vanilla's per-item
 //! components from the official 26.3 reports rather than hard-coded guesses.
 //! Done: `max_stack_size`, `max_damage`, `equippable`, `tool`, `food`,
-//! `consumable`, and `use_remainder` from every per-item component report.
+//! `consumable`, `blocks_attacks`, how long a weapon takes a shield down, and
+//! `use_remainder` from every per-item component report.
 //! TODO: weapon attributes, and the effects of potions and other items that are
 //! not food. Fuel burn times are in `recipes::fuels`.
 //!
@@ -192,6 +193,9 @@ struct Item {
     tool: Option<ToolInfo>,
     food: Option<FoodInfo>,
     consumable: Option<ConsumableInfo>,
+    blocking: Option<BlockingInfo>,
+    /// Ticks for which a blow of it takes a shield down.
+    disables_blocking: u64,
     use_remainder: Option<String>,
     /// The burn time and speed providers of `minecraft:cooking_fuel`.
     cooking_fuel: Option<(String, String)>,
@@ -210,6 +214,8 @@ impl Item {
             tool: None,
             food: None,
             consumable: None,
+            blocking: None,
+            disables_blocking: 0,
             use_remainder: None,
             cooking_fuel: None,
             attack_animation: SwingAnimation::DEFAULT,
@@ -280,6 +286,16 @@ impl ItemTable {
     /// The `minecraft:consumable` component of `item`, if it can be consumed.
     pub fn consumable(&self, item: &str) -> Option<&ConsumableInfo> {
         self.lookup(item)?.consumable.as_ref()
+    }
+
+    /// How `item` stops blows, if it does.
+    pub fn blocking(&self, item: &str) -> Option<&BlockingInfo> {
+        self.lookup(item)?.blocking.as_ref()
+    }
+
+    /// Ticks for which a blow with `item` takes a shield down.
+    pub fn disables_blocking(&self, item: &str) -> u64 {
+        self.lookup(item).map_or(0, |item| item.disables_blocking)
     }
 
     /// The item left behind when consuming `item` (`minecraft:use_remainder`),
@@ -470,6 +486,54 @@ fn parse_consumable(cons: &serde_json::Value) -> ConsumableInfo {
     }
 }
 
+/// What an item that blocks blows does, from `minecraft:blocks_attacks`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlockingInfo {
+    /// Ticks from raising it to the first blow it stops.
+    pub delay_ticks: u64,
+    pub sound: Option<String>,
+    /// Heard when somebody knocks it down.
+    pub disabled_sound: Option<String>,
+    /// A weaker blow does not wear it; a stronger one by `wear_base` and
+    /// `wear_factor` for each point of damage.
+    pub wear_threshold: f32,
+    pub wear_base: f32,
+    pub wear_factor: f32,
+}
+
+impl BlockingInfo {
+    /// How much a blow of `damage` wears it.
+    pub fn wear(&self, damage: f32) -> u32 {
+        if damage < self.wear_threshold {
+            return 0;
+        }
+        (self.wear_base + self.wear_factor * damage).floor() as u32
+    }
+}
+
+/// Ticks of a time in seconds; reports round some of them.
+fn ticks(value: &serde_json::Value, key: &str) -> u64 {
+    let seconds = value.get(key).and_then(serde_json::Value::as_f64);
+    (seconds.unwrap_or(0.0) * 20.0).round().max(0.0) as u64
+}
+
+fn parse_blocking(value: &serde_json::Value) -> BlockingInfo {
+    let text = |key| value.get(key)?.as_str().map(str::to_owned);
+    let wear = value.get("item_damage");
+    let part = |key, normal: f32| {
+        let part = wear.and_then(|wear| wear.get(key)?.as_f64());
+        part.map_or(normal, |part| part as f32)
+    };
+    BlockingInfo {
+        delay_ticks: ticks(value, "block_delay_seconds"),
+        sound: text("block_sound"),
+        disabled_sound: text("disabled_sound"),
+        wear_threshold: part("threshold", 1.0),
+        wear_base: part("base", 0.0),
+        wear_factor: part("factor", 1.0),
+    }
+}
+
 /// Reads one item report; the error names the component that is missing
 /// or malformed.
 fn parse_item(text: &str) -> Result<Item, &'static str> {
@@ -495,6 +559,12 @@ fn parse_item(text: &str) -> Result<Item, &'static str> {
     let tool = components.get("minecraft:tool").and_then(parse_tool);
     let food = components.get("minecraft:food").and_then(parse_food);
     let consumable = components.get("minecraft:consumable").map(parse_consumable);
+    let blocking = components
+        .get("minecraft:blocks_attacks")
+        .map(parse_blocking);
+    let disables_blocking = components
+        .get("minecraft:weapon")
+        .map_or(0, |weapon| ticks(weapon, "disable_blocking_for_seconds"));
     let use_remainder = components
         .get("minecraft:use_remainder")
         .and_then(|r| r.get("id"))
@@ -515,6 +585,8 @@ fn parse_item(text: &str) -> Result<Item, &'static str> {
         tool,
         food,
         consumable,
+        blocking,
+        disables_blocking,
         use_remainder,
         cooking_fuel,
         attack_animation,
@@ -572,6 +644,22 @@ mod tests {
         assert_eq!(table.max_stack("diamond_sword"), Some(1));
         assert_eq!(table.max_stack("minecraft:diamond_sword"), Some(1));
         assert_eq!(table.max_stack("minecraft:unknown"), None);
+    }
+
+    #[test]
+    fn a_shield_wears_as_on_the_official_server() {
+        let shield = parse_item(
+            r#"{"components":{"minecraft:max_stack_size":1,"minecraft:blocks_attacks":{
+                "block_delay_seconds":0.25,"item_damage":{"base":1.0,"factor":1.0,"threshold":3.0}}}}"#,
+        );
+        let shield = shield.unwrap().blocking.unwrap();
+        assert_eq!(shield.delay_ticks, 5);
+        for (damage, wear) in [(2.9, 0), (3.0, 4), (3.5, 4), (4.0, 5), (7.6, 8), (12.0, 13)] {
+            assert_eq!(shield.wear(damage), wear, "{damage}");
+        }
+        let axe = r#"{"components":{"minecraft:max_stack_size":1,
+            "minecraft:weapon":{"disable_blocking_for_seconds":5.0}}}"#;
+        assert_eq!(parse_item(axe).unwrap().disables_blocking, 100);
     }
 
     #[test]

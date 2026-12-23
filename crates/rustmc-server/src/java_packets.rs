@@ -127,6 +127,7 @@ pub mod play {
         pub const CONTAINER_SET_CONTENT: u32 = 18;
         pub const CONTAINER_SET_DATA: u32 = 19;
         pub const CONTAINER_SET_SLOT: u32 = 20;
+        pub const COOLDOWN: u32 = 22;
         pub const DAMAGE_EVENT: u32 = 25;
         pub const DISCONNECT: u32 = 32;
         pub const DISGUISED_CHAT: u32 = 33;

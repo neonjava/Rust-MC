@@ -63,6 +63,7 @@
 use std::sync::Arc;
 
 use super::Game;
+use super::using::{InUse, Use};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
@@ -70,16 +71,6 @@ use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
 use crate::storage::players::FULL_FOOD;
-use crate::world::inventory::OFF_HAND_SLOT;
-
-/// LivingEntity metadata index for hand-active flags (`0x01` active, `0x02` offhand).
-const ENTITY_DATA_HAND_FLAGS_INDEX: u8 = 8;
-/// Entity metadata serializer ID for Byte.
-const ENTITY_DATA_TYPE_BYTE: u8 = 0;
-/// End-of-metadata-list terminator byte.
-const ENTITY_DATA_END: u8 = 0xFF;
-const HAND_ACTIVE_BIT: u8 = 0x01;
-const HAND_OFFHAND_BIT: u8 = 0x02;
 
 /// Entity Event status `9`: finished using item (eat/drink completion).
 const ENTITY_EVENT_FINISH_USING: u8 = 9;
@@ -93,42 +84,6 @@ const CONSUME_SOUND_RANGE_SQ: f64 = 16.0 * 16.0;
 const MUNCH_START_TICK: u32 = 8;
 const MUNCH_INTERVAL_TICKS: u32 = 4;
 const BURP_SOUND: &str = "minecraft:entity.player.burp";
-
-/// Per-player active eating or drinking state.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ActiveConsume {
-    /// `0` = main hand, `1` = offhand.
-    pub hand: u8,
-    /// Inventory slot holding the consumed item (`0..9` or `OFF_HAND_SLOT`).
-    pub slot: u8,
-    /// Namespaced item ID being consumed; changing the slot cancels consumption.
-    pub item: String,
-    /// Ticks remaining until completion.
-    pub remaining_ticks: u32,
-    /// Total duration in ticks (for periodic munch sound cadence).
-    pub total_ticks: u32,
-}
-
-/// Encodes `Set Entity Data` (packet 101) for LivingEntity hand-active bitmask.
-pub fn hand_active_metadata_packet(entity_id: i32, active: bool, offhand: bool) -> Packet {
-    let mut flags = 0u8;
-    if active {
-        flags |= HAND_ACTIVE_BIT;
-    }
-    if offhand {
-        flags |= HAND_OFFHAND_BIT;
-    }
-    let mut body = Vec::with_capacity(8);
-    put_varint(entity_id as u32, &mut body);
-    body.push(ENTITY_DATA_HAND_FLAGS_INDEX);
-    body.push(ENTITY_DATA_TYPE_BYTE);
-    body.push(flags);
-    body.push(ENTITY_DATA_END);
-    Packet {
-        id: clientbound::SET_ENTITY_DATA,
-        body,
-    }
-}
 
 /// Encodes `Entity Event` (packet 34) with status `9` (`FinishUsingItem`).
 pub fn finish_using_packet(entity_id: i32) -> Packet {
@@ -171,22 +126,6 @@ pub fn apply_food_values(
 }
 
 impl Game {
-    /// Broadcasts LivingEntity hand-active metadata to the actor and viewers.
-    fn broadcast_hand_active(
-        &self,
-        actor_id: ConnectionId,
-        entity_id: i32,
-        active: bool,
-        offhand: bool,
-    ) {
-        let packet = Arc::new(hand_active_metadata_packet(entity_id, active, offhand));
-        for (&viewer_id, viewer) in &self.players {
-            if viewer_id == actor_id || viewer.seen.contains(&entity_id) {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
-            }
-        }
-    }
-
     /// Plays a player-category sound at `pos` to nearby players (`include_actor`
     /// controls whether the actor themselves receives the sound).
     fn play_consume_sound(
@@ -231,10 +170,8 @@ impl Game {
             return false;
         };
         let food = self.items.food(stack.item());
-        let Some((mode, current_food, entity_id)) = self
-            .players
-            .get(&id)
-            .map(|p| (p.game_mode, p.health.food, p.entity_id))
+        let Some((mode, current_food)) =
+            self.players.get(&id).map(|p| (p.game_mode, p.health.food))
         else {
             return false;
         };
@@ -249,103 +186,59 @@ impl Game {
             return false;
         }
         // Cancel any previous consumption cleanly first.
-        self.cancel_consuming(id);
+        self.stop_using(id);
 
-        if consumable.consume_ticks == 0 {
-            let immediate = ActiveConsume {
-                hand,
-                slot,
-                item: stack.item().to_owned(),
-                remaining_ticks: 0,
-                total_ticks: 0,
-            };
-            self.finish_consuming(id, &immediate);
-            return true;
+        let ticks = consumable.consume_ticks;
+        let state = InUse {
+            hand,
+            slot,
+            item: stack.item().to_owned(),
+            what: Use::Consume {
+                remaining: ticks,
+                total: ticks,
+            },
+        };
+        if ticks == 0 {
+            self.finish_consuming(id, &state);
+        } else {
+            self.start_using(id, state);
         }
-
-        if let Some(player) = self.players.get_mut(&id) {
-            player.consuming = Some(ActiveConsume {
-                hand,
-                slot,
-                item: stack.item().to_owned(),
-                remaining_ticks: consumable.consume_ticks,
-                total_ticks: consumable.consume_ticks,
-            });
-        }
-        self.broadcast_hand_active(id, entity_id, true, hand == 1);
         true
     }
 
-    /// Cancels an active consumption and clears hand-active metadata.
-    pub(super) fn cancel_consuming(&mut self, id: ConnectionId) {
-        let cleared = self
-            .players
-            .get_mut(&id)
-            .and_then(|p| p.consuming.take().map(|c| (p.entity_id, c.hand == 1)));
-        if let Some((entity_id, offhand)) = cleared {
-            self.broadcast_hand_active(id, entity_id, false, offhand);
+    /// One more tick of eating or drinking, of which `remaining` are left.
+    pub(super) fn go_on_consuming(&mut self, id: ConnectionId, mut state: InUse) {
+        let Use::Consume { remaining, total } = &mut state.what else {
+            return;
+        };
+        *remaining = remaining.saturating_sub(1);
+        let (remaining, elapsed) = (*remaining, total.saturating_sub(*remaining));
+        if remaining == 0 {
+            self.finish_consuming(id, &state);
+            return;
         }
-    }
-
-    /// Advances active eating/drinking timers by one server tick.
-    pub(super) fn tick_consuming(&mut self) {
-        let active: Vec<(ConnectionId, ActiveConsume)> = self
-            .players
-            .iter()
-            .filter_map(|(&id, p)| p.consuming.clone().map(|c| (id, c)))
-            .collect();
-
-        for (id, mut state) in active {
-            let valid = self.players.get(&id).is_some_and(|p| {
-                if p.health.dead || p.game_mode == GameMode::Spectator {
-                    return false;
-                }
-                let expected_slot = if state.hand == 0 {
-                    p.inventory.held_slot()
-                } else {
-                    OFF_HAND_SLOT
-                };
-                if expected_slot != state.slot {
-                    return false;
-                }
-                p.inventory
-                    .get_slot(state.slot)
-                    .is_some_and(|s| s.item() == state.item)
-            });
-            if !valid {
-                self.cancel_consuming(id);
-                continue;
-            }
-
-            state.remaining_ticks = state.remaining_ticks.saturating_sub(1);
-            let elapsed = state.total_ticks.saturating_sub(state.remaining_ticks);
-
-            if state.remaining_ticks == 0 {
-                self.finish_consuming(id, &state);
-            } else {
-                if let Some(player) = self.players.get_mut(&id) {
-                    player.consuming = Some(state.clone());
-                }
-                if elapsed >= MUNCH_START_TICK
-                    && (elapsed - MUNCH_START_TICK).is_multiple_of(MUNCH_INTERVAL_TICKS)
-                    && let Some(pos) = self.players.get(&id).map(|p| p.position)
-                {
-                    let sound = self
-                        .items
-                        .consumable(&state.item)
-                        .map_or("minecraft:entity.generic.eat", |c| c.sound.as_str())
-                        .to_owned();
-                    let pitch = 0.8 + self.random.next_float() * 0.4;
-                    self.play_consume_sound(id, &sound, pos, 0.5, pitch, false);
-                }
-            }
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        let pos = player.position;
+        let sound = self
+            .items
+            .consumable(&state.item)
+            .map_or("minecraft:entity.generic.eat", |c| c.sound.as_str())
+            .to_owned();
+        player.in_use = Some(state);
+        if elapsed >= MUNCH_START_TICK
+            && (elapsed - MUNCH_START_TICK).is_multiple_of(MUNCH_INTERVAL_TICKS)
+        {
+            let pitch = 0.8 + self.random.next_float() * 0.4;
+            self.play_consume_sound(id, &sound, pos, 0.5, pitch, false);
         }
     }
 
     /// Completes consumption: restores food/saturation, sends Entity Event 9
     /// and sounds, clears hand-active metadata, and consumes 1 item with
     /// optional remainder in Survival/Adventure.
-    fn finish_consuming(&mut self, id: ConnectionId, state: &ActiveConsume) {
+    fn finish_consuming(&mut self, id: ConnectionId, state: &InUse) {
         let food_info = self.items.food(&state.item);
         let sound_name = self
             .items
@@ -356,7 +249,7 @@ impl Game {
 
         let mut overflow_remainder: Option<ItemStack> = None;
         let Some((entity_id, pos)) = self.players.get_mut(&id).map(|player| {
-            player.consuming = None;
+            player.in_use = None;
             let entity_id = player.entity_id;
             let pos = player.position;
 
@@ -422,38 +315,13 @@ impl Game {
             let burp_pitch = 0.9 + self.random.next_float() * 0.1;
             self.play_consume_sound(id, BURP_SOUND, pos, 0.5, burp_pitch, true);
         }
-        self.broadcast_hand_active(id, entity_id, false, state.hand == 1);
+        self.show_hand(id, entity_id, state.hand, false);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn hand_active_metadata_matches_official_26_3_wire_bytes() {
-        // Measured on official 26.3 for entity_id = 5083 (varint db 27):
-        // mainhand start: db27 08 00 01 ff
-        // mainhand stop:  db27 08 00 00 ff
-        // offhand start:  db27 08 00 03 ff
-        // offhand stop:   db27 08 00 02 ff
-        assert_eq!(
-            hand_active_metadata_packet(5083, true, false).body,
-            vec![0xdb, 0x27, 0x08, 0x00, 0x01, 0xff]
-        );
-        assert_eq!(
-            hand_active_metadata_packet(5083, false, false).body,
-            vec![0xdb, 0x27, 0x08, 0x00, 0x00, 0xff]
-        );
-        assert_eq!(
-            hand_active_metadata_packet(5083, true, true).body,
-            vec![0xdb, 0x27, 0x08, 0x00, 0x03, 0xff]
-        );
-        assert_eq!(
-            hand_active_metadata_packet(5083, false, true).body,
-            vec![0xdb, 0x27, 0x08, 0x00, 0x02, 0xff]
-        );
-    }
 
     #[test]
     fn finish_using_event_matches_official_26_3_wire_bytes() {

@@ -1,4 +1,4 @@
-//! Items, animals and monsters across restarts and crashes.
+//! Items, arrows, animals and monsters across restarts and crashes.
 //!
 //! Why: what a player dropped has to be there when they come back for it, and
 //! so has the herd they bred.
@@ -6,9 +6,9 @@
 //! them into the entity files; one that appears, changes, crosses into another
 //! chunk or vanishes goes into the tick's journal. A step of an animal does not,
 //! so after a crash it stands where it was last recorded.
-//! TODO: the same for experience orbs, arrows and falling blocks.
+//! TODO: the same for experience orbs and falling blocks.
 //!
-//! Sources: `storage/entities.rs` and `storage/mobs.rs` for the format.
+//! Sources: `storage/entities.rs`, `storage/arrows.rs` and `storage/mobs.rs` for the format.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,6 +17,7 @@ use super::animals::AnimalKind;
 use super::monsters::MonsterKind;
 use crate::server::log;
 use crate::server::world::view::chunk_of;
+use crate::storage::arrows::SavedArrow;
 use crate::storage::entities::GroundItem;
 use crate::storage::journal::Edit;
 use crate::storage::mobs::SavedMob;
@@ -95,6 +96,7 @@ impl EntityWork {
 /// An entity of a file that RustMC can put into the world.
 enum Readable {
     Item(Box<GroundItem>),
+    Arrow(Box<SavedArrow>),
     Animal(AnimalKind, Box<SavedMob>),
     Monster(MonsterKind, Box<SavedMob>),
 }
@@ -103,6 +105,7 @@ impl Readable {
     fn uuid(&self) -> [u8; 16] {
         match self {
             Self::Item(item) => item.uuid,
+            Self::Arrow(arrow) => arrow.placed.uuid,
             Self::Animal(_, mob) | Self::Monster(_, mob) => mob.placed.uuid,
         }
     }
@@ -113,6 +116,10 @@ impl Game {
     fn read_entity(&self, tag: &Tag, chunk: ChunkPos) -> Option<Readable> {
         if let Some(item) = GroundItem::read(tag, chunk, |item| self.items.max_stack(item)) {
             return Some(Readable::Item(Box::new(item)));
+        }
+        if let Some(arrow) = SavedArrow::read(tag, chunk, |item| self.items.max_stack(item)) {
+            self.arrow_type(arrow.stack.item())?;
+            return Some(Readable::Arrow(Box::new(arrow)));
         }
         let mob = Box::new(SavedMob::read(tag, chunk)?);
         if let Some(kind) = AnimalKind::parse(&mob.id) {
@@ -146,6 +153,9 @@ impl Game {
         }
         match entity {
             Readable::Item(item) => self.add_saved_item(*item, saved_in),
+            Readable::Arrow(arrow) => {
+                self.add_arrow(*arrow, saved_in);
+            }
             Readable::Animal(kind, mob) => {
                 self.add_animal(kind, *mob, saved_in);
             }
@@ -157,6 +167,7 @@ impl Game {
 
     fn is_in_world(&self, uuid: &[u8; 16]) -> bool {
         self.drops.values().any(|item| item.uuid() == *uuid)
+            || self.arrows.values().any(|arrow| arrow.uuid() == *uuid)
             || self.animals.values().any(|animal| animal.uuid == *uuid)
             || self.monsters.values().any(|monster| monster.uuid == *uuid)
     }
@@ -170,6 +181,7 @@ impl Game {
         tag: Option<&Tag>,
     ) {
         self.drops.retain(|_, known| known.uuid() != *uuid);
+        self.arrows.retain(|_, known| known.uuid() != *uuid);
         self.animals.retain(|_, known| known.uuid != *uuid);
         self.monsters.retain(|_, known| known.uuid != *uuid);
         if let Some(tag) = tag {
@@ -182,6 +194,7 @@ impl Game {
     /// Takes the entities of unloaded chunks out of the world; they are saved.
     pub(in crate::server::game) fn forget_entities(&mut self, gone: impl Fn(ChunkPos) -> bool) {
         self.drops.retain(|_, item| !gone(item.chunk()));
+        self.arrows.retain(|_, arrow| !gone(arrow.chunk()));
         self.animals.retain(|_, animal| !gone(animal.chunk()));
         self.monsters.retain(|_, monster| !gone(monster.chunk()));
     }
@@ -191,14 +204,17 @@ impl Game {
         let items = self.drops.values().map(|item| item as &dyn Kept);
         let animals = self.animals.values().map(|animal| animal as &dyn Kept);
         let monsters = self.monsters.values().map(|monster| monster as &dyn Kept);
-        items.chain(animals).chain(monsters)
+        let arrows = self.arrows.values().map(|arrow| arrow as &dyn Kept);
+        items.chain(arrows).chain(animals).chain(monsters)
     }
 
     fn kept_entities_mut(&mut self) -> impl Iterator<Item = &mut dyn Kept> {
         let items = self.drops.values_mut().map(|item| item as &mut dyn Kept);
+        let arrows = self.arrows.values_mut();
         let animals = self.animals.values_mut();
         let monsters = self.monsters.values_mut();
         items
+            .chain(arrows.map(|arrow| arrow as &mut dyn Kept))
             .chain(animals.map(|animal| animal as &mut dyn Kept))
             .chain(monsters.map(|monster| monster as &mut dyn Kept))
     }
@@ -209,6 +225,8 @@ impl Game {
         for id in std::mem::take(&mut self.entity_work.changed) {
             let entity: &mut dyn Kept = if let Some(item) = self.drops.get_mut(&id) {
                 item
+            } else if let Some(arrow) = self.arrows.get_mut(&id) {
+                arrow
             } else if let Some(animal) = self.animals.get_mut(&id) {
                 animal
             } else if let Some(monster) = self.monsters.get_mut(&id) {

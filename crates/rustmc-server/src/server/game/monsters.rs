@@ -30,7 +30,6 @@ mod archer;
 mod despawn;
 mod packets;
 mod persist;
-mod projectiles;
 mod species;
 
 use std::collections::BTreeMap;
@@ -40,8 +39,6 @@ use packets::{
     ExplodeIds, explode_packet, monster_metadata_packet, monster_movement_packets,
     monster_spawn_packets, remove_entity,
 };
-use projectiles::Shot;
-pub(super) use projectiles::{ARROW_ENTITY_TYPE, Arrow};
 pub use species::MonsterKind;
 pub(super) use species::{Monster, MonsterTypeIds};
 
@@ -49,7 +46,8 @@ use super::Game;
 use super::animals::{
     ATTACK_REACH, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, is_passable_block, weapon_damage,
 };
-use super::combat::{Difficulty, damage_after_armor};
+use super::arrows::Shot;
+use super::combat::{Difficulty, SoundSource, damage_after_armor, pushed};
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, drop_dared};
@@ -70,6 +68,8 @@ use crate::storage::mobs::SavedMob;
 /// Players closer than this are told of an explosion.
 const EXPLOSION_SEEN_WITHIN: f64 = 64.0;
 
+/// Ticks a monster stays angry at players after one hurt it.
+const PROVOKED_TICKS: u32 = 600;
 const KNOCKBACK_HORIZONTAL: f64 = 0.38;
 const KNOCKBACK_VERTICAL: f64 = 0.28;
 const MELEE_COOLDOWN_TICKS: u32 = 20;
@@ -83,9 +83,6 @@ const HOSTILE_XP_REWARD: u32 = 5;
 
 const NATURAL_HOSTILE_CAP: usize = 24;
 const NATURAL_HOSTILE_INTERVAL: u64 = 100;
-const SOUND_SOURCE_HOSTILE: u32 = 5;
-const SOUND_BASE_RANGE: f64 = 16.0;
-const SOUND_COORD_SCALE: i32 = 8;
 
 /// Whether `day_time` falls in Overworld night (`13000..23000`).
 pub fn is_night_time(day_time: u64) -> bool {
@@ -192,21 +189,37 @@ impl Game {
         {
             return true;
         }
-        let pos = mob.position;
-        mob.provoked_ticks = 600;
-        let dx = mob.position[0] - attacker_pos[0];
-        let dz = mob.position[2] - attacker_pos[2];
-        let len = (dx * dx + dz * dz).sqrt().max(0.001);
-        if mob.protection.is_over() {
-            mob.velocity[0] = dx / len * KNOCKBACK_HORIZONTAL;
-            mob.velocity[1] = KNOCKBACK_VERTICAL;
-            mob.velocity[2] = dz / len * KNOCKBACK_HORIZONTAL;
-        }
-        let source = Source::Creature {
-            id: attacker_eid,
-            from: attacker_pos,
+        let push = [KNOCKBACK_HORIZONTAL, KNOCKBACK_VERTICAL];
+        self.strike_monster(entity_id, damage, (attacker_eid, attacker_pos), push, true);
+        true
+    }
+
+    /// Hurts a monster by a blow from `attacker`, which pushes it sideways and up.
+    /// Returns whether it hurt; a player makes it angry and gets experience.
+    pub(super) fn strike_monster(
+        &mut self,
+        entity_id: i32,
+        damage: f32,
+        (attacker, from): (i32, [f64; 3]),
+        push: [f64; 2],
+        by_player: bool,
+    ) -> bool {
+        let Some(mob) = self.monsters.get_mut(&entity_id) else {
+            return false;
         };
-        if self.hurt_monster(entity_id, damage, source) == Some(true) {
+        if !mob.is_alive() || !mob.protection.lets_through(damage) {
+            return false;
+        }
+        let pos = mob.position;
+        if by_player {
+            mob.provoked_ticks = PROVOKED_TICKS;
+        }
+        if mob.protection.is_over() {
+            mob.velocity = pushed(from, pos, push);
+        }
+        let source = Source::Creature { id: attacker, from };
+        let killed = self.hurt_monster(entity_id, damage, source) == Some(true);
+        if killed && by_player {
             let at = [pos[0], pos[1] + 0.5, pos[2]];
             self.spawn_xp_orbs(at, HOSTILE_XP_REWARD);
         }
@@ -290,13 +303,12 @@ impl Game {
         self.hurt_monster(id, damage, source);
     }
 
-    /// Ticks every hostile monster, natural night spawning, arrows, and viewer sync.
+    /// Ticks every hostile monster, natural night spawning, and viewer sync.
     pub(super) fn tick_monsters(&mut self) {
         if self.difficulty == Difficulty::Peaceful {
             if !self.monsters.is_empty() {
                 self.despawn_all_monsters();
             }
-            self.tick_arrows();
             return;
         }
         if !self.monster_types.any_registered() {
@@ -503,7 +515,10 @@ impl Game {
                 self.damage_player_from_entity(tid, dmg, attacker_eid, pos, None, Cause::Mob(name));
         }
         for shot in shots {
-            self.spawn_arrow("Skeleton", shot);
+            let from = shot.from;
+            if self.shoot_arrow(shot).is_some() {
+                self.play_monster_sound(from, "minecraft:entity.skeleton.shoot", 1.0, 1.0);
+            }
         }
         for (eid, pos) in explosions {
             self.remove_monster_for_viewers(eid);
@@ -517,7 +532,6 @@ impl Game {
         }
 
         self.track_monsters();
-        self.tick_arrows();
     }
 
     fn detonate_creeper(&mut self, creeper_eid: i32, center: [f64; 3]) {
@@ -784,32 +798,7 @@ impl Game {
         volume: f32,
         pitch: f32,
     ) {
-        let Some(sound_id) = self.ids.sound_event_id(sound) else {
-            return;
-        };
-        let seed = self.random.next_long();
-        let mut body = Vec::new();
-        put_varint(sound_id + 1, &mut body);
-        put_varint(SOUND_SOURCE_HOSTILE, &mut body);
-        body.extend(((pos[0] * f64::from(SOUND_COORD_SCALE)) as i32).to_be_bytes());
-        body.extend(((pos[1] * f64::from(SOUND_COORD_SCALE)) as i32).to_be_bytes());
-        body.extend(((pos[2] * f64::from(SOUND_COORD_SCALE)) as i32).to_be_bytes());
-        body.extend(volume.to_be_bytes());
-        body.extend(pitch.to_be_bytes());
-        body.extend(seed.to_be_bytes());
-        let pkt = Arc::new(Packet {
-            id: clientbound::SOUND,
-            body,
-        });
-        let max_sq = SOUND_BASE_RANGE * SOUND_BASE_RANGE;
-        for viewer in self.players.values() {
-            let d2 = (viewer.position[0] - pos[0]).powi(2)
-                + (viewer.position[1] - pos[1]).powi(2)
-                + (viewer.position[2] - pos[2]).powi(2);
-            if d2 <= max_sq {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&pkt)));
-            }
-        }
+        self.play_sound(SoundSource::Hostile, pos, sound, volume, pitch);
     }
 }
 

@@ -7,9 +7,9 @@ use super::*;
 use crate::net::identity::uuid_text;
 use crate::storage::journal::{BlockEdit, Edit, Journal};
 
-const ARROW_TYPE: u32 = 6;
+pub(super) const ARROW_TYPE: u32 = 6;
 const CREEPER_TYPE: u32 = 32;
-const PLAYER_TYPE: u32 = 159;
+pub(super) const PLAYER_TYPE: u32 = 159;
 const XP_ORB_TYPE: u32 = 50;
 const SKELETON_TYPE: u32 = 118;
 const SPIDER_TYPE: u32 = 127;
@@ -25,7 +25,8 @@ const MONSTER_REGISTRIES: &str = r#"{
         "minecraft:arrow": { "protocol_id": 1187 },
         "minecraft:string": { "protocol_id": 1188 },
         "minecraft:spider_eye": { "protocol_id": 1189 },
-        "minecraft:gunpowder": { "protocol_id": 1190 }
+        "minecraft:gunpowder": { "protocol_id": 1190 },
+        "minecraft:shield": { "protocol_id": 1446 }
     } },
     "minecraft:data_component_type": { "entries": {
         "minecraft:max_stack_size": { "protocol_id": 1 }
@@ -69,7 +70,7 @@ const MONSTER_REGISTRIES: &str = r#"{
     } }
 }"#;
 
-fn start_monster_server(dir: &std::path::Path, base_y: i32) -> TestServer {
+pub(super) fn start_monster_server(dir: &std::path::Path, base_y: i32) -> TestServer {
     let manifest = dir.join("registries.toml");
     std::fs::write(&manifest, MANIFEST).expect("manifest");
     let table = dir.join("registry-table.json");
@@ -94,6 +95,13 @@ fn start_monster_server(dir: &std::path::Path, base_y: i32) -> TestServer {
         )
         .expect("item");
     }
+    std::fs::write(
+        items.join("shield.json"),
+        r#"{"components":{"minecraft:max_stack_size":1,"minecraft:max_damage":336,
+            "minecraft:blocks_attacks":{"block_delay_seconds":0.25,
+                "item_damage":{"base":1.0,"factor":1.0,"threshold":3.0}}}}"#,
+    )
+    .expect("shield");
     let op_uuid = offline_uuid("Hunter");
     std::fs::write(
         dir.join("ops.json"),
@@ -171,7 +179,7 @@ fn start_monster_server(dir: &std::path::Path, base_y: i32) -> TestServer {
     }
 }
 
-fn send_command(client: &mut Client, cmd: &str) {
+pub(super) fn send_command(client: &mut Client, cmd: &str) {
     let mut body = Vec::new();
     put_string(cmd, &mut body);
     client.send(play::serverbound::CHAT_COMMAND, &body);
@@ -204,7 +212,7 @@ fn seen(before: &[Packet], now: &[Packet]) -> String {
     format!("before: {:?}, now: {:?}", short(before), short(now))
 }
 
-fn send_attack(client: &mut Client, entity_id: i32) {
+pub(super) fn send_attack(client: &mut Client, entity_id: i32) {
     let mut body = Vec::new();
     put_varint(entity_id as u32, &mut body);
     client.send(play::serverbound::ATTACK, &body);

@@ -20,6 +20,7 @@ use crate::server::game::blocks::{PLAYER_HEIGHT, PLAYER_WIDTH};
 use crate::server::game::combat::Difficulty;
 use crate::server::game::drops::{ITEM_EYE_HEIGHT, ITEM_HALF_SIZE};
 use crate::server::game::health::Cause;
+use crate::server::game::movement::room::Room;
 use crate::server::game::reach::eye_height;
 use crate::server::game::xp::{ORB_EYE_HEIGHT, ORB_SIZE};
 use crate::server::join::GameMode;
@@ -126,13 +127,13 @@ fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     square.sqrt()
 }
 
-/// Whether a cell on the line from `start` to `end` holds something in the way.
-/// `meets` is given a cell and both ends as seen from its corner.
-pub(super) fn line_blocked(
+/// What `find` gives for the first cell on the line from `start` to `end` where
+/// it gives something. It is given a cell and both ends as seen from its corner.
+pub(super) fn first_on_line<T>(
     start: [f64; 3],
     end: [f64; 3],
-    mut meets: impl FnMut(BlockPos, [f64; 3], [f64; 3]) -> bool,
-) -> bool {
+    mut find: impl FnMut(BlockPos, [f64; 3], [f64; 3]) -> Option<T>,
+) -> Option<T> {
     let mut cell = start.map(|part| part.floor() as i32);
     let last = end.map(|part| part.floor() as i32);
     let along: [f64; 3] = std::array::from_fn(|axis| end[axis] - start[axis]);
@@ -148,8 +149,9 @@ pub(super) fn line_blocked(
     loop {
         let seen =
             |point: [f64; 3]| std::array::from_fn(|axis| point[axis] - f64::from(cell[axis]));
-        if meets((cell[0], cell[1], cell[2]), seen(start), seen(end)) {
-            return true;
+        let found = find((cell[0], cell[1], cell[2]), seen(start), seen(end));
+        if found.is_some() {
+            return found;
         }
         let axis = (0..3).fold(0, |least, axis| {
             if next[axis] < next[least] {
@@ -159,7 +161,7 @@ pub(super) fn line_blocked(
             }
         });
         if cell == last || next[axis] > 1.0 {
-            return false;
+            return None;
         }
         cell[axis] += if along[axis] > 0.0 { 1 } else { -1 };
         next[axis] += 1.0 / along[axis].abs();
@@ -248,15 +250,50 @@ impl Game {
     /// Whether no block is in the line between two points, with the shape that
     /// each block has.
     pub(in crate::server::game) fn is_line_free(&mut self, start: [f64; 3], end: [f64; 3]) -> bool {
+        self.first_block_on_line(start, end).is_none()
+    }
+
+    /// Whether a block reaches into `room`.
+    pub(in crate::server::game) fn has_block_in(&mut self, room: &Room) -> bool {
         let (store, tables, tags) = (&self.store, &self.source.tables, &self.block_tags);
         let shapes: &mut Shapes = &mut self.block_shapes;
-        !line_blocked(start, end, |(x, y, z): BlockPos, start, end| {
-            store.block(x, y, z).is_some_and(|state| {
-                tables.state_name(state).is_some_and(|key| {
+        let cells = |axis: usize| (room.from[axis].floor() as i32)..=(room.to[axis].floor() as i32);
+        // Fences and walls reach half a block into the cell above them.
+        let heights = cells(1).start() - 1..=*cells(1).end();
+        heights.into_iter().any(|y| {
+            cells(0).any(|x| {
+                cells(2).any(|z| {
+                    let Some(state) = store.block(x, y, z) else {
+                        return false;
+                    };
+                    let Some(key) = tables.state_name(state) else {
+                        return false;
+                    };
                     let boxes = shapes.of(state, key, tags);
-                    boxes.iter().any(|cuboid| cuboid.meets(start, end))
+                    boxes
+                        .iter()
+                        .any(|cuboid| Room::of_block([x, y, z], cuboid).overlaps(room))
                 })
             })
+        })
+    }
+
+    /// The first block in the line between two points, with the shape that each
+    /// block has, and how much of the line is behind there, from 0 to 1.
+    pub(in crate::server::game) fn first_block_on_line(
+        &mut self,
+        start: [f64; 3],
+        end: [f64; 3],
+    ) -> Option<(BlockPos, f64)> {
+        let (store, tables, tags) = (&self.store, &self.source.tables, &self.block_tags);
+        let shapes: &mut Shapes = &mut self.block_shapes;
+        first_on_line(start, end, |cell: BlockPos, start, end| {
+            let state = store.block(cell.0, cell.1, cell.2)?;
+            let boxes = shapes.of(state, tables.state_name(state)?, tags);
+            let met = boxes
+                .iter()
+                .filter_map(|cuboid| cuboid.met_after(start, end));
+            met.min_by(f64::total_cmp).map(|behind| (cell, behind))
         })
     }
 

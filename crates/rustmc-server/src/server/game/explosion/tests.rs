@@ -158,10 +158,11 @@ fn hit_behind(body: &Body, blocks: &[(BlockPos, &str)]) -> Option<Hit> {
         .map(|(pos, block)| (*pos, shapes::cuboids(&format!("minecraft:{block}"), &tags)))
         .collect();
     blast.hit(body, |point| {
-        blast::line_blocked(point, MIDDLE, |pos, start, end| {
-            let boxes = shapes.get(&pos);
-            boxes.is_some_and(|boxes| boxes.iter().any(|cuboid| cuboid.meets(start, end)))
-        })
+        let blocked = blast::first_on_line(point, MIDDLE, |pos, start, end| {
+            let mut boxes = shapes.get(&pos)?.iter();
+            boxes.find_map(|cuboid| cuboid.met_after(start, end))
+        });
+        blocked.is_some()
     })
 }
 

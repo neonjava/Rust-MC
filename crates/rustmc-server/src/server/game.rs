@@ -13,6 +13,7 @@
 mod about;
 mod animals;
 mod appearance;
+mod arrows;
 mod blocks;
 mod chat;
 mod chests;
@@ -44,11 +45,13 @@ mod paths;
 mod players;
 mod reach;
 mod recipe_book;
+mod shield;
 mod signs;
 mod stats;
 mod stride;
 mod ticks;
 mod use_block;
+mod using;
 mod windows;
 mod world_spawn;
 mod xp;
@@ -197,8 +200,10 @@ struct Player {
     creative_drop_spam: u32,
     /// Active Survival block-breaking state.
     digging: Option<digging::ActiveDig>,
-    /// Active eating or drinking state.
-    consuming: Option<eating::ActiveConsume>,
+    /// The item in use while the button is held.
+    in_use: Option<using::InUse>,
+    /// Items that cannot be used yet, and the tick from which they can.
+    cooldowns: BTreeMap<String, u64>,
 }
 
 /// The world-owning game loop.
@@ -247,7 +252,7 @@ pub struct Game {
     block_shapes: explosion::shapes::Shapes,
     ticks: ticks::ScheduledTicks,
     monsters: HashMap<i32, monsters::Monster>,
-    arrows: HashMap<i32, monsters::Arrow>,
+    arrows: HashMap<i32, arrows::Arrow>,
     xp_orbs: HashMap<i32, xp::XpOrb>,
     later: later::Later,
     item_entity_type: Option<u32>,
@@ -609,7 +614,8 @@ impl Game {
                 command_spam: chat::SpamCount::default(),
                 creative_drop_spam: 0,
                 digging: None,
-                consuming: None,
+                in_use: None,
+                cooldowns: BTreeMap::new(),
             },
         );
         self.online.store(self.players.len(), Ordering::Relaxed);
@@ -766,7 +772,7 @@ impl Game {
         self.track_players();
         self.sync_equipment();
         self.tick_digging();
-        self.tick_consuming();
+        self.tick_using();
         self.tick_scheduled();
         self.tick_falling();
         self.tick_sign_writers();
@@ -774,6 +780,7 @@ impl Game {
         self.tick_xp_orbs();
         self.tick_animals();
         self.tick_monsters();
+        self.tick_arrows();
         self.tick_later();
         self.tick_furnaces();
         self.tick_open_windows();
@@ -831,7 +838,7 @@ impl Game {
     /// others. Every way of leaving goes through here.
     fn take_leaving_player(&mut self, id: ConnectionId) -> Option<Player> {
         self.cancel_dig(id);
-        self.cancel_consuming(id);
+        self.stop_using(id);
         if !self.close_open_window(id, false) {
             self.put_held_back(id);
         }

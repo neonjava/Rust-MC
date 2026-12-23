@@ -26,6 +26,15 @@ impl Room {
         }
     }
 
+    /// The room of a box of the block in a cell.
+    pub fn of_block(cell: [i32; 3], cuboid: &Cuboid) -> Self {
+        let (from, to) = cuboid.corners();
+        Self {
+            from: std::array::from_fn(|axis| f64::from(cell[axis]) + from[axis]),
+            to: std::array::from_fn(|axis| f64::from(cell[axis]) + to[axis]),
+        }
+    }
+
     /// Whether both share room on `axis`.
     fn shares(&self, other: &Self, axis: usize) -> bool {
         self.from[axis] < other.to[axis] - TOUCH && self.to[axis] > other.from[axis] + TOUCH
@@ -90,13 +99,8 @@ pub(in crate::server::game) fn walls_in(
     for y in (*cells(1).start() - 1)..=*cells(1).end() {
         for x in cells(0) {
             for z in cells(2) {
-                let corner = [x, y, z].map(f64::from);
                 blocks.each_box([x, y, z], &mut |cuboid| {
-                    let (from, to) = cuboid.corners();
-                    let wall = Room {
-                        from: std::array::from_fn(|axis| corner[axis] + from[axis]),
-                        to: std::array::from_fn(|axis| corner[axis] + to[axis]),
-                    };
+                    let wall = Room::of_block([x, y, z], cuboid);
                     if !wall.overlaps(start) {
                         walls.push(wall);
                     }

@@ -68,7 +68,7 @@ use crate::server::join::GameMode;
 use crate::server::placement;
 use crate::server::world::view::chunk_of;
 use crate::vanilla::feature::BlockTags;
-use crate::world::inventory::HEAD_SLOT;
+use crate::world::inventory::{HEAD_SLOT, OFF_HAND_SLOT};
 
 pub use hardness::{block_hardness, block_requires_tool};
 
@@ -91,6 +91,7 @@ const DESTROY_STAGE_RANGE: f64 = 32.0;
 const CLEAR_DESTROY_STAGE: u8 = 255;
 /// `Entity Event` status code for main-hand item break (sound + particles).
 pub const ENTITY_EVENT_MAINHAND_BREAK: u8 = 47;
+pub const ENTITY_EVENT_OFFHAND_BREAK: u8 = 48;
 
 /// Active Survival digging progress for one player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -627,78 +628,71 @@ impl Game {
     /// honouring `damage_per_block`, `minecraft:unbreaking`, and broadcasting
     /// `Entity Event` 47 (item break sound + particles) when durability runs out.
     fn wear_held_tool(&mut self, id: ConnectionId, base_block: &str) {
-        let Some((held_slot, item_name, current_damage, unbreaking, max_damage, cost)) =
-            self.players.get(&id).and_then(|player| {
-                let stack = player.inventory.held_item()?;
-                let max_damage = self.items.max_damage(stack.item())?;
-                let hardness = block_hardness(base_block);
-                let cost = if stack.item() == "minecraft:shears" {
-                    1
-                } else if hardness <= 0.0 {
-                    0
-                } else {
-                    self.items
-                        .tool(stack.item())
-                        .map_or(0, |t| t.damage_per_block)
-                };
-                let unbreaking = stack
-                    .components()
-                    .enchantments()
-                    .get("minecraft:unbreaking")
-                    .copied()
-                    .unwrap_or(0);
-                Some((
-                    player.inventory.held_slot(),
-                    stack.item().to_owned(),
-                    stack.components().damage().unwrap_or(0),
-                    unbreaking,
-                    max_damage,
-                    cost,
-                ))
-            })
-        else {
+        let Some(player) = self.players.get(&id) else {
             return;
         };
-        if cost == 0 {
+        let slot = player.inventory.held_slot();
+        let Some(stack) = player.inventory.held_item() else {
             return;
-        }
-        let mut applied = 0u32;
-        for _ in 0..cost {
-            if unbreaking == 0 || self.random.next_int_bounded(u32::from(unbreaking) + 1) == 0 {
-                applied += 1;
-            }
-        }
+        };
+        let cost = if stack.item() == "minecraft:shears" {
+            1
+        } else if block_hardness(base_block) <= 0.0 {
+            0
+        } else {
+            let tool = self.items.tool(stack.item());
+            tool.map_or(0, |tool| tool.damage_per_block)
+        };
+        self.wear_item(id, slot, cost);
+    }
+
+    /// Wears the item in a hand down by `cost`, less by chance with Unbreaking. One
+    /// that is worn out breaks, which everybody sees. Returns whether it broke.
+    pub(super) fn wear_item(&mut self, id: ConnectionId, slot: u8, cost: u32) -> bool {
+        let Some(player) = self.players.get_mut(&id) else {
+            return false;
+        };
+        let Some(mut stack) = player.inventory.get_slot(slot).cloned() else {
+            return false;
+        };
+        let Some(max_damage) = self.items.max_damage(stack.item()) else {
+            return false;
+        };
+        let enchantments = stack.components().enchantments();
+        let unbreaking = enchantments.get("minecraft:unbreaking").copied();
+        let chances = u32::from(unbreaking.unwrap_or(0)) + 1;
+        let wears = |_: &u32| chances == 1 || self.random.next_int_bounded(chances) == 0;
+        let applied = (0..cost).filter(wears).count() as u32;
         if applied == 0 {
-            return;
+            return false;
         }
-        let new_damage = current_damage.saturating_add(applied);
-        let broken = new_damage >= max_damage;
-        let actor_entity_id = {
-            let Some(player) = self.players.get_mut(&id) else {
-                return;
-            };
-            let before = player.slots();
-            if broken {
-                let _ = player.inventory.set_slot(held_slot, None);
-            } else if let Some(mut stack) = player.inventory.get_slot(held_slot).cloned() {
-                stack.components_mut().set_damage(Some(new_damage));
-                let _ = player.inventory.set_slot(held_slot, Some(stack));
-            }
-            player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
-            let _ = item_name;
-            player.entity_id
+        let worn_before = stack.components().damage().unwrap_or(0);
+        let damage = worn_before.saturating_add(applied);
+        let broken = damage >= max_damage;
+        let before = player.slots();
+        let worn = (!broken).then(|| {
+            stack.components_mut().set_damage(Some(damage));
+            stack
+        });
+        // The slot was just read, so it is there.
+        let _ = player.inventory.set_slot(slot, worn);
+        player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
+        if !broken {
+            return false;
+        }
+        let entity_id = player.entity_id;
+        let status = if slot == OFF_HAND_SLOT {
+            ENTITY_EVENT_OFFHAND_BREAK
+        } else {
+            ENTITY_EVENT_MAINHAND_BREAK
         };
-        if broken {
-            let event = Arc::new(entity_event_packet(
-                actor_entity_id,
-                ENTITY_EVENT_MAINHAND_BREAK,
-            ));
-            for (&viewer_id, viewer) in &self.players {
-                if viewer_id == id || viewer.seen.contains(&actor_entity_id) {
-                    viewer.handle.send(Outgoing::Shared(Arc::clone(&event)));
-                }
+        let event = Arc::new(entity_event_packet(entity_id, status));
+        for (&viewer_id, viewer) in &self.players {
+            if viewer_id == id || viewer.seen.contains(&entity_id) {
+                viewer.handle.send(Outgoing::Shared(Arc::clone(&event)));
             }
         }
+        true
     }
 }
 

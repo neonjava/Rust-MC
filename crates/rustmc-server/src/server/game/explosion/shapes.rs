@@ -73,26 +73,35 @@ impl Cuboid {
         (0..3).all(|axis| from[axis] < self.to[axis] && to[axis] > self.from[axis])
     }
 
-    /// Whether the line from `start` to `end`, both seen from the corner of the
-    /// cell, meets this box.
-    pub(super) fn meets(&self, start: [f64; 3], end: [f64; 3]) -> bool {
-        let (mut enter, mut leave) = (0.0_f64, 1.0_f64);
-        for axis in 0..3 {
-            let (from, to) = (self.from[axis], self.to[axis]);
-            let length = end[axis] - start[axis];
-            if length.abs() < f64::EPSILON {
-                if start[axis] < from || start[axis] > to {
-                    return false;
-                }
-                continue;
-            }
-            let a = (from - start[axis]) / length;
-            let b = (to - start[axis]) / length;
-            enter = enter.max(a.min(b));
-            leave = leave.min(a.max(b));
-        }
-        enter <= leave
+    /// How much of the line from `start` to `end`, both seen from the corner of
+    /// the cell, is behind when it meets this box, from 0 to 1.
+    pub(in crate::server::game) fn met_after(&self, start: [f64; 3], end: [f64; 3]) -> Option<f64> {
+        line_enters((self.from, self.to), start, end)
     }
+}
+
+/// How much of the line from `start` to `end` is behind when it enters the box
+/// between two corners, from 0 to 1; none if it misses it.
+pub(in crate::server::game) fn line_enters(
+    (from, to): ([f64; 3], [f64; 3]),
+    start: [f64; 3],
+    end: [f64; 3],
+) -> Option<f64> {
+    let (mut enter, mut leave) = (0.0_f64, 1.0_f64);
+    for axis in 0..3 {
+        let length = end[axis] - start[axis];
+        if length.abs() < f64::EPSILON {
+            if start[axis] < from[axis] || start[axis] > to[axis] {
+                return None;
+            }
+            continue;
+        }
+        let a = (from[axis] - start[axis]) / length;
+        let b = (to[axis] - start[axis]) / length;
+        enter = enter.max(a.min(b));
+        leave = leave.min(a.max(b));
+    }
+    (enter <= leave).then_some(enter)
 }
 
 /// The shapes looked up so far, by block-state id. They cannot change while the

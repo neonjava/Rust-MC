@@ -55,7 +55,7 @@ pub enum Cause {
     /// Something that is not a creature.
     World(Hazard),
     Mob(&'static str),
-    Arrow(&'static str),
+    Arrow(String),
     Explosion(&'static str),
     Player(String),
 }
@@ -66,7 +66,7 @@ impl Cause {
         match self {
             Self::World(hazard) => hazard.message(name),
             Self::Mob(mob) => format!("{name} was slain by {mob}"),
-            Self::Arrow(mob) => format!("{name} was shot by {mob}"),
+            Self::Arrow(shooter) => format!("{name} was shot by {shooter}"),
             Self::Explosion(mob) => format!("{name} was blown up by {mob}"),
             Self::Player(other) => format!("{name} was slain by {other}"),
         }
@@ -197,7 +197,7 @@ impl Game {
             return;
         };
         player.health.dead = true;
-        player.consuming = None;
+        player.in_use = None;
         player.health.exposure.reset_fall();
         let message = cause.message(&player.profile.name);
         let mut kill = Vec::new();

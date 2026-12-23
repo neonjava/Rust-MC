@@ -42,6 +42,7 @@ pub(super) use species::{Animal, AnimalTypeIds};
 pub use species::{AnimalKind, dye_color_of, weapon_damage, wool_item_of};
 
 use super::Game;
+use super::combat::{SoundSource, pushed};
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source};
@@ -98,9 +99,6 @@ pub const ENTITY_EVENT_DEATH: u8 = 3;
 pub const ENTITY_EVENT_SHEEP_EAT: u8 = 10;
 pub const ENTITY_EVENT_LOVE_HEARTS: u8 = 18;
 
-const SOUND_SOURCE_NEUTRAL: u32 = 6;
-const SOUND_BASE_RANGE: f64 = 16.0;
-const SOUND_COORD_SCALE: i32 = 8;
 const ANIMAL_SOUND_VOLUME: f32 = 0.4;
 /// How fast a chicken falls, flapping its wings, as measured.
 const CHICKEN_FALL: f64 = -0.114;
@@ -334,25 +332,39 @@ impl Game {
             return Ok(());
         }
 
+        let push = [KNOCKBACK_HORIZONTAL, KNOCKBACK_VERTICAL];
+        self.strike_animal(entity_id, damage, (attacker_eid, attacker_pos), push, true);
+        Ok(())
+    }
+
+    /// Hurts an animal by a blow from `attacker`, which pushes it sideways and up.
+    /// Returns whether it hurt; a death by a player leaves experience.
+    pub(super) fn strike_animal(
+        &mut self,
+        entity_id: i32,
+        damage: f32,
+        (attacker, from): (i32, [f64; 3]),
+        push: [f64; 2],
+        by_player: bool,
+    ) -> bool {
+        let Some(animal) = self.animals.get_mut(&entity_id) else {
+            return false;
+        };
+        if !animal.is_alive() || !animal.protection.lets_through(damage) {
+            return false;
+        }
         let pos = animal.position;
         let grown = !animal.is_baby();
-        let dx = pos[0] - attacker_pos[0];
-        let dz = pos[2] - attacker_pos[2];
-        let len = (dx * dx + dz * dz).sqrt().max(0.001);
         if animal.protection.is_over() {
-            animal.velocity[0] = dx / len * KNOCKBACK_HORIZONTAL;
-            animal.velocity[1] = KNOCKBACK_VERTICAL;
-            animal.velocity[2] = dz / len * KNOCKBACK_HORIZONTAL;
+            animal.velocity = pushed(from, pos, push);
         }
-        let source = Source::Creature {
-            id: attacker_eid,
-            from: attacker_pos,
-        };
-        if self.hurt_animal(entity_id, damage, source) == Some(true) && grown {
+        let source = Source::Creature { id: attacker, from };
+        let killed = self.hurt_animal(entity_id, damage, source) == Some(true);
+        if killed && grown && by_player {
             let xp = 1 + (self.random.next_int() % 3);
             self.spawn_xp_orbs([pos[0], pos[1] + 0.5, pos[2]], xp);
         }
-        Ok(())
+        true
     }
 
     /// Takes health from a living animal, with its sound, look, flight and, if
@@ -999,32 +1011,7 @@ impl Game {
     }
 
     fn play_animal_sound(&mut self, pos: [f64; 3], sound: &str, volume: f32, pitch: f32) {
-        let Some(sound_id) = self.ids.sound_event_id(sound) else {
-            return;
-        };
-        let seed = self.random.next_long();
-        let mut body = Vec::new();
-        put_varint(sound_id + 1, &mut body);
-        put_varint(SOUND_SOURCE_NEUTRAL, &mut body);
-        body.extend(((pos[0] * f64::from(SOUND_COORD_SCALE)) as i32).to_be_bytes());
-        body.extend(((pos[1] * f64::from(SOUND_COORD_SCALE)) as i32).to_be_bytes());
-        body.extend(((pos[2] * f64::from(SOUND_COORD_SCALE)) as i32).to_be_bytes());
-        body.extend(volume.to_be_bytes());
-        body.extend(pitch.to_be_bytes());
-        body.extend(seed.to_be_bytes());
-        let pkt = Arc::new(Packet {
-            id: clientbound::SOUND,
-            body,
-        });
-        let max_sq = SOUND_BASE_RANGE * SOUND_BASE_RANGE;
-        for viewer in self.players.values() {
-            let dx = viewer.position[0] - pos[0];
-            let dy = viewer.position[1] - pos[1];
-            let dz = viewer.position[2] - pos[2];
-            if dx * dx + dy * dy + dz * dz <= max_sq {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&pkt)));
-            }
-        }
+        self.play_sound(SoundSource::Neutral, pos, sound, volume, pitch);
     }
 }
 

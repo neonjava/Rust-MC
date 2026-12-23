@@ -11,12 +11,14 @@
 //! official Java 26.3 server (docs/provenance/animals-and-monsters.md).
 
 use super::Monster;
-use super::projectiles::Shot;
+use crate::item::ItemStack;
 use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
+use crate::server::game::arrows::{Shooter, Shot};
 use crate::server::game::blocks::PLAYER_HEIGHT;
 use crate::server::game::combat::Difficulty;
 use crate::server::game::reach::eye_position;
+use crate::storage::arrows::{ARROW, Pickup};
 
 /// Furthest distance in blocks at which the bow goes up.
 const RANGE: f64 = 15.0;
@@ -111,10 +113,18 @@ impl Game {
         let step = f64::from(difficulty.id());
         let damage = DAMAGE + DAMAGE_PER_DIFFICULTY * step + DAMAGE_CHANCE * chance();
         Some(Shot {
-            shooter: mob.entity_id,
+            shooter: Shooter {
+                entity_id: mob.entity_id,
+                uuid: mob.uuid,
+                name: "Skeleton".to_owned(),
+                is_player: false,
+            },
             from,
             velocity,
             damage,
+            is_critical: false,
+            stack: ItemStack::try_new(ARROW, 1, self.items.max_stack(ARROW)?).ok()?,
+            pickup: Pickup::Nobody,
         })
     }
 }
