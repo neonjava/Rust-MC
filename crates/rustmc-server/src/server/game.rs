@@ -39,6 +39,7 @@ mod health;
 mod hunger;
 mod inventory;
 mod later;
+mod mobs;
 mod monsters;
 mod movement;
 mod paths;
@@ -780,6 +781,7 @@ impl Game {
         self.tick_xp_orbs();
         self.tick_animals();
         self.tick_monsters();
+        self.push_mobs_apart();
         self.tick_arrows();
         self.tick_later();
         self.tick_furnaces();

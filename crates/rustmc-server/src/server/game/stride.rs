@@ -5,12 +5,13 @@
 //!
 //! Done: boxes of every shape, among them slabs, stairs, fences and campfires;
 //! steps up to 0.6 blocks without a jump and jumps of one block; falls that get
-//! faster, chickens that flutter down, floating in fluids, and spiders on walls.
+//! faster, speed that builds up and runs out over a few ticks, chickens that flutter
+//! down, floating in fluids, and spiders on walls.
 //! TODO: slower steps on soul sand and ice, being pushed by water and by other
 //! mobs, and sinking slowly in lava, webs and powder snow.
 //!
 //! Sources: minecraft.wiki `Entity` (gravity 0.08, drag 0.98) and `Jumping`
-//! (0.42); the step height as measured for players
+//! (0.42), `Slipperiness` (0.6 and 0.91, which make the grip); the step height as measured for players
 //! (docs/provenance/movement-checks.md).
 
 use super::Game;
@@ -28,10 +29,15 @@ const JUMP_HEIGHT: f64 = 1.0;
 /// How much faster a mob rises per tick in a fluid, and how fast at most.
 const BUOYANCY: f64 = 0.05;
 const RISE: f64 = 0.15;
-/// What is left per tick of the speed a blow gave.
-const KNOCK_DRAG: f64 = 0.85;
+/// The part of the way from its speed to the one it wants that a mob makes good
+/// in one tick: on the ground, where feet have a grip, in a fluid and in the air.
+const GRIP: f64 = 0.454;
+const PADDLE: f64 = 0.2;
+const GLIDE: f64 = 0.09;
 /// How fast a spider goes up a wall.
 const CLIMB: f64 = 0.2;
+/// Slower than this along an axis a mob stands still.
+const CRAWL: f64 = 0.003;
 /// A shorter way than this is none.
 const NOTHING: f64 = 1.0e-7;
 
@@ -63,11 +69,19 @@ pub(super) fn stride(
     (knocked, in_fluid): (bool, bool),
     blocks: &mut impl Blocks,
 ) -> bool {
-    let [push_x, push_z] = if knocked {
-        [stance.velocity[0], stance.velocity[2]].map(|speed| speed * KNOCK_DRAG)
-    } else {
-        way
+    let hold = match (stance.on_ground, in_fluid) {
+        (true, _) => GRIP,
+        (_, true) => PADDLE,
+        _ => GLIDE,
     };
+    // Who flies from a blow has no say in it.
+    let way = if knocked { [0.0; 2] } else { way };
+    let along = |axis: usize, wanted: f64| {
+        let speed = stance.velocity[axis];
+        let next = speed + (wanted - speed) * hold;
+        if next.abs() < CRAWL { 0.0 } else { next }
+    };
+    let [push_x, push_z] = [along(0, way[0]), along(2, way[1])];
     let mut fall = stance.velocity[1];
     if in_fluid {
         fall = (fall + BUOYANCY).min(RISE);
@@ -119,8 +133,11 @@ pub(super) fn stride(
     for (place, by) in stance.position.iter_mut().zip(done) {
         *place += by;
     }
-    stance.velocity[0] = push_x;
-    stance.velocity[2] = push_z;
+    // A wall ends the speed towards it.
+    for (axis, push) in [(0, push_x), (2, push_z)] {
+        let is_free = (done[axis] - push).abs() <= NOTHING;
+        stance.velocity[axis] = if is_free { push } else { 0.0 };
+    }
     stance.on_ground = landed && !in_fluid;
     // A floor or a ceiling ends the speed up and down.
     let mut speed = if (done[1] - fall).abs() > NOTHING {

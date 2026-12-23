@@ -16,8 +16,7 @@ use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
 use crate::protocol::entity_spawn::{
-    EntitySpawnFields, METADATA_TERMINATOR, RemoveEntitiesPacket, SpawnEntityPacket, angle_to_byte,
-    pose,
+    EntitySpawnFields, METADATA_TERMINATOR, RemoveEntitiesPacket, SpawnEntityPacket, pose,
 };
 
 const META_POSE: u8 = 6;
@@ -26,6 +25,9 @@ const META_HAND_IN_USE: u8 = 8;
 const META_HEALTH: u8 = 9;
 /// Creeper swell direction (`-1` idle, `1` swelling), verified index 16 (`0x10`) VarInt.
 const META_CREEPER_SWELL: u8 = 16;
+/// Flags of a mob, one of which says that it is angry.
+const META_MOB_FLAGS: u8 = 15;
+const FLAG_ANGRY: u8 = 0x04;
 
 const META_TYPE_BYTE: u32 = 0;
 const META_TYPE_VARINT: u32 = 1;
@@ -33,7 +35,6 @@ const META_TYPE_FLOAT: u32 = 3;
 const META_TYPE_POSE: u32 = 20;
 
 const FLAG_MAIN_HAND: u8 = 0x01;
-const PATH_LINEAR: u32 = 0;
 
 /// Encodes `Set Entity Data` for a hostile monster matching Official 26.3.
 pub(super) fn monster_metadata_packet(mob: &Monster) -> Packet {
@@ -57,6 +58,11 @@ pub(super) fn monster_metadata_packet(mob: &Monster) -> Packet {
     body.push(META_HEALTH);
     put_varint(META_TYPE_FLOAT, &mut body);
     body.extend(mob.health.to_be_bytes());
+    if mob.is_angry || mob.looked_angry {
+        body.push(META_MOB_FLAGS);
+        put_varint(META_TYPE_BYTE, &mut body);
+        body.push(if mob.is_angry { FLAG_ANGRY } else { 0 });
+    }
     if mob.kind == MonsterKind::Creeper && (mob.swelling || mob.swell_changed) {
         body.push(META_CREEPER_SWELL);
         put_varint(META_TYPE_VARINT, &mut body);
@@ -92,16 +98,15 @@ pub(super) fn monster_spawn_packets(
     entity_type: i32,
     bow_item_id: Option<u32>,
 ) -> Option<Vec<Packet>> {
-    let yaw = angle_to_byte(f64::from(mob.yaw));
-    let pitch = angle_to_byte(f64::from(mob.pitch));
+    let told = mob.mind.told.as_ref()?;
     let spawn = SpawnEntityPacket::new(EntitySpawnFields {
         entity_id: mob.entity_id,
         uuid: mob.uuid,
         entity_type,
-        position: mob.position,
-        pitch,
-        yaw,
-        head_yaw: yaw,
+        position: told.position(),
+        pitch: told.pitch,
+        yaw: told.yaw,
+        head_yaw: told.head,
         data: 0,
     })
     .ok()?
@@ -121,32 +126,6 @@ pub(super) fn monster_spawn_packets(
         out.push(mainhand_equipment_packet(mob.entity_id, bow_id));
     }
     Some(out)
-}
-
-pub(super) fn monster_movement_packets(mob: &Monster) -> [Packet; 2] {
-    let mut pos_body = Vec::with_capacity(40);
-    put_varint(mob.entity_id as u32, &mut pos_body);
-    put_varint(PATH_LINEAR, &mut pos_body);
-    for coord in mob.position {
-        pos_body.extend(coord.to_be_bytes());
-    }
-    pos_body.extend(mob.yaw.to_be_bytes());
-    pos_body.extend(mob.pitch.to_be_bytes());
-    pos_body.push(u8::from(mob.on_ground));
-
-    let mut head_body = Vec::new();
-    put_varint(mob.entity_id as u32, &mut head_body);
-    head_body.push(angle_to_byte(f64::from(mob.yaw)));
-    [
-        Packet {
-            id: clientbound::ENTITY_POSITION_SYNC,
-            body: pos_body,
-        },
-        Packet {
-            id: clientbound::ROTATE_HEAD,
-            body: head_body,
-        },
-    ]
 }
 
 /// Particle and sound registry IDs needed to encode clientbound `Explode` (`36`).

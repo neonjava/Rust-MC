@@ -16,9 +16,9 @@
 //! loot, and `5 XP` orb drops.
 //! Kept in the world's entity files (`entity_files`). What the world does to
 //! them, sunlight among it: `harm::mobs`.
-//! TODO: charged creepers (lightning), spider jockeys, baby zombies, mob
-//! pathfinding around walls (uses direct steering + ledge jump / wall climb),
-//! and cave block-light spawning during daytime.
+//! Whom they hunt and how they come near: `hunt`.
+//! TODO: charged creepers (lightning), spider jockeys, baby zombies, and cave
+//! block-light spawning during daytime.
 //!
 //! Sources: entity type IDs (`zombie=154`, `skeleton=118`, `spider=127`,
 //! `creeper=32`, `arrow=6`), metadata indices (index `0` on-fire, index `9`
@@ -28,6 +28,7 @@
 
 mod archer;
 mod despawn;
+mod hunt;
 mod packets;
 mod persist;
 mod species;
@@ -35,23 +36,27 @@ mod species;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use hunt::Hunt;
 use packets::{
-    ExplodeIds, explode_packet, monster_metadata_packet, monster_movement_packets,
-    monster_spawn_packets, remove_entity,
+    ExplodeIds, explode_packet, monster_metadata_packet, monster_spawn_packets, remove_entity,
 };
 pub use species::MonsterKind;
 pub(super) use species::{Monster, MonsterTypeIds};
 
 use super::Game;
 use super::animals::{
-    ATTACK_REACH, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, is_passable_block, weapon_damage,
+    ATTACK_REACH, BODY_TURN, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, PUNCH, is_passable_block,
+    weapon_damage,
 };
 use super::arrows::Shot;
-use super::combat::{Difficulty, SoundSource, damage_after_armor, pushed};
+use super::combat::{Difficulty, SoundSource, damage_after_armor};
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, drop_dared};
 use super::health::{Cause, takes_damage};
+use super::mobs::{
+    Gaze, Look, Mind, STEP_VOLUME, Told, knocked, pitch, show, turned, wander_off, yaw_along,
+};
 use super::stride::{Legs, Stance, made_no_way};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
@@ -70,12 +75,18 @@ const EXPLOSION_SEEN_WITHIN: f64 = 64.0;
 
 /// Ticks a monster stays angry at players after one hurt it.
 const PROVOKED_TICKS: u32 = 600;
-const KNOCKBACK_HORIZONTAL: f64 = 0.38;
-const KNOCKBACK_VERTICAL: f64 = 0.28;
+/// How far monsters see who they look at.
+const LOOK_RANGE: f64 = 8.0;
+/// How near a place a monster is there.
+const REACHED: f64 = 0.4;
 const MELEE_COOLDOWN_TICKS: u32 = 20;
+const STEP_UP_TICKS: u32 = 5;
 const CREEPER_FUSE_TICKS: u32 = 30;
 const CREEPER_IGNITE_RANGE: f64 = 3.0;
 const CREEPER_CANCEL_RANGE: f64 = 7.0;
+const HISS_PITCH: f32 = 0.5;
+/// Ticks a monster is silent at least between two calls.
+const SILENCE: u32 = 80;
 const CREEPER_EXPLOSION_RADIUS: f32 = 3.0;
 /// How far a monster without a target looks for a way.
 const WANDER_RANGE: f64 = 16.0;
@@ -142,12 +153,16 @@ impl Game {
             bow_changed: false,
             fuse_ticks: 0,
             provoked_ticks: 0,
+            hunt: Hunt::new(kind),
+            is_angry: false,
+            looked_angry: false,
             left_alone_ticks: 0,
             wander_target: None,
             route: None,
-            idle_ticks: 20 + self.random.next_int() % 60,
-            ambient_ticks: 160 + self.random.next_int() % 180,
-            moved: true,
+            mind: Mind {
+                look: Look::along(mob.yaw),
+                ..Mind::default()
+            },
             meta_dirty: false,
             other: mob.other,
             saved_in,
@@ -189,19 +204,18 @@ impl Game {
         {
             return true;
         }
-        let push = [KNOCKBACK_HORIZONTAL, KNOCKBACK_VERTICAL];
-        self.strike_monster(entity_id, damage, (attacker_eid, attacker_pos), push, true);
+        self.strike_monster(entity_id, damage, (attacker_eid, attacker_pos), PUNCH, true);
         true
     }
 
-    /// Hurts a monster by a blow from `attacker`, which pushes it sideways and up.
+    /// Hurts a monster by a blow from `attacker`, which pushes it with `force`.
     /// Returns whether it hurt; a player makes it angry and gets experience.
     pub(super) fn strike_monster(
         &mut self,
         entity_id: i32,
         damage: f32,
         (attacker, from): (i32, [f64; 3]),
-        push: [f64; 2],
+        force: f64,
         by_player: bool,
     ) -> bool {
         let Some(mob) = self.monsters.get_mut(&entity_id) else {
@@ -215,7 +229,7 @@ impl Game {
             mob.provoked_ticks = PROVOKED_TICKS;
         }
         if mob.protection.is_over() {
-            mob.velocity = pushed(from, pos, push);
+            mob.velocity = knocked(mob.velocity, from, pos, force);
         }
         let source = Source::Creature { id: attacker, from };
         let killed = self.hurt_monster(entity_id, damage, source) == Some(true);
@@ -250,8 +264,8 @@ impl Game {
         mob.left_alone_ticks = 0;
         if fresh && matches!(source, Source::Creature { .. }) {
             mob.on_ground = false;
+            mob.mind.jolted = true;
         }
-        mob.moved = true;
         mob.meta_dirty = true;
 
         let killed = mob.health <= 0.0;
@@ -277,11 +291,13 @@ impl Game {
             _ => {}
         }
         if killed {
-            self.play_monster_sound(pos, kind.death_sound(), 1.0, 1.0);
+            let high = pitch(false, &mut self.random);
+            self.play_monster_sound(pos, kind.death_sound(), 1.0, high);
             self.broadcast_monster_event(entity_id, ENTITY_EVENT_DEATH);
             self.drop_monster_loot(kind, pos);
         } else if fresh {
-            self.play_monster_sound(pos, kind.hurt_sound(), 1.0, 1.0);
+            let high = pitch(false, &mut self.random);
+            self.play_monster_sound(pos, kind.hurt_sound(), 1.0, high);
         }
         Some(killed)
     }
@@ -295,7 +311,7 @@ impl Game {
             *speed += push;
         }
         mob.on_ground = false;
-        mob.moved = true;
+        mob.mind.jolted = true;
         let source = Source::Creature {
             id: blast.source,
             from: blast.center,
@@ -331,7 +347,7 @@ impl Game {
         let mut melee_hits: Vec<(ConnectionId, f32, i32, [f64; 3], &'static str)> = Vec::new();
         let mut shots: Vec<Shot> = Vec::new();
         let mut explosions: Vec<(i32, [f64; 3])> = Vec::new();
-        let mut sounds: Vec<([f64; 3], &'static str, f32)> = Vec::new();
+        let mut sounds: Vec<([f64; 3], &'static str, f32, f32)> = Vec::new();
         // Those that moved, and from where.
         let mut stepped = Vec::new();
 
@@ -359,73 +375,75 @@ impl Game {
             mob.protection.tick();
             mob.attack_cooldown = mob.attack_cooldown.saturating_sub(1);
             mob.provoked_ticks = mob.provoked_ticks.saturating_sub(1);
-            if mob.ambient_ticks <= 1 {
-                if let Some(s) = mob.kind.ambient_sound() {
-                    sounds.push((mob.position, s, 0.7));
-                }
-                mob.ambient_ticks = 180 + self.random.next_int() % 200;
-            } else {
-                mob.ambient_ticks -= 1;
+            if let Some(call) = mob.kind.ambient_sound()
+                && mob.mind.voice.calls(SILENCE, &mut self.random)
+            {
+                sounds.push((mob.position, call, 1.0, pitch(false, &mut self.random)));
             }
 
-            // Target selection (spiders are neutral during bright day unless provoked).
-            let hostile_now = mob.kind != MonsterKind::Spider || night || mob.provoked_ticks > 0;
-            let nearest = hostile_now
-                .then(|| closest_target(mob.position, &targets, mob.kind.chase_range()))
-                .flatten();
-
-            let mut desired_vel = [0.0f64; 2];
-            // Whether the way it goes was already checked for dangers.
-            let mut is_checked = false;
-            let deepest = if nearest.is_some() {
+            let prey = self.prey_of(&mut mob, &targets, night);
+            let deepest = if prey.is_some() {
                 drop_dared(mob.health, mob.kind.max_health())
             } else {
                 EASY_DROP
             };
-            if let Some((tid, target_pos, dist)) = nearest {
-                let dx = target_pos[0] - mob.position[0];
-                let dy = (target_pos[1] + 1.2) - (mob.position[1] + mob.kind.bounds().1 * 0.8);
-                let dz = target_pos[2] - mob.position[2];
-                let horiz = (dx * dx + dz * dz).sqrt().max(0.001);
-                mob.yaw = ((-dx).atan2(dz).to_degrees()) as f32;
-                mob.pitch = (-dy).atan2(horiz).to_degrees() as f32;
+            let mut way = [0.0; 2];
+            // Whether the way it goes was already checked for dangers.
+            let mut is_checked = false;
+            // Whether it goes sideways or back, with its face to the target.
+            let mut faces = None;
+            if let Some(prey) = prey {
                 mob.wander_target = None;
-
-                let speed = mob.kind.move_speed();
-                let mut comes = false;
+                mob.mind.look.start(Gaze::Place(prey.eyes()), 1);
+                let mut comes = true;
                 match mob.kind {
                     MonsterKind::Zombie | MonsterKind::Spider => {
-                        comes = dist > 1.3;
-                        if dist <= 2.1 && mob.attack_cooldown == 0 {
+                        let reaches = mob.reaches(prey.feet);
+                        if reaches && mob.attack_cooldown == 0 && mob.hunt.sees {
                             mob.attack_cooldown = MELEE_COOLDOWN_TICKS;
                             melee_hits.push((
-                                tid,
+                                prey.id,
                                 mob.kind.melee_damage(difficulty),
                                 eid,
                                 mob.position,
                                 mob.kind.display_name(),
                             ));
                         }
+                        // It steps up to its prey with each hit, and is pushed
+                        // back until the next.
+                        let since = MELEE_COOLDOWN_TICKS - mob.attack_cooldown;
+                        comes = !reaches || since < STEP_UP_TICKS;
+                        mob.leap(&prey, &mut self.random);
                     }
                     MonsterKind::Skeleton => {
-                        comes = dist > 10.0;
-                        if dist < 4.5 {
-                            desired_vel = [-dx / horiz * speed * 0.7, -dz / horiz * speed * 0.7];
+                        if let Some(round) = mob.circle(&prey, &mut self.random) {
+                            way = round;
+                            faces = yaw_along([
+                                prey.feet[0] - mob.position[0],
+                                prey.feet[2] - mob.position[2],
+                            ]);
+                            comes = false;
                         }
-                        shots.extend(self.aim_bow(&mut mob, tid, dist));
+                        shots.extend(self.aim_bow(&mut mob, prey.id, prey.distance));
                     }
                     MonsterKind::Creeper => {
-                        if !mob.swelling && dist <= CREEPER_IGNITE_RANGE {
+                        if !mob.swelling && prey.distance <= CREEPER_IGNITE_RANGE {
                             mob.swelling = true;
                             mob.swell_changed = true;
                             mob.meta_dirty = true;
-                            sounds.push((mob.position, "minecraft:entity.creeper.primed", 1.0));
-                        } else if mob.swelling && dist > CREEPER_CANCEL_RANGE {
+                            sounds.push((
+                                mob.position,
+                                "minecraft:entity.creeper.primed",
+                                1.0,
+                                HISS_PITCH,
+                            ));
+                        } else if mob.swelling && prey.distance > CREEPER_CANCEL_RANGE {
                             mob.swelling = false;
                             mob.swell_changed = true;
                             mob.meta_dirty = true;
                         }
                         if mob.swelling {
+                            comes = false;
                             mob.fuse_ticks += 1;
                             if mob.fuse_ticks >= CREEPER_FUSE_TICKS {
                                 self.entity_work.note_gone(eid, &mut mob);
@@ -434,14 +452,16 @@ impl Game {
                             }
                         } else {
                             mob.fuse_ticks = mob.fuse_ticks.saturating_sub(1);
-                            comes = true;
                         }
                     }
                 }
                 if comes {
-                    let who = mob.traveller(speed, deepest, mob.kind.chase_range());
-                    let step = self.step_towards(&mut mob.route, &who, target_pos);
-                    (desired_vel, is_checked) = (step.by, step.is_checked);
+                    let who = mob.traveller(mob.kind.pace(true), deepest, mob.kind.chase_range());
+                    let step = self.step_towards(&mut mob.route, &who, prey.feet);
+                    (way, is_checked) = (step.by, step.is_checked);
+                } else if faces.is_none() {
+                    let [dx, dz] = [0, 2].map(|axis| prey.feet[axis] - mob.position[axis]);
+                    faces = yaw_along([dx, dz]);
                 }
             } else {
                 mob.lower_bow();
@@ -452,52 +472,51 @@ impl Game {
                     mob.meta_dirty = true;
                 }
                 mob.fuse_ticks = mob.fuse_ticks.saturating_sub(1);
-                mob.pitch = 0.0;
                 if let Some(target) = mob.wander_target {
                     let dx = target[0] - mob.position[0];
                     let dz = target[1] - mob.position[2];
-                    let dist = (dx * dx + dz * dz).sqrt();
-                    if dist < 0.4 {
+                    if dx.hypot(dz) < REACHED {
                         mob.wander_target = None;
-                        mob.idle_ticks = 40 + self.random.next_int() % 80;
                     } else {
                         let goal = [target[0], mob.position[1], target[1]];
-                        let who =
-                            mob.traveller(mob.kind.move_speed() * 0.75, deepest, WANDER_RANGE);
+                        let who = mob.traveller(mob.kind.pace(false), deepest, WANDER_RANGE);
                         let step = self.step_towards(&mut mob.route, &who, goal);
-                        (desired_vel, is_checked) = (step.by, step.is_checked);
+                        (way, is_checked) = (step.by, step.is_checked);
                         if step.is_stuck {
                             mob.wander_target = None;
                         }
                     }
-                } else if mob.idle_ticks > 0 {
-                    mob.idle_ticks -= 1;
                 } else {
-                    let angle = self.random.next_double() * std::f64::consts::TAU;
-                    let radius = 3.0 + self.random.next_double() * 6.0;
-                    mob.wander_target = Some([
-                        mob.position[0] + angle.cos() * radius,
-                        mob.position[2] + angle.sin() * radius,
-                    ]);
+                    mob.wander_target = wander_off(mob.position, &mut self.random);
                 }
             }
 
-            if let [dx, dz] = desired_vel
-                && dx.hypot(dz) > 0.0
-                && mob.bow_ticks.is_none()
-            {
-                mob.yaw = (-dx).atan2(dz).to_degrees() as f32;
-            }
             if mob.on_ground
                 && !is_checked
-                && self.is_risky_way(mob.position, desired_vel, mob.body().shape, deepest)
+                && self.is_risky_way(mob.position, way, mob.body().shape, deepest)
             {
-                desired_vel = [0.0; 2];
+                way = [0.0; 2];
                 mob.wander_target = None;
+                mob.turn_round();
             }
+            let heading = faces.or_else(|| yaw_along(way));
+            mob.show_anger();
+            if let Some(yaw) = heading {
+                mob.yaw = turned(mob.yaw, yaw, BODY_TURN);
+            }
+            let (eyes, walks) = (mob.eyes(), heading.is_some());
+            let head = (mob.yaw, &mut mob.pitch);
+            self.look_around(&mut mob.mind, eyes, head, (LOOK_RANGE, walks));
 
             let before = mob.position;
-            self.step_monster_physics(&mut mob, desired_vel);
+            self.step_monster_physics(&mut mob, way);
+            let [dx, dz] = [0, 2].map(|axis| mob.position[axis] - before[axis]);
+            if let Some(step) = mob.kind.step_sound()
+                && mob.on_ground
+                && mob.mind.voice.steps(dx.hypot(dz))
+            {
+                sounds.push((mob.position, step, STEP_VOLUME, 1.0));
+            }
             let next = mob.chunk();
             if !self.store.is_loaded(next) {
                 // It waits at the edge until there is ground to step on.
@@ -524,8 +543,8 @@ impl Game {
             self.remove_monster_for_viewers(eid);
             self.detonate_creeper(eid, pos);
         }
-        for (pos, sound, vol) in sounds {
-            self.play_monster_sound(pos, sound, vol, 1.0);
+        for (pos, sound, vol, pitch) in sounds {
+            self.play_monster_sound(pos, sound, vol, pitch);
         }
         for eid in to_remove {
             self.remove_monster_for_viewers(eid);
@@ -586,6 +605,7 @@ impl Game {
             && made_no_way(before, &stance, way)
         {
             mob.wander_target = None;
+            mob.turn_round();
             if let Some(route) = &mut mob.route {
                 route.give_up();
             }
@@ -595,7 +615,6 @@ impl Game {
             velocity: mob.velocity,
             on_ground: mob.on_ground,
         } = stance;
-        mob.moved |= mob.position != before;
     }
 
     pub(super) fn is_monster_solid(&self, x: i32, y: i32, z: i32) -> bool {
@@ -698,45 +717,23 @@ impl Game {
                 continue;
             };
             let chunk = chunk_of(mob.position[0], mob.position[2]);
-            let spawn = monster_spawn_packets(mob, entity_type, bow_id);
-            let movement = mob
-                .moved
-                .then(|| monster_movement_packets(mob).map(Arc::new));
-            let meta = mob
-                .meta_dirty
-                .then(|| Arc::new(monster_metadata_packet(mob)));
-            mob.moved = false;
-            mob.meta_dirty = false;
+            let pose = mob.pose();
+            let tick = self.tick;
+            let jolted = std::mem::take(&mut mob.mind.jolted);
+            let told = mob.mind.told.get_or_insert_with(|| Told::new(&pose, tick));
+            let mut news = told.news(&pose, tick, jolted);
+            if std::mem::take(&mut mob.meta_dirty) {
+                news.push(monster_metadata_packet(mob));
+            }
+            let news: Vec<_> = news.into_iter().map(Arc::new).collect();
             mob.shown = mob.exposure;
             mob.swell_changed = false;
+            mob.looked_angry = mob.is_angry;
             mob.bow_changed = false;
-
-            for viewer in self.players.values_mut() {
-                let visible = viewer.view.has_sent(chunk);
-                let known = viewer.seen.contains(&mob.entity_id);
-                if visible && !known {
-                    if let Some(pkts) = &spawn {
-                        for p in pkts {
-                            viewer.handle.send(Outgoing::Packet(p.clone()));
-                        }
-                    }
-                    viewer.seen.insert(mob.entity_id);
-                } else if !visible && known {
-                    viewer.seen.remove(&mob.entity_id);
-                    viewer
-                        .handle
-                        .send(Outgoing::Packet(remove_entity(mob.entity_id)));
-                } else if visible {
-                    if let Some(pkts) = &movement {
-                        for p in pkts {
-                            viewer.handle.send(Outgoing::Shared(Arc::clone(p)));
-                        }
-                    }
-                    if let Some(m) = &meta {
-                        viewer.handle.send(Outgoing::Shared(Arc::clone(m)));
-                    }
-                }
-            }
+            let id = mob.entity_id;
+            show(&mut self.players, id, chunk, &news, || {
+                monster_spawn_packets(mob, entity_type, bow_id).unwrap_or_default()
+            });
         }
     }
 
@@ -800,22 +797,4 @@ impl Game {
     ) {
         self.play_sound(SoundSource::Hostile, pos, sound, volume, pitch);
     }
-}
-
-fn closest_target(
-    from: [f64; 3],
-    targets: &[(ConnectionId, [f64; 3])],
-    max_range: f64,
-) -> Option<(ConnectionId, [f64; 3], f64)> {
-    let mut best = None;
-    let mut best_sq = max_range * max_range;
-    for &(id, pos) in targets {
-        let d2 =
-            (pos[0] - from[0]).powi(2) + (pos[1] - from[1]).powi(2) + (pos[2] - from[2]).powi(2);
-        if d2 <= best_sq {
-            best_sq = d2;
-            best = Some((id, pos, d2.sqrt()));
-        }
-    }
-    best
 }

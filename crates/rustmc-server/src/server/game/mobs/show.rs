@@ -1,0 +1,298 @@
+//! What those who see a mob are told of where it is.
+//!
+//! Why: the whole position of every mob in every tick was nine tenths of what a
+//! player near a farm received.
+//! Done: short moves every third tick, turns of body and head by themselves,
+//! whole positions after a long way and from time to time, and the speed after
+//! a blow. Viewers who come later are shown the place the others know, so that
+//! the short moves fit for all of them.
+//!
+//! Sources: the layout of the packets from minecraft.wiki `Java Edition
+//! protocol/Packets`; when each is sent from recordings of the official 26.3
+//! server, whose bytes the tests use (docs/provenance/mob-behaviour.md).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use super::super::Player;
+use crate::java_packets::play::clientbound;
+use crate::java_wire::put_varint;
+use crate::net::framing::Packet;
+use crate::protocol::entity_spawn::velocity::put_velocity;
+use crate::protocol::entity_spawn::{RemoveEntitiesPacket, angle_to_byte};
+use crate::server::connection::{ConnectionId, Outgoing};
+
+/// Ticks between two reports, unless something hit the mob.
+const EVERY: u64 = 3;
+/// Ticks after which the whole position is told again.
+const WHOLE_EVERY: u64 = 400;
+/// Parts of a block in which moves are counted.
+const UNITS: f64 = 4096.0;
+/// The number of steps begins at this bit of the properties of a move; the one
+/// below it says that the mob stands on the ground.
+const STEPS_SHIFT: u32 = 1;
+/// The kind of a whole position that lists places with their ticks.
+const PATH_STEPPED: u32 = 1;
+
+/// How a mob stands now.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::server::game) struct Pose {
+    pub entity_id: i32,
+    pub position: [f64; 3],
+    pub velocity: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub head: f32,
+    pub on_ground: bool,
+}
+
+/// What viewers know of a mob.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::server::game) struct Told {
+    place: [i64; 3],
+    pub yaw: u8,
+    pub pitch: u8,
+    pub head: u8,
+    on_ground: bool,
+    /// The tick of the last report, and of the last whole position.
+    at: u64,
+    whole_at: u64,
+}
+
+fn units(position: [f64; 3]) -> [i64; 3] {
+    position.map(|part| (part * UNITS).round() as i64)
+}
+
+fn angle(degrees: f32) -> u8 {
+    angle_to_byte(f64::from(degrees))
+}
+
+impl Told {
+    pub fn new(pose: &Pose, tick: u64) -> Self {
+        Self {
+            place: units(pose.position),
+            yaw: angle(pose.yaw),
+            pitch: angle(pose.pitch),
+            head: angle(pose.head),
+            on_ground: pose.on_ground,
+            at: tick,
+            whole_at: tick,
+        }
+    }
+
+    /// The place viewers know.
+    pub fn position(&self) -> [f64; 3] {
+        self.place.map(|part| part as f64 / UNITS)
+    }
+
+    /// What to tell viewers in `tick`; more often for one that was `jolted`.
+    pub fn news(&mut self, pose: &Pose, tick: u64, jolted: bool) -> Vec<Packet> {
+        let turn = tick.wrapping_add(pose.entity_id as u64);
+        if !jolted && !turn.is_multiple_of(EVERY) {
+            return Vec::new();
+        }
+        let ticks = tick.saturating_sub(self.at).clamp(1, EVERY) as u32;
+        self.at = tick;
+        let mut packets = Vec::new();
+        let packet = |id, write: &dyn Fn(&mut Vec<u8>)| {
+            let mut body = Vec::with_capacity(16);
+            put_varint(pose.entity_id as u32, &mut body);
+            write(&mut body);
+            Packet { id, body }
+        };
+        if jolted {
+            packets.push(packet(clientbound::SET_ENTITY_MOTION, &|body| {
+                put_velocity(pose.velocity, body);
+            }));
+        }
+
+        let place = units(pose.position);
+        let way: [i64; 3] = std::array::from_fn(|axis| place[axis] - self.place[axis]);
+        let (yaw, pitch) = (angle(pose.yaw), angle(pose.pitch));
+        let turned = (yaw, pitch) != (self.yaw, self.pitch);
+        let moved = way != [0; 3];
+        let short = way.map(i16::try_from);
+        let is_due = tick.saturating_sub(self.whole_at) >= WHOLE_EVERY;
+        let landed = pose.on_ground != self.on_ground;
+        if let [Ok(x), Ok(y), Ok(z)] = short
+            && !(moved && is_due)
+            && !landed
+        {
+            let step = |body: &mut Vec<u8>| {
+                put_varint(1 << STEPS_SHIFT | u32::from(pose.on_ground), body);
+                put_varint(ticks, body);
+                for part in [x, y, z] {
+                    body.extend(part.to_be_bytes());
+                }
+            };
+            if moved && turned {
+                packets.push(packet(clientbound::MOVE_ENTITY_POS_ROT, &|body| {
+                    step(body);
+                    body.extend([yaw, pitch]);
+                }));
+            } else if moved {
+                packets.push(packet(clientbound::MOVE_ENTITY_POS, &step));
+            } else if turned {
+                packets.push(packet(clientbound::MOVE_ENTITY_ROT, &|body| {
+                    body.extend([u8::from(pose.on_ground), yaw, pitch]);
+                }));
+            }
+        } else {
+            packets.push(packet(clientbound::ENTITY_POSITION_SYNC, &|body| {
+                put_varint(PATH_STEPPED, body);
+                put_varint(1, body);
+                for part in pose.position {
+                    body.extend(part.to_be_bytes());
+                }
+                put_varint(ticks, body);
+                for part in [pose.yaw, pose.pitch] {
+                    body.extend(part.to_be_bytes());
+                }
+                body.push(u8::from(pose.on_ground));
+            }));
+            self.whole_at = tick;
+        }
+        let head = angle(pose.head);
+        if head != self.head {
+            packets.push(packet(clientbound::ROTATE_HEAD, &|body| body.push(head)));
+        }
+        self.place = place;
+        (self.yaw, self.pitch, self.head) = (yaw, pitch, head);
+        self.on_ground = pose.on_ground;
+        packets
+    }
+}
+
+/// Tells everyone about the mob `entity_id` in `chunk`: its `news` to who knows
+/// it, `spawn` to who does not see it yet, and that it is gone to who no longer
+/// does.
+pub(in crate::server::game) fn show(
+    players: &mut HashMap<ConnectionId, Player>,
+    entity_id: i32,
+    chunk: (i32, i32),
+    news: &[Arc<Packet>],
+    spawn: impl Fn() -> Vec<Packet>,
+) {
+    let mut look: Option<Vec<Arc<Packet>>> = None;
+    for viewer in players.values_mut() {
+        let visible = viewer.view.has_sent(chunk);
+        let known = viewer.seen.contains(&entity_id);
+        let packets = match (visible, known) {
+            (true, true) => news,
+            (true, false) => {
+                viewer.seen.insert(entity_id);
+                look.get_or_insert_with(|| spawn().into_iter().map(Arc::new).collect())
+            }
+            (false, true) => {
+                viewer.seen.remove(&entity_id);
+                let mut body = Vec::new();
+                RemoveEntitiesPacket::single(entity_id).encode_payload(&mut body);
+                let id = clientbound::REMOVE_ENTITIES;
+                viewer.handle.send(Outgoing::Packet(Packet { id, body }));
+                continue;
+            }
+            (false, false) => continue,
+        };
+        for packet in packets {
+            viewer.handle.send(Outgoing::Shared(Arc::clone(packet)));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pose(position: [f64; 3]) -> Pose {
+        Pose {
+            entity_id: 39,
+            position,
+            velocity: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            head: 0.0,
+            on_ground: true,
+        }
+    }
+
+    fn ids(packets: &[Packet]) -> Vec<u32> {
+        packets.iter().map(|packet| packet.id).collect()
+    }
+
+    #[test]
+    fn moves_are_the_bytes_the_official_server_sent() {
+        // 39: a step in three ticks of -1217/4096 and -1161/4096.
+        let mut told = Told::new(&pose([0.0; 3]), 0);
+        let mut next = pose([-1217.0 / UNITS, 0.0, -1161.0 / UNITS]);
+        let packets = told.news(&next, 3, false);
+        assert_eq!(ids(&packets), [clientbound::MOVE_ENTITY_POS]);
+        let sent = [0x27, 0x03, 0x03, 0xfb, 0x3f, 0x00, 0x00, 0xfb, 0x77];
+        assert_eq!(packets[0].body, sent);
+
+        next.position[0] += -1091.0 / UNITS;
+        next.position[2] += -755.0 / UNITS;
+        next.yaw = angle_of(0x5e);
+        let packets = told.news(&next, 6, false);
+        assert_eq!(ids(&packets), [clientbound::MOVE_ENTITY_POS_ROT]);
+        let sent = [
+            0x27, 0x03, 0x03, 0xfb, 0xbd, 0x00, 0x00, 0xfd, 0x0d, 0x5e, 0x00,
+        ];
+        assert_eq!(packets[0].body, sent);
+    }
+
+    fn angle_of(byte: u8) -> f32 {
+        f32::from(byte) * 360.0 / 256.0
+    }
+
+    #[test]
+    fn a_mob_that_stands_costs_nothing_and_its_head_little() {
+        let mut told = Told::new(&pose([1.5; 3]), 0);
+        let mut now = pose([1.5; 3]);
+        assert!((1..40).all(|tick| told.news(&now, tick, false).is_empty()));
+        now.head = 90.0;
+        assert_eq!(ids(&told.news(&now, 42, false)), [clientbound::ROTATE_HEAD]);
+        now.pitch = -10.0;
+        let packets = told.news(&now, 45, false);
+        assert_eq!(ids(&packets), [clientbound::MOVE_ENTITY_ROT]);
+    }
+
+    #[test]
+    fn viewers_never_drift_from_the_mob() {
+        let mut told = Told::new(&pose([0.1, 64.0, -0.3]), 0);
+        let mut seen = told.position();
+        for tick in 1..1_000_u64 {
+            let far = tick as f64 * 0.0877;
+            let now = pose([0.1 + far, 64.0, -0.3 - far]);
+            for packet in told.news(&now, tick, false) {
+                if packet.id == clientbound::ENTITY_POSITION_SYNC {
+                    let part =
+                        |at: usize| f64::from_be_bytes(packet.body[at..at + 8].try_into().unwrap());
+                    seen = [part(3), part(11), part(19)];
+                } else {
+                    let part =
+                        |at: usize| i16::from_be_bytes([packet.body[at], packet.body[at + 1]]);
+                    let by = [part(3), part(5), part(7)].map(f64::from);
+                    seen = std::array::from_fn(|axis| {
+                        ((seen[axis] * UNITS).round() + by[axis]) / UNITS
+                    });
+                }
+                let off = seen[0] - now.position[0];
+                assert!(off.abs() < 1.0 / UNITS, "{tick}: {off}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_blow_is_told_at_once_and_a_long_way_in_whole() {
+        let mut told = Told::new(&pose([0.0; 3]), 0);
+        let mut now = pose([0.0, 0.36, 0.4]);
+        assert!(told.news(&now, 1, false).is_empty());
+        let motion = clientbound::SET_ENTITY_MOTION;
+        let packets = told.news(&now, 1, true);
+        assert_eq!(ids(&packets), [motion, clientbound::MOVE_ENTITY_POS]);
+        assert_eq!(packets[1].body[2], 1, "after one tick");
+        now.position[0] = 9.0;
+        let packets = told.news(&now, 3, false);
+        assert_eq!(ids(&packets), [clientbound::ENTITY_POSITION_SYNC]);
+    }
+}

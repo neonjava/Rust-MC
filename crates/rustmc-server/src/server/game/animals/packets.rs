@@ -6,18 +6,17 @@
 //! files focused and easy to test against captured Official 26.3 packets.
 //! Done: spawn, adult/baby/dying/sheep-wool metadata, position sync, head
 //! rotation, removal, and 26.3 interact/attack decoders with unit tests.
-//! TODO: delta-move packet compaction (`move_entity_pos_rot`).
+//! How a mob moves is told by `mobs::show`.
 //!
 //! Sources: Official Java 26.3 packet captures (`docs/PROVENANCE.md`).
 
-use super::{Animal, AnimalKind};
+use super::{Animal, AnimalKind, VoiceType};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_varint, read_varint};
 use crate::net::framing::Packet;
 use crate::protocol::entity_spawn::velocity::read_velocity;
 use crate::protocol::entity_spawn::{
-    EntitySpawnFields, METADATA_TERMINATOR, RemoveEntitiesPacket, SpawnEntityPacket, angle_to_byte,
-    pose,
+    EntitySpawnFields, METADATA_TERMINATOR, RemoveEntitiesPacket, SpawnEntityPacket, pose,
 };
 
 /// Entity metadata indices & serializer IDs verified live on Official 26.3.
@@ -26,13 +25,14 @@ const META_HEALTH: u8 = 9;
 const META_IS_BABY: u8 = 16;
 /// Sheep wool flags byte (`(sheared << 4) | (color & 0x0F)`), verified index 18 (`0x12`).
 const META_SHEEP_WOOL: u8 = 18;
+/// The voice type, with the index and the type of each kind.
+const META_COW_VOICE: (u8, u32) = (19, 0x18);
+const META_PIG_VOICE: (u8, u32) = (20, 0x1d);
+const META_CHICKEN_VOICE: (u8, u32) = (19, 0x1f);
 const META_TYPE_BYTE: u32 = 0;
 const META_TYPE_FLOAT: u32 = 3;
 const META_TYPE_BOOLEAN: u32 = 8;
 const META_TYPE_POSE: u32 = 20;
-
-/// Entity Position Sync path type (0 = Linear).
-const PATH_LINEAR: u32 = 0;
 
 /// Decoded `serverbound::INTERACT` (Java 26.3 packet 26):
 /// `entity_id: VarInt`, `hand: VarInt`, `location: LpVec3`, `secondary: bool`.
@@ -102,6 +102,21 @@ pub(super) fn animal_metadata_packet(animal: &Animal) -> Packet {
             body.push(wool_byte);
         }
     }
+    let voice = match animal.kind {
+        AnimalKind::Cow => Some(META_COW_VOICE),
+        AnimalKind::Pig => Some(META_PIG_VOICE),
+        AnimalKind::Chicken => Some(META_CHICKEN_VOICE),
+        AnimalKind::Sheep => None,
+    };
+    let types = animal.kind.voice_types();
+    if animal.voice_type != VoiceType::Classic
+        && let Some((index, kind)) = voice
+        && let Some(id) = types.iter().position(|voice| *voice == animal.voice_type)
+    {
+        body.push(index);
+        put_varint(kind, &mut body);
+        put_varint(id as u32, &mut body);
+    }
     body.push(METADATA_TERMINATOR);
     Packet {
         id: clientbound::SET_ENTITY_DATA,
@@ -110,16 +125,15 @@ pub(super) fn animal_metadata_packet(animal: &Animal) -> Packet {
 }
 
 pub(super) fn animal_spawn_packets(animal: &Animal, entity_type: i32) -> Option<[Packet; 2]> {
-    let yaw = angle_to_byte(f64::from(animal.yaw));
-    let pitch = angle_to_byte(f64::from(animal.pitch));
+    let told = animal.mind.told.as_ref()?;
     let spawn = SpawnEntityPacket::new(EntitySpawnFields {
         entity_id: animal.entity_id,
         uuid: animal.uuid,
         entity_type,
-        position: animal.position,
-        pitch,
-        yaw,
-        head_yaw: yaw,
+        position: told.position(),
+        pitch: told.pitch,
+        yaw: told.yaw,
+        head_yaw: told.head,
         data: 0,
     })
     .ok()?
@@ -133,32 +147,6 @@ pub(super) fn animal_spawn_packets(animal: &Animal, entity_type: i32) -> Option<
         },
         animal_metadata_packet(animal),
     ])
-}
-
-pub(super) fn animal_movement_packets(animal: &Animal) -> [Packet; 2] {
-    let mut pos_body = Vec::with_capacity(40);
-    put_varint(animal.entity_id as u32, &mut pos_body);
-    put_varint(PATH_LINEAR, &mut pos_body);
-    for coord in animal.position {
-        pos_body.extend(coord.to_be_bytes());
-    }
-    pos_body.extend(animal.yaw.to_be_bytes());
-    pos_body.extend(animal.pitch.to_be_bytes());
-    pos_body.push(u8::from(animal.on_ground));
-
-    let mut head_body = Vec::new();
-    put_varint(animal.entity_id as u32, &mut head_body);
-    head_body.push(angle_to_byte(f64::from(animal.yaw)));
-    [
-        Packet {
-            id: clientbound::ENTITY_POSITION_SYNC,
-            body: pos_body,
-        },
-        Packet {
-            id: clientbound::ROTATE_HEAD,
-            body: head_body,
-        },
-    ]
 }
 
 pub(super) fn remove_entity(entity_id: i32) -> Packet {
@@ -198,6 +186,21 @@ mod tests {
             &[0x06, 0x14, 0x07, 0x09, 0x03, 0x00, 0x00, 0x00, 0x00, 0xff]
         );
 
+        // A moody cow, a mini pig, a big one and a picky chicken.
+        let voiced = |kind, voice| {
+            let mut animal = Animal::new_for_test(kind, 1, [0.0; 3], 0, 0, false);
+            animal.voice_type = voice;
+            animal_metadata_packet(&animal).body[7..].to_vec()
+        };
+        let moody = voiced(AnimalKind::Cow, VoiceType::Moody);
+        assert_eq!(moody, [0x13, 0x18, 0x01, 0xff]);
+        let mini = voiced(AnimalKind::Pig, VoiceType::Mini);
+        assert_eq!(mini, [0x14, 0x1d, 0x02, 0xff]);
+        let big = voiced(AnimalKind::Pig, VoiceType::Big);
+        assert_eq!(big, [0x14, 0x1d, 0x00, 0xff]);
+        let picky = voiced(AnimalKind::Chicken, VoiceType::Picky);
+        assert_eq!(picky, [0x13, 0x1f, 0x01, 0xff]);
+
         // Sheep white (8.0 HP): 09 03 41 00 00 00 ff
         let sheep_white = Animal::new_for_test(AnimalKind::Sheep, 2, [0.0; 3], 0, 0, false);
         assert_eq!(
@@ -225,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_interact_and_attack_and_position_sync_match_26_3() {
+    fn decode_interact_and_attack_match_26_3() {
         let mut buf = Vec::new();
         put_varint(42, &mut buf);
         put_varint(1, &mut buf);
@@ -238,12 +241,5 @@ mod tests {
         let mut atk = Vec::new();
         put_varint(99, &mut atk);
         assert_eq!(decode_attack(&atk), Some(99));
-
-        let pig = Animal::new_for_test(AnimalKind::Pig, 7, [1.5, 64.0, -2.5], 0, 0, false);
-        let [pos_pkt, head_pkt] = animal_movement_packets(&pig);
-        assert_eq!(pos_pkt.body.len(), 35);
-        assert_eq!(pos_pkt.body[0], 7);
-        assert_eq!(pos_pkt.body[1], 0);
-        assert_eq!(head_pkt.body.len(), 2);
     }
 }

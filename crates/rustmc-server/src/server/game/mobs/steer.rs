@@ -1,0 +1,103 @@
+//! How fast mobs go, how they turn, and what a blow does to them.
+//!
+//! Why: each kind has a pace of its own, by which players judge whether they can
+//! outrun it.
+//! Done: the pace from the speed attribute of a kind and what it is doing; the
+//! direction of the body; the flight from a blow.
+//!
+//! Sources: `movement_speed` of each kind from minecraft.wiki; all fourteen paces
+//! measured on the official 26.3 server fit `speed`, and the height of the
+//! flight from a blow `knocked` (docs/provenance/mob-behaviour.md).
+
+/// Blocks a tick for the square of a speed attribute.
+const PACE: f64 = 2.2026;
+/// The part of its speed that a blow leaves, and how fast one upwards is at most.
+const KEPT: f64 = 0.5;
+const HIGHEST: f64 = 0.4;
+/// Closer than this there is no direction to push in.
+const TOO_CLOSE: f64 = 0.001;
+
+/// Blocks a tick of a mob with that speed `attribute` that hurries by `factor`.
+pub(in crate::server::game) fn speed(attribute: f64, factor: f64) -> f64 {
+    PACE * (attribute * factor).powi(2)
+}
+
+/// An angle between -180 and 180 degrees.
+pub(super) fn wrapped(angle: f32) -> f32 {
+    let angle = (angle + 180.0).rem_euclid(360.0) - 180.0;
+    if angle == -180.0 { 180.0 } else { angle }
+}
+
+/// `from` turned towards `to`, by `most` degrees at most.
+pub(in crate::server::game) fn turned(from: f32, to: f32, most: f32) -> f32 {
+    wrapped(from + wrapped(to - from).clamp(-most, most))
+}
+
+/// The yaw of a body that goes along `way`, unless it stands.
+pub(in crate::server::game) fn yaw_along([x, z]: [f64; 2]) -> Option<f32> {
+    /// Slower than this it stands.
+    const STANDS: f64 = 0.001;
+    (x.hypot(z) > STANDS).then(|| (-x).atan2(z).to_degrees() as f32)
+}
+
+/// The speed of a mob at `at` after a blow from `from` with this `force`.
+pub(in crate::server::game) fn knocked(
+    velocity: [f64; 3],
+    from: [f64; 3],
+    at: [f64; 3],
+    force: f64,
+) -> [f64; 3] {
+    let [x, z] = [at[0] - from[0], at[2] - from[2]];
+    let length = x.hypot(z).max(TOO_CLOSE);
+    [
+        velocity[0] * KEPT + x / length * force,
+        (velocity[1] * KEPT + force).min(HIGHEST),
+        velocity[2] * KEPT + z / length * force,
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_measured_paces() {
+        let measured = [
+            (0.2, 1.0, 0.088),   // a cow
+            (0.2, 2.0, 0.352),   // that flees
+            (0.25, 1.0, 0.138),  // a pig, a chicken, a skeleton
+            (0.25, 1.25, 0.215), // a pig that flees
+            (0.23, 1.0, 0.117),  // a sheep or a zombie
+            (0.23, 1.25, 0.182), // a sheep that flees
+            (0.25, 0.8, 0.088),  // a creeper that wanders
+            (0.3, 0.8, 0.127),   // a spider
+            (0.3, 1.0, 0.198),   // that hunts
+        ];
+        for (attribute, factor, pace) in measured {
+            assert!((speed(attribute, factor) - pace).abs() < 0.001, "{pace}");
+        }
+    }
+
+    #[test]
+    fn angles_turn_the_short_way() {
+        assert_eq!(turned(170.0, -170.0, 90.0), -170.0);
+        assert_eq!(turned(170.0, -170.0, 10.0), 180.0);
+        assert_eq!(turned(0.0, -120.0, 90.0), -90.0);
+        assert_eq!(yaw_along([0.0, 1.0]), Some(0.0));
+        assert_eq!(yaw_along([-1.0, 0.0]), Some(90.0));
+        assert_eq!(yaw_along([0.0, 0.0]), None);
+    }
+
+    #[test]
+    fn a_blow_lifts_who_stands_as_high_as_measured() {
+        let mut speed = knocked([0.0, -0.0784, 0.0], [0.0; 3], [0.0, 0.0, 2.0], 0.4);
+        assert_eq!((speed[0], speed[2]), (0.0, 0.4));
+        let (mut height, mut highest) = (0.0_f64, 0.0_f64);
+        for _ in 0..12 {
+            height += speed[1];
+            highest = highest.max(height);
+            speed[1] = (speed[1] - 0.08) * 0.98;
+        }
+        assert!((highest - 0.965).abs() < 0.001, "{highest}");
+    }
+}

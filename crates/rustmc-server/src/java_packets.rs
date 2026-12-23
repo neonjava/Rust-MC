@@ -141,6 +141,9 @@ pub mod play {
         pub const LEVEL_CHUNK_WITH_LIGHT: u32 = 46;
         pub const LEVEL_EVENT: u32 = 47;
         pub const LOGIN: u32 = 50;
+        pub const MOVE_ENTITY_POS: u32 = 54;
+        pub const MOVE_ENTITY_POS_ROT: u32 = 55;
+        pub const MOVE_ENTITY_ROT: u32 = 57;
         pub const OPEN_SCREEN: u32 = 60;
         pub const OPEN_SIGN_EDITOR: u32 = 61;
         pub const PLACE_GHOST_RECIPE: u32 = 64;

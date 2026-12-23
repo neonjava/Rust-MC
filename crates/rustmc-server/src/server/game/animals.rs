@@ -7,7 +7,8 @@
 //! feathers, eggs, breeding herds that survive server restarts) built on one
 //! shared entity lifecycle and AABB physics engine.
 //! Done: `cow`, `pig`, `sheep`, and `chicken` spawn/track/remove per viewer
-//! chunk; AABB walking, 1-block ledge jumping, water buoyancy, chicken
+//! chunk; young ones that
+//! follow the grown (`family`); AABB walking, 1-block ledge jumping, water buoyancy, chicken
 //! slow-fall; species food tempting and same-species breeding into baby mobs;
 //! cow bucket milking; sheep shearing, 16-color dyeing, and grass grazing wool
 //! regrowth; chicken periodic egg laying; `serverbound::ATTACK` damage,
@@ -25,6 +26,7 @@
 //! `data/minecraft/loot_table/entities/{cow,pig,sheep,chicken}.json`;
 //! minecraft.wiki `Cow`, `Pig`, `Sheep`, `Chicken`.
 
+mod family;
 mod packets;
 mod persist;
 pub(super) mod physics;
@@ -34,18 +36,23 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use packets::{
-    animal_metadata_packet, animal_movement_packets, animal_spawn_packets, decode_attack,
-    decode_interact, remove_entity,
+    animal_metadata_packet, animal_spawn_packets, decode_attack, decode_interact, remove_entity,
 };
 pub(super) use physics::is_passable_block;
 pub(super) use species::{Animal, AnimalTypeIds};
 pub use species::{AnimalKind, dye_color_of, weapon_damage, wool_item_of};
+use species::{Doing, VoiceType};
 
 use super::Game;
-use super::combat::{SoundSource, pushed};
+use super::combat::SoundSource;
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source};
+use super::mobs::{
+    Gaze, Look, Mind, STEP_VOLUME, Told, flight_from, knocked, pitch, show, turned, wander_off,
+    yaw_along,
+};
+use super::reach::EYE_HEIGHT;
 use super::stride::{Legs, Stance, made_no_way};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
@@ -67,8 +74,9 @@ pub const LOVE_DURATION_TICKS: u32 = 600;
 pub const BREED_COOLDOWN_TICKS: u32 = 6_000;
 /// Delay between death (`health <= 0`) and entity removal (1 second).
 pub const DEATH_REMOVE_TICKS: u32 = 20;
-/// Duration of panic fleeing after taking damage (3 seconds).
-pub const PANIC_TICKS: u32 = 60;
+/// How long an animal flees after a blow at least, and how much longer at most.
+const PANIC_TICKS: u32 = 40;
+const PANIC_RANGE_TICKS: u32 = 25;
 /// Ticks spent close to a mate before spawning a baby.
 pub const MATE_COMPLETE_TICKS: u32 = 20;
 /// Minimum/range ticks between chicken egg lays (5..=10 minutes).
@@ -80,7 +88,7 @@ const GRAZE_RANGE_TICKS: u32 = 140;
 
 /// Distance within which an animal follows a player holding its food.
 pub const TEMPT_RANGE: f64 = 10.0;
-const TEMPT_STOP_RANGE: f64 = 2.2;
+const TEMPT_STOP_RANGE: f64 = 2.5;
 /// Distance within which an animal in love seeks a same-species mate.
 pub const BREED_SEARCH_RANGE: f64 = 12.0;
 const BREED_MATE_RANGE: f64 = 1.8;
@@ -88,24 +96,35 @@ const BREED_MATE_RANGE: f64 = 1.8;
 pub const INTERACT_REACH: f64 = 4.5;
 pub const ATTACK_REACH: f64 = 5.0;
 
-const WALK_SPEED: f64 = 0.10;
-const TEMPT_SPEED: f64 = 0.125;
-const PANIC_SPEED: f64 = 0.20;
-const KNOCKBACK_HORIZONTAL: f64 = 0.35;
-const KNOCKBACK_VERTICAL: f64 = 0.25;
+/// How near a place an animal is there.
+const REACHED: f64 = 0.35;
+/// How far animals see who they look at.
+const LOOK_RANGE: f64 = 6.0;
+/// The most a body turns in one tick, in degrees.
+pub(super) const BODY_TURN: f32 = 90.0;
+/// How hard a player's fist pushes a mob.
+pub(super) const PUNCH: f64 = 0.4;
 
 /// Entity Event status bytes verified live on Official 26.3.
 pub const ENTITY_EVENT_DEATH: u8 = 3;
 pub const ENTITY_EVENT_SHEEP_EAT: u8 = 10;
 pub const ENTITY_EVENT_LOVE_HEARTS: u8 = 18;
 
-const ANIMAL_SOUND_VOLUME: f32 = 0.4;
+/// Ticks an animal is silent at least between two calls.
+const SILENCE: u32 = 120;
+/// How far a young animal sees grown ones, sideways and up, and how near it
+/// comes.
+const FAMILY_RANGE: [f64; 2] = [8.0, 4.0];
+const FAMILY_NEAR: f64 = 3.0;
 /// How fast a chicken falls, flapping its wings, as measured.
 const CHICKEN_FALL: f64 = -0.114;
 
 /// Maximum naturally spawned passive animals kept per loaded world.
 const NATURAL_ANIMAL_CAP: usize = 20;
 const NATURAL_SPAWN_INTERVAL: u64 = 200;
+
+/// Whose voice is heard: its kind, its voice type and whether it is young.
+type Speaker = (AnimalKind, VoiceType, bool);
 
 impl Game {
     /// Spawns a passive animal at `position`. Returns the new entity ID, or
@@ -166,17 +185,18 @@ impl Game {
             exposure,
             shown: exposure,
             panic_ticks: 0,
-            panic_dir: [1.0, 0.0],
             dying_ticks: None,
             wander_target: None,
             route: None,
-            idle_ticks: 20 + self.random.next_int() % 60,
-            ambient_ticks: 160 + self.random.next_int() % 160,
             wool_color: 0,
             sheared: false,
+            voice_type: self.voice_of_newborn(kind),
             graze_ticks: GRAZE_MIN_TICKS + self.random.next_int() % GRAZE_RANGE_TICKS,
             egg_ticks: EGG_LAY_MIN_TICKS + self.random.next_int() % EGG_LAY_RANGE_TICKS,
-            moved: true,
+            mind: Mind {
+                look: Look::along(mob.yaw),
+                ..Mind::default()
+            },
             meta_dirty: false,
             grew_up: false,
             other: Default::default(),
@@ -332,19 +352,18 @@ impl Game {
             return Ok(());
         }
 
-        let push = [KNOCKBACK_HORIZONTAL, KNOCKBACK_VERTICAL];
-        self.strike_animal(entity_id, damage, (attacker_eid, attacker_pos), push, true);
+        self.strike_animal(entity_id, damage, (attacker_eid, attacker_pos), PUNCH, true);
         Ok(())
     }
 
-    /// Hurts an animal by a blow from `attacker`, which pushes it sideways and up.
+    /// Hurts an animal by a blow from `attacker`, which pushes it with `force`.
     /// Returns whether it hurt; a death by a player leaves experience.
     pub(super) fn strike_animal(
         &mut self,
         entity_id: i32,
         damage: f32,
         (attacker, from): (i32, [f64; 3]),
-        push: [f64; 2],
+        force: f64,
         by_player: bool,
     ) -> bool {
         let Some(animal) = self.animals.get_mut(&entity_id) else {
@@ -356,7 +375,7 @@ impl Game {
         let pos = animal.position;
         let grown = !animal.is_baby();
         if animal.protection.is_over() {
-            animal.velocity = pushed(from, pos, push);
+            animal.velocity = knocked(animal.velocity, from, pos, force);
         }
         let source = Source::Creature { id: attacker, from };
         let killed = self.hurt_animal(entity_id, damage, source) == Some(true);
@@ -383,31 +402,24 @@ impl Game {
         let (damage, fresh) = animal.protection.take(damage, &source)?;
         animal.health = (animal.health - damage).max(0.0);
         match source {
-            Source::Creature { from, .. } if fresh => {
-                let dx = animal.position[0] - from[0];
-                let dz = animal.position[2] - from[2];
-                let len = (dx * dx + dz * dz).sqrt().max(0.001);
-                animal.panic_dir = [dx / len, dz / len];
-                animal.panic_ticks = PANIC_TICKS;
+            Source::Creature { .. } if fresh => {
+                animal.panic_ticks = PANIC_TICKS + self.random.next_int_bounded(PANIC_RANGE_TICKS);
                 animal.on_ground = false;
+                animal.mind.jolted = true;
             }
             Source::World(hazard) if hazard.scares() => {
-                if animal.panic_ticks == 0 {
-                    let angle = self.random.next_double() * std::f64::consts::TAU;
-                    animal.panic_dir = [angle.cos(), angle.sin()];
-                }
-                animal.panic_ticks = PANIC_TICKS;
+                animal.panic_ticks = PANIC_TICKS + self.random.next_int_bounded(PANIC_RANGE_TICKS);
             }
             _ => {}
         }
         animal.wander_target = None;
-        animal.moved = true;
         animal.meta_dirty = true;
 
         let killed = animal.health <= 0.0;
         let pos = animal.position;
         let kind = animal.kind;
         let was_baby = animal.is_baby();
+        let voice = (kind, animal.voice_type, was_baby);
         let sheared = animal.sheared;
         let wool_color = animal.wool_color;
         let burning = animal.exposure.is_burning();
@@ -433,13 +445,13 @@ impl Game {
             _ => {}
         }
         if killed {
-            self.play_animal_sound(pos, kind.death_sound(), ANIMAL_SOUND_VOLUME, 1.0);
+            self.play_voice(pos, voice, "death");
             self.broadcast_animal_event(entity_id, ENTITY_EVENT_DEATH);
             if !was_baby {
                 self.drop_animal_loot(kind, wool_color, sheared, burning, pos);
             }
         } else if fresh {
-            self.play_animal_sound(pos, kind.hurt_sound(), ANIMAL_SOUND_VOLUME, 1.0);
+            self.play_voice(pos, voice, "hurt");
         }
         Some(killed)
     }
@@ -453,7 +465,7 @@ impl Game {
             *speed += push;
         }
         animal.on_ground = false;
-        animal.moved = true;
+        animal.mind.jolted = true;
         let source = Source::Creature {
             id: blast.source,
             from: blast.center,
@@ -496,7 +508,9 @@ impl Game {
         let ids: Vec<i32> = self.animals.keys().copied().collect();
         let mut to_remove = Vec::new();
         let mut breeds: Vec<(i32, i32, AnimalKind, [f64; 3], u8)> = Vec::new();
-        let mut ambient: Vec<(AnimalKind, [f64; 3])> = Vec::new();
+        // Where which voice is heard, and what it does.
+        let mut heard: Vec<([f64; 3], Speaker, &str)> = Vec::new();
+        let herds = self.herds();
         let mut eggs: Vec<[f64; 3]> = Vec::new();
         let mut grazes: Vec<(i32, i32, i32, i32)> = Vec::new();
         // Those that moved, and from where.
@@ -539,11 +553,9 @@ impl Game {
             } else {
                 animal.mate_ticks = 0;
             }
-            if animal.ambient_ticks <= 1 {
-                ambient.push((animal.kind, animal.position));
-                animal.ambient_ticks = 160 + self.random.next_int() % 160;
-            } else {
-                animal.ambient_ticks -= 1;
+            let voice = (animal.kind, animal.voice_type, animal.is_baby());
+            if animal.mind.voice.calls(SILENCE, &mut self.random) {
+                heard.push((animal.position, voice, "ambient"));
             }
 
             // Adult chicken periodic egg laying.
@@ -575,17 +587,21 @@ impl Game {
                 }
             }
 
-            // Steering goal priority: panic > breeding > food tempt > wander.
-            let mut desired_vel = [0.0f64; 2];
-            // Where it wants to go, and how fast.
-            let mut goal: Option<([f64; 3], f64)> = None;
+            // The first of these that applies: flee, find a partner, follow
+            // food, wander.
+            let mut goal: Option<([f64; 3], Doing)> = None;
+            // What it cannot take its eyes off.
+            let mut watches = None;
             if animal.panic_ticks > 0 {
-                desired_vel = [
-                    animal.panic_dir[0] * PANIC_SPEED,
-                    animal.panic_dir[1] * PANIC_SPEED,
-                ];
-                animal.yaw = yaw_toward(animal.panic_dir[0], animal.panic_dir[1]);
-                animal.pitch = 0.0;
+                let place = match animal.wander_target {
+                    Some(place) if !is_there(animal.position, place) => place,
+                    _ => flight_from(animal.position, &mut self.random),
+                };
+                animal.wander_target = Some(place);
+                goal = Some((level(animal.position, place), Doing::Flees));
+                if animal.panic_ticks == 1 {
+                    animal.wander_target = None;
+                }
             } else if let Some((mate_id, mate_pos)) = (!animal.is_baby()
                 && animal.in_love_ticks > 0)
                 .then(|| closest_mate(eid, animal.kind, animal.position, &in_love))
@@ -593,11 +609,9 @@ impl Game {
             {
                 let dx = mate_pos[0] - animal.position[0];
                 let dz = mate_pos[2] - animal.position[2];
-                let dist = (dx * dx + dz * dz).sqrt();
-                animal.yaw = yaw_toward(dx, dz);
-                animal.pitch = 0.0;
-                if dist > BREED_MATE_RANGE {
-                    goal = Some((mate_pos, WALK_SPEED));
+                watches = Some([mate_pos[0], mate_pos[1] + animal.eye_height(), mate_pos[2]]);
+                if dx.hypot(dz) > BREED_MATE_RANGE {
+                    goal = Some((mate_pos, Doing::Walks));
                 } else {
                     animal.mate_ticks += 1;
                     if animal.mate_ticks >= MATE_COMPLETE_TICKS && eid < mate_id {
@@ -618,64 +632,70 @@ impl Game {
                 closest_food_holder(animal.kind, animal.position, &holders, TEMPT_RANGE)
             {
                 let dx = holder[0] - animal.position[0];
-                let dy = (holder[1] + 1.0) - (animal.position[1] + animal.bounds().1 * 0.75);
                 let dz = holder[2] - animal.position[2];
-                let horiz = (dx * dx + dz * dz).sqrt();
-                animal.yaw = yaw_toward(dx, dz);
-                animal.pitch = (-dy).atan2(horiz.max(0.01)).to_degrees() as f32;
+                watches = Some([holder[0], holder[1] + EYE_HEIGHT, holder[2]]);
                 animal.wander_target = None;
-                if horiz > TEMPT_STOP_RANGE {
-                    goal = Some((holder, TEMPT_SPEED));
+                if dx.hypot(dz) > TEMPT_STOP_RANGE {
+                    goal = Some((holder, Doing::Follows));
+                }
+            } else if let Some(grown) = animal
+                .is_baby()
+                .then(|| herds.nearest(animal.kind, animal.position))
+                .flatten()
+            {
+                animal.wander_target = None;
+                goal = Some((grown, Doing::Joins));
+            } else if let Some(place) = animal.wander_target {
+                if is_there(animal.position, place) {
+                    animal.wander_target = None;
+                } else {
+                    goal = Some((level(animal.position, place), Doing::Walks));
                 }
             } else {
-                animal.pitch = 0.0;
-                if let Some(target) = animal.wander_target {
-                    let dx = target[0] - animal.position[0];
-                    let dz = target[1] - animal.position[2];
-                    let dist = (dx * dx + dz * dz).sqrt();
-                    if dist < 0.35 {
-                        animal.wander_target = None;
-                        animal.idle_ticks = 40 + self.random.next_int() % 80;
-                    } else {
-                        goal = Some(([target[0], animal.position[1], target[1]], WALK_SPEED));
-                    }
-                } else if animal.idle_ticks > 0 {
-                    animal.idle_ticks -= 1;
-                } else {
-                    let angle = self.random.next_double() * std::f64::consts::TAU;
-                    let radius = 2.0 + self.random.next_double() * 5.0;
-                    animal.wander_target = Some([
-                        animal.position[0] + angle.cos() * radius,
-                        animal.position[2] + angle.sin() * radius,
-                    ]);
-                }
+                animal.wander_target = wander_off(animal.position, &mut self.random);
             }
 
+            let mut way = [0.0; 2];
             // Whether the way it goes was already checked for dangers.
             let mut is_checked = false;
-            if let Some((goal, speed)) = goal {
-                let who = animal.traveller(speed);
+            if let Some((goal, does)) = goal {
+                let who = animal.traveller(animal.kind.pace(does));
                 let step = self.step_towards(&mut animal.route, &who, goal);
-                (desired_vel, is_checked) = (step.by, step.is_checked);
+                (way, is_checked) = (step.by, step.is_checked);
                 if step.is_stuck {
                     animal.wander_target = None;
-                } else if desired_vel != [0.0; 2] {
-                    animal.yaw = yaw_toward(desired_vel[0], desired_vel[1]);
                 }
             }
             if animal.on_ground
                 && !is_checked
-                && self.is_risky_way(animal.position, desired_vel, animal.body().shape, EASY_DROP)
+                && self.is_risky_way(animal.position, way, animal.body().shape, EASY_DROP)
             {
-                desired_vel = [0.0; 2];
+                way = [0.0; 2];
                 animal.wander_target = None;
-                // One that flees looks for another way.
-                let [x, z] = animal.panic_dir;
-                animal.panic_dir = [-z, x];
             }
+            let heading = yaw_along(way);
+            if let Some(yaw) = heading {
+                animal.yaw = turned(animal.yaw, yaw, BODY_TURN);
+            }
+            if let Some(place) = watches {
+                animal.mind.look.start(Gaze::Place(place), 1);
+            }
+            let [x, y, z] = animal.position;
+            let eyes = [x, y + animal.eye_height(), z];
+            let head = (animal.yaw, &mut animal.pitch);
+            self.look_around(
+                &mut animal.mind,
+                eyes,
+                head,
+                (LOOK_RANGE, heading.is_some()),
+            );
 
             let before = animal.position;
-            self.step_animal_physics(&mut animal, desired_vel);
+            self.step_animal_physics(&mut animal, way);
+            let [dx, dz] = [0, 2].map(|axis| animal.position[axis] - before[axis]);
+            if animal.on_ground && animal.mind.voice.steps(dx.hypot(dz)) {
+                heard.push((animal.position, voice, "step"));
+            }
             let next = animal.chunk();
             if !self.store.is_loaded(next) {
                 // It waits at the edge until there is ground to step on.
@@ -719,8 +739,8 @@ impl Game {
             self.play_animal_sound(pos, "minecraft:entity.chicken.egg", 1.0, 1.0);
             self.drop_item_stack("minecraft:egg", 1, [pos[0], pos[1] + 0.3, pos[2]]);
         }
-        for (kind, pos) in ambient {
-            self.play_animal_sound(pos, kind.ambient_sound(), ANIMAL_SOUND_VOLUME, 1.0);
+        for (pos, voice, what) in heard {
+            self.play_voice(pos, voice, what);
         }
         for eid in to_remove {
             self.remove_animal_for_viewers(eid);
@@ -758,14 +778,12 @@ impl Game {
             if let Some(route) = &mut animal.route {
                 route.give_up();
             }
-            animal.panic_dir = animal.panic_dir.map(|part| -part);
         }
         Stance {
             position: animal.position,
             velocity: animal.velocity,
             on_ground: animal.on_ground,
         } = stance;
-        animal.moved |= animal.position != before;
     }
 
     fn is_solid_support(&self, x: i32, y: i32, z: i32) -> bool {
@@ -918,43 +936,24 @@ impl Game {
                 continue;
             };
             let chunk = chunk_of(animal.position[0], animal.position[2]);
-            let spawn = animal_spawn_packets(animal, entity_type);
-            let movement = animal
-                .moved
-                .then(|| animal_movement_packets(animal).map(Arc::new));
-            let meta = animal
-                .meta_dirty
-                .then(|| Arc::new(animal_metadata_packet(animal)));
-            animal.moved = false;
-            animal.meta_dirty = false;
+            let pose = animal.pose();
+            let tick = self.tick;
+            let jolted = std::mem::take(&mut animal.mind.jolted);
+            let told = animal
+                .mind
+                .told
+                .get_or_insert_with(|| Told::new(&pose, tick));
+            let mut news = told.news(&pose, tick, jolted);
+            if std::mem::take(&mut animal.meta_dirty) {
+                news.push(animal_metadata_packet(animal));
+            }
+            let news: Vec<_> = news.into_iter().map(Arc::new).collect();
             animal.shown = animal.exposure;
             animal.grew_up = false;
-
-            for viewer in self.players.values_mut() {
-                let visible = viewer.view.has_sent(chunk);
-                let known = viewer.seen.contains(&animal.entity_id);
-                if visible && !known {
-                    if let Some([add, data]) = &spawn {
-                        viewer.handle.send(Outgoing::Packet(add.clone()));
-                        viewer.handle.send(Outgoing::Packet(data.clone()));
-                    }
-                    viewer.seen.insert(animal.entity_id);
-                } else if !visible && known {
-                    viewer.seen.remove(&animal.entity_id);
-                    viewer
-                        .handle
-                        .send(Outgoing::Packet(remove_entity(animal.entity_id)));
-                } else if visible {
-                    if let Some(pkts) = &movement {
-                        for p in pkts {
-                            viewer.handle.send(Outgoing::Shared(Arc::clone(p)));
-                        }
-                    }
-                    if let Some(m) = &meta {
-                        viewer.handle.send(Outgoing::Shared(Arc::clone(m)));
-                    }
-                }
-            }
+            let id = animal.entity_id;
+            show(&mut self.players, id, chunk, &news, || {
+                animal_spawn_packets(animal, entity_type).map_or(Vec::new(), Vec::from)
+            });
         }
     }
 
@@ -1010,13 +1009,49 @@ impl Game {
         }
     }
 
+    /// Lets a voice be heard. Young animals and voice types without a sound of
+    /// their own for `what` have the one of their kind.
+    fn play_voice(&mut self, pos: [f64; 3], (kind, voice, young): Speaker, what: &str) {
+        let name = kind.entity_id_name();
+        let short = |full: &'static str| full.trim_start_matches("minecraft:");
+        let (kind_name, type_name) = (short(name), short(voice.name()));
+        let special = if young {
+            format!("minecraft:entity.baby_{kind_name}.{what}")
+        } else {
+            format!("minecraft:entity.{kind_name}_{type_name}.{what}")
+        };
+        let sound = if self.ids.sound_event_id(&special).is_some() {
+            special
+        } else {
+            format!("minecraft:entity.{kind_name}.{what}")
+        };
+        let (volume, high) = if what == "step" {
+            (STEP_VOLUME, 1.0)
+        } else {
+            (kind.volume(), pitch(young, &mut self.random))
+        };
+        self.play_animal_sound(pos, &sound, volume, high);
+    }
+
+    /// The voice of an animal that comes into the world.
+    fn voice_of_newborn(&mut self, kind: AnimalKind) -> VoiceType {
+        let types = kind.voice_types();
+        types[self.random.next_int_bounded(types.len() as u32) as usize]
+    }
+
     fn play_animal_sound(&mut self, pos: [f64; 3], sound: &str, volume: f32, pitch: f32) {
         self.play_sound(SoundSource::Neutral, pos, sound, volume, pitch);
     }
 }
 
-fn yaw_toward(dx: f64, dz: f64) -> f32 {
-    ((-dx).atan2(dz).to_degrees()) as f32
+/// Whether an animal at `position` got to `place`.
+fn is_there([x, _, z]: [f64; 3], place: [f64; 2]) -> bool {
+    (place[0] - x).hypot(place[1] - z) < REACHED
+}
+
+/// `place` at the height of `position`.
+fn level([_, y, _]: [f64; 3], [x, z]: [f64; 2]) -> [f64; 3] {
+    [x, y, z]
 }
 
 fn closest_food_holder(

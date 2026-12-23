@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use crate::server::ProtocolIds;
 use crate::server::game::entity_files::ChunkPos;
 use crate::server::game::harm::{EASY_DROP, Exposure, Frailty, MobBody, Protection, Shape};
+use crate::server::game::mobs::{Mind, Pose, speed};
 use crate::server::game::paths::{Dares, Route, Traveller, Walker};
 use crate::storage::nbt::Tag;
 
@@ -98,6 +99,50 @@ impl AnimalKind {
         }
     }
 
+    /// The voices its kind has, in the order of their registry.
+    pub(super) fn voice_types(self) -> &'static [VoiceType] {
+        match self {
+            Self::Cow => &[VoiceType::Classic, VoiceType::Moody],
+            Self::Pig => &[VoiceType::Big, VoiceType::Classic, VoiceType::Mini],
+            Self::Chicken => &[VoiceType::Classic, VoiceType::Picky],
+            Self::Sheep => &[VoiceType::Classic],
+        }
+    }
+
+    /// How loud it calls.
+    pub(super) fn volume(self) -> f32 {
+        match self {
+            Self::Cow => 0.4,
+            _ => 1.0,
+        }
+    }
+
+    /// Its speed attribute.
+    fn speed_attribute(self) -> f64 {
+        match self {
+            Self::Cow => 0.2,
+            Self::Pig | Self::Chicken => 0.25,
+            Self::Sheep => 0.23,
+        }
+    }
+
+    /// Blocks a tick at which it does something.
+    pub(super) fn pace(self, does: Doing) -> f64 {
+        let factor = match (does, self) {
+            (Doing::Walks, _) => 1.0,
+            (Doing::Follows, Self::Cow) => 1.25,
+            (Doing::Follows, Self::Pig) => 1.2,
+            (Doing::Follows, Self::Sheep) => 1.1,
+            (Doing::Follows, Self::Chicken) => 1.0,
+            (Doing::Joins, Self::Cow) => 1.25,
+            (Doing::Joins, _) => 1.1,
+            (Doing::Flees, Self::Cow) => 2.0,
+            (Doing::Flees, Self::Pig | Self::Sheep) => 1.25,
+            (Doing::Flees, Self::Chicken) => 1.4,
+        };
+        speed(self.speed_attribute(), factor)
+    }
+
     pub fn bounds(self, baby: bool) -> (f64, f64) {
         let (hw, h) = match self {
             Self::Cow => (0.45, 1.4),
@@ -126,33 +171,41 @@ impl AnimalKind {
             ),
         }
     }
+}
 
-    pub(super) fn ambient_sound(self) -> &'static str {
+/// The voice an animal was born with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(in crate::server::game) enum VoiceType {
+    #[default]
+    Classic,
+    Moody,
+    Big,
+    Mini,
+    Picky,
+}
+
+impl VoiceType {
+    /// Its name in the registry and in saved worlds.
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Cow => "minecraft:entity.cow.ambient",
-            Self::Pig => "minecraft:entity.pig.ambient",
-            Self::Sheep => "minecraft:entity.sheep.ambient",
-            Self::Chicken => "minecraft:entity.chicken.ambient",
+            Self::Classic => "minecraft:classic",
+            Self::Moody => "minecraft:moody",
+            Self::Big => "minecraft:big",
+            Self::Mini => "minecraft:mini",
+            Self::Picky => "minecraft:picky",
         }
     }
+}
 
-    pub(super) fn hurt_sound(self) -> &'static str {
-        match self {
-            Self::Cow => "minecraft:entity.cow.hurt",
-            Self::Pig => "minecraft:entity.pig.hurt",
-            Self::Sheep => "minecraft:entity.sheep.hurt",
-            Self::Chicken => "minecraft:entity.chicken.hurt",
-        }
-    }
-
-    pub(super) fn death_sound(self) -> &'static str {
-        match self {
-            Self::Cow => "minecraft:entity.cow.death",
-            Self::Pig => "minecraft:entity.pig.death",
-            Self::Sheep => "minecraft:entity.sheep.death",
-            Self::Chicken => "minecraft:entity.chicken.death",
-        }
-    }
+/// What an animal is going somewhere for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Doing {
+    Walks,
+    /// After its food.
+    Follows,
+    /// To the grown animals it belongs to.
+    Joins,
+    Flees,
 }
 
 /// Protocol entity-type IDs for passive animals resolved from `registries.json`.
@@ -228,21 +281,19 @@ pub(in crate::server::game) struct Animal {
     /// What those who see it were last told of that.
     pub shown: Exposure,
     pub panic_ticks: u32,
-    pub panic_dir: [f64; 2],
     pub dying_ticks: Option<u32>,
     pub wander_target: Option<[f64; 2]>,
     /// The way it is on.
     pub route: Option<Route>,
-    pub idle_ticks: u32,
-    pub ambient_ticks: u32,
     /// Sheep wool color (`0..=15`) and sheared flag.
     pub wool_color: u8,
     pub sheared: bool,
+    pub voice_type: VoiceType,
     /// Ticks until sheared sheep tries to graze grass to regrow wool.
     pub graze_ticks: u32,
     /// Ticks until adult chicken lays an egg.
     pub egg_ticks: u32,
-    pub moved: bool,
+    pub mind: Mind,
     pub meta_dirty: bool,
     pub grew_up: bool,
     /// The tags it was read with; RustMC's own values replace theirs.
@@ -276,6 +327,19 @@ impl Animal {
             range: RANGE,
             speed,
             climbs: false,
+        }
+    }
+
+    /// How it stands now, for those who see it.
+    pub(super) fn pose(&self) -> Pose {
+        Pose {
+            entity_id: self.entity_id,
+            position: self.position,
+            velocity: self.velocity,
+            yaw: self.yaw,
+            pitch: self.pitch,
+            head: self.mind.look.head,
+            on_ground: self.on_ground,
         }
     }
 
@@ -355,17 +419,15 @@ impl Animal {
             exposure: Exposure::of_mob(&BTreeMap::new(), position[1]),
             shown: Exposure::of_mob(&BTreeMap::new(), position[1]),
             panic_ticks: 0,
-            panic_dir: [1.0, 0.0],
             dying_ticks: None,
             wander_target: None,
             route: None,
-            idle_ticks: 0,
-            ambient_ticks: 200,
             wool_color,
             sheared,
+            voice_type: VoiceType::Classic,
             graze_ticks: 100,
             egg_ticks: 6_000,
-            moved: false,
+            mind: Mind::default(),
             meta_dirty: false,
             grew_up: false,
             other: BTreeMap::new(),

@@ -32,6 +32,7 @@ const AGE: &str = "Age";
 const IN_LOVE: &str = "InLove";
 const COLOR: &str = "Color";
 const SHEARED: &str = "Sheared";
+const VOICE: &str = "sound_variant";
 const EGG_TIME: &str = "EggLayTime";
 
 /// Wool colors there are.
@@ -85,6 +86,9 @@ impl Kept for Animal {
             }
             AnimalKind::Cow | AnimalKind::Pig => {}
         }
+        if self.kind.voice_types().len() > 1 {
+            set(VOICE, Tag::String(self.voice_type.name().to_owned()));
+        }
         Some(mob.tag())
     }
 }
@@ -103,6 +107,11 @@ impl Animal {
         self.sheared = number(SHEARED) == Some(1);
         if let Some(ticks) = ticks(EGG_TIME) {
             self.egg_ticks = ticks;
+        }
+        let voice = tags.get(VOICE).and_then(Tag::as_str);
+        let mut types = self.kind.voice_types().iter();
+        if let Some(voice) = voice.and_then(|name| types.find(|voice| voice.name() == name)) {
+            self.voice_type = *voice;
         }
         self.other = tags;
     }
