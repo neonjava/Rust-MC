@@ -35,9 +35,10 @@ pub const EFFECTS_TAG: &str = "active_effects";
 const HIDDEN_TAG: &str = "hidden_effect";
 /// The time of an effect without an end, in files and packets.
 const ENDLESS: i32 = -1;
-/// The most effects of one kind that can wait behind each other. Each is weaker
-/// than the one before it, so more than this many strengths do not exist.
-const LONGEST_CHAIN: usize = 256;
+/// The most effects of one kind that wait behind each other. Files hold each
+/// inside the one before it, and more levels than `storage::nbt` reads would make
+/// a player's file unreadable.
+const LONGEST_CHAIN: usize = 48;
 /// The client hears of an effect again whenever this many ticks, or a multiple of
 /// it, are left.
 const REMIND_TICKS: u32 = 600;
