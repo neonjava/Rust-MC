@@ -27,8 +27,7 @@ one below times the strength plus one. `Update Attributes` tells the player.
 | `luck` | `luck` | +1 | added |
 | `unluck` | `luck` | -1 | added |
 
-No other effect sends an attribute to its player. Strength and weakness change the damage
-of blows without a packet.
+No other effect sends an attribute to its player.
 
 ## Effects that act over time
 
@@ -55,5 +54,5 @@ poison at strength 2, which acts every 6 ticks, only hurts with every second one
 
 ## Not measured yet
 
-Two effects of one kind at once, hunger and saturation, the effects on mobs, and what
+Damage of blows with strength and weakness, two effects of one kind at once, hunger and saturation, the effects on mobs, and what
 happens at death, after leaving and in the saved files.
