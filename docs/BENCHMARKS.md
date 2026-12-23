@@ -498,3 +498,18 @@ all eight kinds within 45 blocks of four players on a flat world at night, over 
 | Processor time per tick, all threads | 1.96 ms | 1.83 ms |
 | Packets per second to one player | 6,901 | 2,112 |
 | Traffic per second to one player | 146 kB | 21 kB |
+
+## Growing plants (23 December 2026)
+
+Processor time per tick of release builds on the development machine, 8 seconds each, two
+runs, view distance 10. "Before" is the same server without growth.
+
+| Scene | Before | With growth |
+| --- | --- | --- |
+| Four players 600 blocks apart in generated terrain | 0.37 ms | 0.81 ms |
+| One player among 25 full fields of 28 by 28 blocks | 0.44 and 0.50 ms | 0.50 and 0.75 ms |
+
+A player who is far from all others costs about 0.11 ms per tick more. Players who are near
+each other share that. The first version cost twice as much: now the light of grass is only
+worked out where it can spread, light from straight above is found without a search, and
+chunks are looked up with a faster hash.

@@ -2,6 +2,7 @@
 //!
 //! Why: light crosses chunk borders, and an edit there is easily lost.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::Duration;

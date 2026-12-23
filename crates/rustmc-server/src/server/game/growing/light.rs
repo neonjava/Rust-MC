@@ -59,6 +59,9 @@ impl Game {
             let state = self.store.block(x, y, z)?;
             u16::try_from(state).ok()
         };
+        if self.is_lit_from_above(blocks, pos, level) {
+            return true;
+        }
         // How strong the light in each block near by must be.
         let mut needed = [UNKNOWN; WIDTH * WIDTH * WIDTH];
         let mut waiting: Vec<(Pos, u8)> = vec![(pos, level)];
@@ -96,6 +99,27 @@ impl Game {
                         waiting.push((from, wanted));
                     }
                 }
+            }
+        }
+        false
+    }
+
+    /// Whether light from straight above `pos` is enough, under the open sky or
+    /// a tree. This answers for most plants without a search.
+    fn is_lit_from_above(&self, blocks: &BlockTable, (x, y, z): Pos, level: u8) -> bool {
+        let mut wanted = level;
+        for y in y.. {
+            if self.sees_sky(blocks, (x, y, z)) {
+                return true;
+            }
+            let here = self.store.block(x, y, z);
+            let Some(here) = here.and_then(|state| u16::try_from(state).ok()) else {
+                return false;
+            };
+            // Blocks with a shape may close a face: the search knows which.
+            wanted += blocks.opacity(here).max(1);
+            if wanted > FULL || blocks.occlusion(here).is_shaped() {
+                return false;
             }
         }
         false

@@ -71,10 +71,10 @@ impl Game {
             }
             return;
         }
-        if !self.is_lit(up(pos), GROWTH_LIGHT) {
-            return;
-        }
         let name = split_state(key).0;
+        // Most grass has no place to go, so its light, which costs more to
+        // find out, is only asked for once there is one.
+        let mut is_lit = None;
         for _ in 0..TURF_TRIES {
             let mut around = |count: u32| self.random.next_int_bounded(count) as i32;
             let at = (
@@ -84,6 +84,9 @@ impl Game {
             );
             if self.name_at(at) != "minecraft:dirt" || !self.turf_lives(at) {
                 continue;
+            }
+            if !*is_lit.get_or_insert_with(|| self.is_lit(up(pos), GROWTH_LIGHT)) {
+                return;
             }
             let snowy = matches!(
                 self.name_at(up(at)),

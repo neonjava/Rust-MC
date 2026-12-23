@@ -7,8 +7,10 @@
 //! changed since they were last saved, unloading of saved columns nobody
 //! views.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
+
+use rustc_hash::FxHashMap;
 
 use super::column::{Column, SavedTick};
 use super::workers::{ChunkWorkers, encode};
@@ -71,7 +73,9 @@ fn around((x, z): (i32, i32)) -> impl Iterator<Item = (i32, i32)> {
 
 /// Loaded columns and pending requests.
 pub struct ChunkStore {
-    columns: HashMap<(i32, i32), Stored>,
+    /// With a plain fast hash: only chunks around players are in it, so nobody
+    /// can choose keys that collide.
+    columns: FxHashMap<(i32, i32), Stored>,
     requested: HashSet<(i32, i32)>,
     workers: ChunkWorkers,
     tables: Arc<RegistryTables>,
@@ -115,7 +119,7 @@ impl Relight {
 
     fn packet(
         &mut self,
-        columns: &HashMap<(i32, i32), Stored>,
+        columns: &FxHashMap<(i32, i32), Stored>,
         (x, z): (i32, i32),
     ) -> Option<Arc<Reused>> {
         let shades: [Option<Shade>; 9] = std::array::from_fn(|i| {
@@ -159,7 +163,7 @@ impl ChunkStore {
             .and_then(|blocks| Relight::new(blocks, tables.biome_count() as usize));
         Self {
             relight,
-            columns: HashMap::new(),
+            columns: FxHashMap::default(),
             requested: HashSet::new(),
             workers,
             tables,

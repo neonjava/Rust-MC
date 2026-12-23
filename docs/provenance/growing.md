@@ -78,9 +78,27 @@ official server may choose the places in another way.
 
 ## Side by side
 
-The same fields grew on both servers, but not yet for the same number of ticks. So far this
-shows that the same plants grow, spread and stop, and that no field has blocks that the
-other server lacks. A comparison of the ages after equal times is still to do.
+The same fields grew on both servers until every block had had 40 random ticks, about 45
+minutes of a normal game. The table shows the mean age, or the number of blocks.
+
+| Field | Official | RustMC |
+| --- | --- | --- |
+| Wheat, drying out | 3.67 | 3.61 |
+| Rows of carrots and wheat | 5.97, 5.98 | 5.97, 5.90 |
+| Beetroot | 2.08 | 2.04 |
+| Potatoes, dry | 2.99 | 3.13 |
+| Sweet berries | 2.98 | 2.97 |
+| Nether wart | 2.63 | 2.65 |
+| Pitcher plants | 3.48 | 3.39 |
+| Blocks of cactus, and flowers | 169, 14 | 175, 15 |
+| Blocks of bamboo | 795 | 777 |
+| Blocks of sugar cane | 611 | 604 |
+| Kelp, blocks per plant | 5.5 | 5.4 |
+| Cave vines, blocks per plant | 4.1 | 3.9 |
+
+Mushrooms, torchflowers and the spread of grass over dirt vary more from run to run. Of 728 leaves around cut trunks the
+official server kept 578 and RustMC 537 at 85 times the normal speed, at which some vanish
+before they have measured how far the trunk is.
 
 ## Our own choices
 
