@@ -68,6 +68,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [x] Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers, and fighting them
 - [x] Monsters that appear by themselves, by biome and light
 - [x] Husks, zombie villagers, drowned, strays, bogged, parched, cave spiders and young zombies
+- [x] Slimes in three sizes, in swamps and in slime chunks
 - [x] Crops, farmland, saplings and other plants that grow, with bone meal and hoes
 - [x] Bows with arrows you can collect again, and shields that stop blows, arrows and explosions
 - [x] Status effects of players, from food and commands

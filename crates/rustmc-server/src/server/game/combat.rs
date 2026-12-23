@@ -284,9 +284,11 @@ impl Game {
             id: clientbound::SOUND,
             body,
         });
+        // Loud ones are heard from farther away, quiet ones no less far.
+        let heard_within = SOUND_RANGE * f64::from(volume.max(1.0));
         for viewer in self.players.values() {
             let away: [f64; 3] = std::array::from_fn(|axis| viewer.position[axis] - pos[axis]);
-            if away.iter().map(|part| part * part).sum::<f64>() <= SOUND_RANGE * SOUND_RANGE {
+            if away.iter().map(|part| part * part).sum::<f64>() <= heard_within.powi(2) {
                 viewer.handle.send(Outgoing::Shared(Arc::clone(&pkt)));
             }
         }

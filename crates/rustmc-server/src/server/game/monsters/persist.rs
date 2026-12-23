@@ -68,6 +68,9 @@ impl Monster {
         if self.is_sheared {
             mob.other.insert(SHEARED.to_owned(), Tag::Byte(1));
         }
+        if let Some(hopper) = &self.hopper {
+            hopper.write(&mut mob.other);
+        }
         self.turning.write(self.kind, &mut mob.other);
         self.exposure.write(&mut mob.other, self.position[1]);
         mob

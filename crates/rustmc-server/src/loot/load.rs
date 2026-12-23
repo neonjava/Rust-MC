@@ -400,8 +400,16 @@ impl Loader {
             Some("minecraft:entity_properties") if self.of_mobs => {
                 let burning = serde_json::json!({ "minecraft:flags": { "is_on_fire": true } });
                 let is_victim = value.get("entity").and_then(Value::as_str) == Some("this");
-                if is_victim && value.get("predicate") == Some(&burning) {
+                let predicate = value.get("predicate").filter(|_| is_victim);
+                let size = predicate
+                    .and_then(|predicate| predicate.get("minecraft:type_specific/cube_mob"))
+                    .and_then(|slime| slime.get("size"))
+                    .and_then(Value::as_u64)
+                    .and_then(|size| u8::try_from(size).ok());
+                if predicate == Some(&burning) {
                     Condition::VictimBurns
+                } else if let Some(size) = size {
+                    Condition::VictimSize(size)
                 } else {
                     Condition::Unknown
                 }

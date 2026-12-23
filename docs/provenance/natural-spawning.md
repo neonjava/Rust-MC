@@ -21,7 +21,7 @@ group for each kind. New monsters on the plateau in 12,000 ticks at midnight:
 | Snowy plains | 3,485 | creeper 955, spider 814, zombie 741, stray 720, skeleton 174, enderman 51, witch 16, zombie villager 14 |
 | Swamp | 3,451 | creeper 886, spider 875, zombie 779, skeleton 577, bogged 254, enderman 65, witch 8, zombie villager 7 |
 
-RustMC draws from the same lists. Slimes, endermen, witches and other kinds it does not
+RustMC draws from the same lists. Endermen, witches and other kinds it does not
 have yet are drawn too and then left out, so the rest keep their share.
 
 ## Tries and groups
@@ -83,6 +83,7 @@ Those that give light, and those near a cauldron of lava, were left out: 1,108 r
 
 ## Special kinds
 
+- Slimes have rules of their own: [Slimes](slimes.md).
 - Husks, parched and strays need the open sky: none in 5,000 ticks under a roof, 680 on
   top of it. Bogged do not.
 - Drowned need water at their feet and above. In rivers 1 of 15 tries counts, elsewhere 1
@@ -111,5 +112,5 @@ to 39 ms, and 30 to 33 ms before with at most 24 monsters.
 
 ## Not done
 
-Slimes by chunk, patrols, phantoms, spawners, `spawn_costs` (Nether only), and animals,
+Patrols, phantoms, spawners, `spawn_costs` (Nether only), and animals,
 which still appear by a rule of RustMC's own.

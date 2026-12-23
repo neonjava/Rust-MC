@@ -190,7 +190,14 @@ fn rare_drops_of_mobs_need_a_player_and_fire_bakes_potatoes() {
       {"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:mushroom","condition":
         {"type":"minecraft:entity_properties","entity":"this","predicate":{"minecraft:vehicle":{}}}}]}]}"##;
     for (by_player, burns) in [(false, false), (true, false), (true, true)] {
-        let drops = deaths(zombie, Death { by_player, burns });
+        let drops = deaths(
+            zombie,
+            Death {
+                by_player,
+                burns,
+                size: None,
+            },
+        );
         let count = |item: &str, smelted| {
             let key = (format!("minecraft:{item}"), None, smelted);
             drops.get(&key).copied().unwrap_or(0)
@@ -215,6 +222,7 @@ fn arrows_of_mobs_keep_their_potion() {
     let death = Death {
         by_player: false,
         burns: false,
+        size: None,
     };
     let slowness = Some("minecraft:slowness".to_owned());
     let key = ("minecraft:tipped_arrow".to_owned(), slowness, false);
@@ -230,7 +238,14 @@ fn alternatives_without_a_match_let_the_next_one_try() {
     for (by_player, item) in [(true, "minecraft:a"), (false, "minecraft:b")] {
         let burns = false;
         let key = (item.to_owned(), None, false);
-        let all = deaths(table, Death { by_player, burns });
+        let all = deaths(
+            table,
+            Death {
+                by_player,
+                burns,
+                size: None,
+            },
+        );
         assert_eq!(all, BTreeMap::from([(key, 4_000)]));
     }
 }

@@ -34,6 +34,8 @@ const META_SKELETON_TURNS: u8 = 16;
 const META_SHEARED: u8 = 16;
 /// Whether a zombie becomes a drowned, which makes it shake.
 const META_ZOMBIE_TURNS: u8 = 18;
+/// The size of a slime, which clients take for 1 if they are not told.
+const META_SIZE: u8 = 18;
 /// Flags of a mob, one of which says that it is angry.
 const META_MOB_FLAGS: u8 = 15;
 const FLAG_ANGRY: u8 = 0x04;
@@ -99,6 +101,11 @@ pub(super) fn monster_metadata_packet(mob: &Monster) -> Packet {
             _ => META_ZOMBIE_TURNS,
         };
         put_flag(place, mob.turning.shakes());
+    }
+    if let Some(hopper) = mob.hopper.as_ref().filter(|hopper| !hopper.is_tiny()) {
+        body.push(META_SIZE);
+        put_varint(META_TYPE_VARINT, &mut body);
+        put_varint(u32::from(hopper.size), &mut body);
     }
     if let Some(villager) = &mob.villager {
         villager.put_entries(&mut body);

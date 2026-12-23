@@ -103,7 +103,11 @@ impl Prey {
 
     /// Where its eyes are, which the monster looks at.
     pub fn eyes(&self) -> [f64; 3] {
-        let [x, y, z] = self.feet;
+        Self::eyes_above(self.feet)
+    }
+
+    /// The eyes of a player whose feet are there.
+    pub fn eyes_above([x, y, z]: [f64; 3]) -> [f64; 3] {
         [x, y + EYE_HEIGHT, z]
     }
 }
@@ -156,6 +160,7 @@ impl Monster {
                 Family::Skeleton => true,
                 Family::Spider => self.on_ground,
                 Family::Creeper => !self.swelling,
+                Family::Slime => !self.is_tiny_slime(),
             };
         self.meta_dirty |= is_angry != self.is_angry;
         self.is_angry = is_angry;
@@ -244,6 +249,7 @@ impl Game {
             return None;
         }
         let mut in_range: Vec<Prey> = players.iter().filter_map(near).collect();
+        in_range.retain(|prey| !mob.overlooks(prey.feet));
         in_range.sort_unstable_by(|a, b| a.distance.total_cmp(&b.distance));
         let prey = in_range
             .into_iter()

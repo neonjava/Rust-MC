@@ -39,6 +39,12 @@ const LAVA_SINKS: f64 = 0.02;
 /// adds its value times the second to its speed in a tick when it swims.
 const WALK: f64 = 0.98 / 0.454;
 const SWIM: f64 = 0.02 * 0.98;
+/// The way, as on land, of a mob that adds `push` to its speed in a tick when it
+/// swims.
+pub(in crate::server::game) fn way_to_swim(push: f64) -> f64 {
+    WALK * (push / SWIM).powi(2)
+}
+
 /// Bodies do not touch what is this near to their sides.
 const TOUCH: f64 = 1.0e-3;
 

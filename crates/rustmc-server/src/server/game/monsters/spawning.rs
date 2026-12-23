@@ -13,7 +13,7 @@
 //! Done: the kinds and groups of each biome (`lists`), the ground, room and light
 //! they need (`place`), the distances to players and to the spawn of the world, and
 //! the limits.
-//! TODO: slimes by chunk, patrols and phantoms, spawners; animals still appear by
+//! TODO: patrols and phantoms, spawners; animals still appear by
 //! their own rule (`animals.rs`).
 //!
 //! Sources: measurements on the official Java 26.3 server; minecraft.wiki
@@ -21,6 +21,7 @@
 
 pub mod lists;
 pub(in crate::server::game) mod place;
+mod slimes;
 mod start;
 
 use rustc_hash::FxHashMap;

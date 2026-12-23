@@ -2,7 +2,7 @@
 //!
 //! Why: a husk is a zombie in most ways. One table with a family for each kind
 //! keeps the behaviour in one place and the differences in another.
-//! Done: the four first monsters and their relatives.
+//! Done: the four first monsters and their relatives, and slimes.
 //! TODO: the higher step of drowned (one block), that they swim, their tridents;
 //! giants and wither skeletons.
 //!
@@ -23,6 +23,7 @@ pub(in crate::server::game) enum Family {
     Skeleton,
     Spider,
     Creeper,
+    Slime,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -38,6 +39,7 @@ pub enum MonsterKind {
     Bogged,
     Parched,
     CaveSpider,
+    Slime,
 }
 
 /// Half the width, the height, and the height of the eyes.
@@ -262,13 +264,32 @@ static TRAITS: [Traits; MonsterKind::ALL.len()] = [
         voice: voice!("spider"),
         bow: None,
     },
+    Traits {
+        name: "Slime",
+        id: "minecraft:slime",
+        spawn_egg: "minecraft:slime_spawn_egg",
+        family: Family::Slime,
+        // Those of the smallest; `hopping` makes the others of them.
+        health: 1.0,
+        size: (0.26, 0.52, 0.325),
+        young: None,
+        burns_by_day: false,
+        stands_frost: false,
+        voice: Voice {
+            ambient: None,
+            step: None,
+            hurt: "minecraft:entity.slime.hurt",
+            death: "minecraft:entity.slime.death",
+        },
+        bow: None,
+    },
 ];
 
 /// How much faster young ones are.
 const YOUNG_PACE: f64 = 1.5;
 
 impl MonsterKind {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Zombie,
         Self::Skeleton,
         Self::Spider,
@@ -280,6 +301,7 @@ impl MonsterKind {
         Self::Bogged,
         Self::Parched,
         Self::CaveSpider,
+        Self::Slime,
     ];
 
     fn traits(self) -> &'static Traits {
@@ -324,7 +346,10 @@ impl MonsterKind {
 
     /// Whether it stays up in water. Others sink.
     pub(super) fn floats(self) -> bool {
-        matches!(self.family(), Family::Spider | Family::Creeper)
+        matches!(
+            self.family(),
+            Family::Spider | Family::Creeper | Family::Slime
+        )
     }
 
     /// Whether it goes up walls.
@@ -359,6 +384,8 @@ impl MonsterKind {
             Family::Skeleton => (0.25, 1.0),
             Family::Spider => (0.3, 0.8),
             Family::Creeper => (0.25, 0.8),
+            // It hops: `hopping`.
+            Family::Slime => (0.0, 0.0),
         };
         let attribute = if is_young {
             attribute * YOUNG_PACE

@@ -20,13 +20,13 @@ use super::Game;
 use super::fluids::FluidKind;
 use super::movement::room::{Blocks, Room, walls_in};
 use super::movement::{STEP, WorldBlocks};
-pub(super) use wet::Wet;
+pub(super) use wet::{Wet, way_to_swim};
 
 /// Blocks per tick that a falling mob gains, and the share it keeps.
 const GRAVITY: f64 = 0.08;
 const DRAG: f64 = 0.98;
 /// The speed a jump starts with.
-const JUMP: f64 = 0.42;
+pub(super) const JUMP: f64 = 0.42;
 /// The height of a jump over a block, and what a mob must gain by it.
 const JUMP_HEIGHT: f64 = 1.0;
 /// How fast it jumps from the ground of deep water.

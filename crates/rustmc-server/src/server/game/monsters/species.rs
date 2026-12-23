@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use super::hopping::Hopper;
 use super::hunt::Hunt;
 use super::kinds::MonsterKind;
 use super::turning::Turning;
@@ -16,6 +17,10 @@ use crate::server::game::harm::{Exposure, MobBody, Protection, Shape};
 use crate::server::game::mobs::{Mind, Pose};
 use crate::server::game::paths::{Dares, Route, Traveller, Walker};
 use crate::storage::nbt::Tag;
+
+const HOSTILE_XP_REWARD: u32 = 5;
+/// What a young one leaves instead.
+const YOUNG_XP_REWARD: u32 = 12;
 
 /// One live hostile monster entity in the world.
 #[derive(Debug, Clone)]
@@ -49,6 +54,8 @@ pub(in crate::server::game) struct Monster {
     pub is_young: bool,
     /// What a zombie villager was.
     pub villager: Option<Villager>,
+    /// The size and the hops of a slime.
+    pub hopper: Option<Hopper>,
     /// How far it is on its way to become another kind.
     pub turning: Turning,
     pub provoked_ticks: u32,
@@ -72,7 +79,12 @@ pub(in crate::server::game) struct Monster {
 impl Monster {
     /// Half its width, its height, and the height of its eyes.
     fn size(&self) -> (f64, f64, f64) {
-        self.kind.size(self.is_young)
+        let (half_width, height, eyes) = self.kind.size(self.is_young);
+        let times = self
+            .hopper
+            .as_ref()
+            .map_or(1.0, |hopper| f64::from(hopper.size));
+        (half_width * times, height * times, eyes * times)
     }
 
     /// Height of its eyes above its feet.
@@ -133,6 +145,20 @@ impl Monster {
         }
     }
 
+    pub fn max_health(&self) -> f32 {
+        let slime = self.hopper.as_ref().map(Hopper::health);
+        slime.unwrap_or(self.kind.max_health())
+    }
+
+    /// The experience it leaves.
+    pub(super) fn reward(&self) -> u32 {
+        match &self.hopper {
+            Some(hopper) => u32::from(hopper.size),
+            None if self.is_young => YOUNG_XP_REWARD,
+            None => HOSTILE_XP_REWARD,
+        }
+    }
+
     pub fn is_alive(&self) -> bool {
         self.dying_ticks.is_none() && self.health > 0.0
     }
@@ -187,6 +213,7 @@ impl Monster {
             is_sheared: false,
             is_young: false,
             villager: None,
+            hopper: Hopper::of(kind, &BTreeMap::new(), 0.0),
             turning: Turning::default(),
             provoked_ticks: 0,
             hunt: Hunt::default(),

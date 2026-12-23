@@ -26,13 +26,18 @@ const WORST: f64 = 0.25;
 /// How full the moon is on each of its days.
 const MOON: [f64; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
 
+/// How full the moon is, from 0 to 1.
+pub(super) fn fullness_of_moon(day_time: u64) -> f64 {
+    let phase = (day_time / TICKS_PER_DAY) % MOON.len() as u64;
+    MOON[phase as usize]
+}
+
 /// How dangerous a world is after `day_time` ticks, from 0 to 6.75: the
 /// regional difficulty of a place where no player has been for long.
 pub(super) fn danger(difficulty: Difficulty, day_time: u64) -> f64 {
     let since = day_time.saturating_sub(EASY_DAYS * TICKS_PER_DAY);
     let age = (since as f64 / WORST_AFTER).min(WORST);
-    let phase = (day_time / TICKS_PER_DAY) as usize % MOON.len();
-    let moon = (MOON[phase] * WORST).min(age);
+    let moon = (fullness_of_moon(day_time) * WORST).min(age);
     let step = f64::from(difficulty.id());
     let place = if difficulty == Difficulty::Easy {
         moon / 2.0

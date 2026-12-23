@@ -17,7 +17,7 @@
 //! loot, and `5 XP` orb drops.
 //! Kept in the world's entity files (`entity_files`). What the world does to
 //! them, sunlight among it: `harm::mobs`.
-//! Whom they hunt and how they come near: `hunt`.
+//! Whom they hunt and how they come near: `hunt`. Slimes: `hopping`.
 //! TODO: mob heads that charged creepers leave, and monsters that ride others.
 //!
 //! Sources: entity type IDs (`zombie=154`, `skeleton=118`, `spider=127`,
@@ -29,6 +29,7 @@
 mod afflict;
 mod archer;
 mod despawn;
+mod hopping;
 mod hunt;
 mod kinds;
 mod packets;
@@ -44,6 +45,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use afflict::effect_of_hit;
+use hopping::Hopper;
 use hunt::Hunt;
 use kinds::Family;
 pub use kinds::MonsterKind;
@@ -111,10 +113,6 @@ const CREEPER_EXPLOSION_RADIUS: f32 = 3.0;
 const CHARGED_FACTOR: f32 = 2.0;
 /// How far a monster without a target looks for a way.
 const WANDER_RANGE: f64 = 16.0;
-const HOSTILE_XP_REWARD: u32 = 5;
-
-/// What a young one leaves instead.
-const YOUNG_XP_REWARD: u32 = 12;
 /// The chance that a new zombie is a young one.
 const YOUNG_CHANCE: f32 = 0.05;
 
@@ -140,6 +138,11 @@ impl Game {
         }
         if kind == MonsterKind::ZombieVillager {
             self.new_villager(position).write(&mut mob.other);
+        }
+        if kind.family() == Family::Slime {
+            let (name, size) = hopping::new_size(&mut self.random);
+            mob.other.insert(name, size);
+            mob.health = Hopper::of(kind, &mob.other, yaw)?.health();
         }
         let entity_id = self.add_monster(kind, mob, None)?;
         self.entity_work
@@ -188,6 +191,7 @@ impl Game {
             is_sheared: kind == MonsterKind::Bogged && is_set(persist::SHEARED),
             is_young: kind.has_young() && is_set(persist::YOUNG),
             villager: (kind == MonsterKind::ZombieVillager).then(|| Villager::read(&mob.other)),
+            hopper: Hopper::of(kind, &mob.other, mob.yaw),
             turning: Turning::of(kind, &mob.other),
             provoked_ticks: 0,
             hunt: Hunt::new(kind),
@@ -304,11 +308,14 @@ impl Game {
         let killed = mob.health <= 0.0;
         let pos = mob.position;
         let (kind, is_young) = (mob.kind, mob.is_young);
+        let voices = [true, false].map(|wet| (mob.hurt_sound(wet), mob.death_sound(wet)));
         let eyes = mob.eyes();
         let death = Death {
             by_player: mob.provoked_ticks > PROVOKED_TICKS - REMEMBERED_TICKS,
             burns: mob.exposure.is_burning(),
+            size: mob.hopper.as_ref().map(|hopper| hopper.size),
         };
+        let (volume, reward) = (mob.volume(), mob.reward());
         if killed {
             mob.dying_ticks = Some(DEATH_REMOVE_TICKS);
             mob.swelling = false;
@@ -328,14 +335,14 @@ impl Game {
             }
             _ => {}
         }
-        let in_water = self.is_wet_at(eyes);
+        let (hurt, death_cry) = voices[usize::from(!self.is_wet_at(eyes))];
         let high = pitch(is_young, &mut self.random);
         if killed {
-            self.play_monster_sound(pos, kind.death_sound(in_water), 1.0, high);
+            self.play_monster_sound(pos, death_cry, volume, high);
             self.broadcast_monster_event(entity_id, ENTITY_EVENT_DEATH);
-            self.drop_monster_loot((kind, is_young), death, pos);
+            self.drop_monster_loot(kind, reward, death, pos);
         } else if fresh {
-            self.play_monster_sound(pos, kind.hurt_sound(in_water), 1.0, high);
+            self.play_monster_sound(pos, hurt, volume, high);
         }
         Some(killed)
     }
@@ -382,7 +389,7 @@ impl Game {
 
         let ids: Vec<i32> = self.monsters.keys().copied().collect();
         let mut to_remove = Vec::new();
-        let mut melee_hits: Vec<(ConnectionId, i32, [f64; 3], MonsterKind)> = Vec::new();
+        let mut melee_hits: Vec<(ConnectionId, i32, [f64; 3], MonsterKind, f32)> = Vec::new();
         let mut shots: Vec<Shot> = Vec::new();
         let mut explosions: Vec<(i32, [f64; 3])> = Vec::new();
         let mut sounds: Vec<([f64; 3], &'static str, f32, f32)> = Vec::new();
@@ -402,6 +409,7 @@ impl Game {
             self.entity_work.note_age(chunk);
             if let Some(left) = mob.dying_ticks {
                 if left <= 1 {
+                    self.split_slime(&mob);
                     to_remove.push(eid);
                     continue;
                 }
@@ -422,8 +430,23 @@ impl Game {
             }
 
             let prey = self.prey_of(&mut mob, &targets, night);
+            if let Some(hopper) = &mob.hopper {
+                let damage = hopper.damage(difficulty);
+                let volume = hopper.volume();
+                let before = mob.position;
+                let hopped = self.tick_slime(&mut mob, prey.as_ref(), &targets);
+                for player in hopped.hit {
+                    melee_hits.push((player, eid, mob.position, mob.kind, damage));
+                }
+                for (sound, high) in hopped.sounds {
+                    sounds.push((mob.position, sound, volume, high));
+                }
+                self.put_back(mob, before);
+                stepped.push((eid, before));
+                continue;
+            }
             let deepest = if prey.is_some() {
-                drop_dared(mob.health, mob.kind.max_health())
+                drop_dared(mob.health, mob.max_health())
             } else {
                 EASY_DROP
             };
@@ -442,7 +465,8 @@ impl Game {
                         let reaches = mob.reaches(prey.feet);
                         if reaches && mob.attack_cooldown == 0 && mob.hunt.sees {
                             mob.attack_cooldown = MELEE_COOLDOWN_TICKS;
-                            melee_hits.push((prey.id, eid, mob.position, mob.kind));
+                            let damage = mob.kind.melee_damage(difficulty);
+                            melee_hits.push((prey.id, eid, mob.position, mob.kind, damage));
                         }
                         // It steps up to its prey with each hit, and is pushed
                         // back until the next. Behind a corner it walks on.
@@ -466,6 +490,8 @@ impl Game {
                         }
                         shots.extend(self.aim_bow(&mut mob, prey.id, prey.distance));
                     }
+                    // It never comes here: `hopping`.
+                    Family::Slime => comes = false,
                     Family::Creeper => {
                         if !mob.swelling && prey.distance <= CREEPER_IGNITE_RANGE {
                             mob.swelling = true;
@@ -557,22 +583,18 @@ impl Game {
             {
                 sounds.push((mob.position, step, STEP_VOLUME, 1.0));
             }
-            let next = mob.chunk();
-            if !self.store.is_loaded(next) {
-                // It waits at the edge until there is ground to step on.
-                mob.position = before;
-            } else if next != chunk {
-                self.entity_work.note_crossing(eid, chunk, next);
-            }
+            self.put_back(mob, before);
             stepped.push((eid, before));
-            self.monsters.insert(eid, mob);
         }
         self.harm_mobs(&stepped);
 
-        for (player, eid, pos, kind) in melee_hits {
-            let damage = kind.melee_damage(difficulty);
+        for (player, eid, pos, kind, damage) in melee_hits {
             let cause = Cause::Mob(kind.display_name());
             let hurt = self.damage_player_from_entity(player, damage, eid, pos, None, cause);
+            if hurt && kind.family() == Family::Slime {
+                let high = pitch(false, &mut self.random);
+                self.play_monster_sound(pos, "minecraft:entity.slime.attack", 1.0, high);
+            }
             if hurt && let Some((effect, how)) = effect_of_hit(kind, difficulty, self.day_time) {
                 self.give_effect(player, effect, how);
             }
@@ -595,6 +617,18 @@ impl Game {
         }
 
         self.track_monsters();
+    }
+
+    /// Puts a monster that was `before` its step into the world again.
+    fn put_back(&mut self, mut mob: Monster, before: [f64; 3]) {
+        let (chunk, next) = (chunk_of(before[0], before[2]), mob.chunk());
+        if !self.store.is_loaded(next) {
+            // It waits at the edge until there is ground to step on.
+            mob.position = before;
+        } else if next != chunk {
+            self.entity_work.note_crossing(mob.entity_id, chunk, next);
+        }
+        self.monsters.insert(mob.entity_id, mob);
     }
 
     /// Lightning charges a creeper for good.
@@ -714,22 +748,12 @@ impl Game {
     }
 
     /// What a monster leaves that died at `pos`.
-    fn drop_monster_loot(
-        &mut self,
-        (kind, is_young): (MonsterKind, bool),
-        death: Death,
-        pos: [f64; 3],
-    ) {
+    fn drop_monster_loot(&mut self, kind: MonsterKind, reward: u32, death: Death, pos: [f64; 3]) {
         if !self.game_rules.is_on(GameRule::MobDrops) {
             return;
         }
         let at = [pos[0], pos[1] + 0.5, pos[2]];
         if death.by_player {
-            let reward = if is_young {
-                YOUNG_XP_REWARD
-            } else {
-                HOSTILE_XP_REWARD
-            };
             self.spawn_xp_orbs(at, reward);
         }
         let tables = self.loot.as_ref();

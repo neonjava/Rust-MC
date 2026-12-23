@@ -8,7 +8,7 @@
 //!
 //! Done: whole tops except glass, leaves and a few others; no wires, rails and
 //! plates at the feet; no light from blocks; the light of the sky by chance;
-//! open sky for husks, strays and parched; water for drowned.
+//! open sky for husks, strays and parched; water for drowned. Slimes: `slimes`.
 
 use rustc_hash::FxHashMap;
 
@@ -22,10 +22,10 @@ use crate::server::placement::surfaces::{Grip, holds};
 use crate::server::placement::{Face, parse_state_key};
 use crate::vanilla::feature::BlockTags;
 
-type Pos = (i32, i32, i32);
+pub(super) type Pos = (i32, i32, i32);
 
 /// The light under the open sky by day.
-const FULL: u8 = 15;
+pub(super) const FULL: u8 = 15;
 /// What is left of it in a thunderstorm, at any hour.
 const STORMY: u8 = 5;
 /// The light from above has to stay below one of this many, by chance.
@@ -33,6 +33,9 @@ const SKY_CHANCES: u32 = 32;
 /// The light that counts at this hour has to be at most one of 0 to 7, by chance:
 /// `monster_spawn_light_level` of the Overworld.
 const LIGHT_CHANCES: u32 = 8;
+
+/// The size of the largest slimes that appear by themselves.
+const LARGE_SLIME: f64 = 4.0;
 
 /// Drowned appear in rivers once in this many tries, and elsewhere more rarely and
 /// only this far below the sea level.
@@ -127,7 +130,11 @@ impl Game {
         has_place
             && self.has_room(kind, pos)
             && (!needs_sky(kind) || self.is_under_sky(pos))
-            && self.is_dark_this_time(pos)
+            && if kind == MonsterKind::Slime {
+                self.is_slime_place(pos)
+            } else {
+                self.is_dark_this_time(pos)
+            }
     }
 
     fn is_drowned_water(&mut self, (x, y, z): Pos) -> bool {
@@ -149,7 +156,13 @@ impl Game {
     fn has_room(&mut self, kind: MonsterKind, (x, y, z): Pos) -> bool {
         let (half_width, height, _) = kind.size(false);
         let feet = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
-        let room = Room::of_body(feet, half_width, height);
+        // A slime needs the room of a large one, whatever its size will be.
+        let times = if kind == MonsterKind::Slime {
+            LARGE_SLIME
+        } else {
+            1.0
+        };
+        let room = Room::of_body(feet, half_width * times, height * times);
         let cells = |from: f64, to: f64| (from.floor() as i32)..=(to.floor() as i32);
         let is_wet = kind != MonsterKind::Drowned
             && cells(feet[0] - half_width, feet[0] + half_width).any(|x| {
@@ -173,13 +186,18 @@ impl Game {
             .any(|wall| wall.overlaps(&room))
     }
 
-    /// Whether it is dark enough at `pos` this time.
-    fn is_dark_this_time(&mut self, pos: Pos) -> bool {
-        let now = if self.weather.is_thundering() {
+    /// The light under the open sky as it counts for monsters.
+    pub(super) fn light_now(&self) -> u8 {
+        if self.weather.is_thundering() {
             STORMY
         } else {
             self.sky_light()
-        };
+        }
+    }
+
+    /// Whether it is dark enough at `pos` this time.
+    fn is_dark_this_time(&mut self, pos: Pos) -> bool {
+        let now = self.light_now();
         // Both chances ask for the light of the sky at `pos` before the hour takes
         // its part away; the stricter one decides.
         let by_sky = self.random.next_int_bounded(SKY_CHANCES) as u8;

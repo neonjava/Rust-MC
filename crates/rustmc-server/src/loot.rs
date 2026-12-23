@@ -14,7 +14,7 @@
 //! formulas) and `explosion_decay` modifiers; constant, uniform and binomial
 //! numbers. For mobs also weighted entries, tables inside tables,
 //! `killed_by_player`, `random_chance_with_enchanted_bonus`, whether the mob
-//! burns, `furnace_smelt` and `set_potion`.
+//! burns and how large it is, `furnace_smelt` and `set_potion`.
 //! TODO: what a mob rides, who killed it, its colour and size: such entries
 //! drop nothing. Looting adds nothing yet (`enchanted_count_increase`).
 //! TODO: `copy_components` and `copy_state` (block-entity data and states
@@ -104,6 +104,8 @@ pub enum Condition {
     KilledByPlayer,
     /// The mob burns.
     VictimBurns,
+    /// The mob had this size.
+    VictimSize(u8),
     /// About something RustMC does not know of a mob yet: never true.
     Unknown,
     Inverted(Box<Condition>),
@@ -198,6 +200,8 @@ pub type Neighbour<'a> = dyn Fn((i32, i32, i32)) -> Option<BlockState> + 'a;
 pub struct Death {
     pub by_player: bool,
     pub burns: bool,
+    /// How large it was, if it comes in sizes.
+    pub size: Option<u8>,
 }
 
 /// Items that a table drops.
@@ -270,6 +274,7 @@ impl Condition {
             Self::EntityPresent => context.by_entity,
             Self::KilledByPlayer => context.death.is_some_and(|death| death.by_player),
             Self::VictimBurns => context.death.is_some_and(|death| death.burns),
+            Self::VictimSize(size) => context.death.and_then(|death| death.size) == Some(*size),
             Self::Unknown => false,
             Self::MatchBlock { block, state } => {
                 block == context.block
