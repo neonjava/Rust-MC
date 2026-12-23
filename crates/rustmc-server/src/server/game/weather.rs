@@ -213,7 +213,7 @@ impl Weather {
 
     /// Changes the weather for `ticks`, or for as long as it would last by
     /// itself.
-    fn set(&mut self, kind: WeatherKind, ticks: Option<u32>, random: &mut RandomSource) {
+    pub(super) fn set(&mut self, kind: WeatherKind, ticks: Option<u32>, random: &mut RandomSource) {
         let mut time = |usual| ticks.unwrap_or_else(|| random_time(usual, random));
         self.clocks = match kind {
             WeatherKind::Clear => WeatherData {

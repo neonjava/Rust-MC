@@ -40,6 +40,8 @@ pub struct Climate {
     /// The `frozen` modifier: patches of warmer water.
     pub frozen: bool,
     pub precipitation: bool,
+    /// The attribute `increased_fire_burnout`.
+    pub is_damp: bool,
 }
 
 /// What a feature works with while it is drawn.

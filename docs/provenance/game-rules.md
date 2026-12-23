@@ -39,6 +39,7 @@ official server, with each rule off and on.
 | `respawn_radius` | nobody appears further from the spawn, sideways, than this many blocks |
 | `natural_health_regeneration` | off: no healing from food, and on Peaceful neither health nor food come back |
 | `pvp` | off: a blow of a player does no damage to another |
+| `fire_spread_radius_around_player` | how near a player must be for fire to be alive; see [Fire](fire.md) |
 | `drowning_damage`, `fall_damage`, `fire_damage`, `freeze_damage` | off: players take none; `fire_damage` includes magma blocks. Mobs still take fall damage |
 | `mob_drops` | off: a killed cow leaves neither items nor experience |
 | `block_drops` | off: a broken block leaves nothing, but what a chest holds is still dropped |
@@ -67,7 +68,7 @@ belong together is from minecraft.wiki `Farmland`.
 - `log_admin_commands` decides whether commands of players are logged. The official server
   logs their replies.
 - `gamerule` with a rule that does nothing yet says so. These are `limited_crafting` (only
-  told to clients) and the 29 others whose subject RustMC does not have, such as raids,
+  told to clients) and the 28 others whose subject RustMC does not have, such as raids,
   portals, TNT and command blocks.
 
 ## The file

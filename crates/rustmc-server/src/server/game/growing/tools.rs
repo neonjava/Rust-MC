@@ -66,7 +66,8 @@ const OLDEST_CROP: u8 = 7;
 const RIPE_PROPAGULE: u8 = 4;
 
 impl Game {
-    /// Uses bone meal, a hoe or a shovel on the clicked block. Returns whether
+    /// Uses bone meal, a hoe, a shovel or something that lights fires on the
+    /// clicked block. Returns whether
     /// it did anything; the click is acknowledged then.
     pub(in crate::server::game) fn tend(
         &mut self,
@@ -98,6 +99,11 @@ impl Game {
             self.till(id, action.pos, face)
         } else if item.ends_with("_shovel") {
             self.flatten(id, action.pos, face)
+        } else if matches!(
+            item.as_str(),
+            "minecraft:flint_and_steel" | "minecraft:fire_charge"
+        ) {
+            self.light_by_hand(id, action.pos, face, &item)
         } else {
             false
         };
@@ -108,7 +114,10 @@ impl Game {
             player.acknowledge(action.sequence);
         }
         if survival {
-            if item == "minecraft:bone_meal" {
+            if matches!(
+                item.as_str(),
+                "minecraft:bone_meal" | "minecraft:fire_charge"
+            ) {
                 if let Some(player) = self.players.get_mut(&id) {
                     let before = player.slots();
                     // The slot was just read, so there is one to take.

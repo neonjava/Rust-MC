@@ -119,7 +119,7 @@ pub(super) fn number(key: &str, property: &str) -> Option<u8> {
 }
 
 /// `key` with some properties changed.
-fn changed(key: &str, updates: &[(&str, &str)]) -> String {
+pub(super) fn changed(key: &str, updates: &[(&str, &str)]) -> String {
     let (base, props) = split_state(key);
     with_props(base, props, updates)
 }
@@ -213,6 +213,7 @@ impl Game {
             Grower::Mushroom => self.spread_mushroom(pos, &key),
             Grower::Leaves => self.rot_leaves(pos, state),
             Grower::Snow | Grower::Ice => self.melt(pos, grower),
+            Grower::Lava => self.light_by_lava(pos),
         }
     }
 

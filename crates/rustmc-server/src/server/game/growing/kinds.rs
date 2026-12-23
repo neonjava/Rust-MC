@@ -41,6 +41,8 @@ pub(in crate::server::game) enum Grower {
     /// Layers of snow, which melt.
     Snow,
     Ice,
+    /// Lava, which lights what is near it.
+    Lava,
 }
 
 /// Distance at which leaves have no trunk any more.
@@ -62,6 +64,7 @@ impl Grower {
             "farmland" => Self::Farmland,
             "snow" => Self::Snow,
             "ice" => Self::Ice,
+            "lava" => Self::Lava,
             "sugar_cane" => Self::Cane,
             "cactus" => Self::Cactus,
             "bamboo_sapling" => Self::BambooShoot,

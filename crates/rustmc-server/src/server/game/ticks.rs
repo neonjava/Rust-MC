@@ -451,6 +451,10 @@ impl Game {
         self.reshape_neighbours(pos);
         self.mend_plants(pos);
         self.cover_ground(pos);
+        self.mend_fire(pos);
+        for (dx, dy, dz) in NEIGHBORS {
+            self.mend_fire((pos.0 + dx, pos.1 + dy, pos.2 + dz));
+        }
         self.react_lava_with_water(pos);
         self.react_concrete_powder_with_water(pos);
         for (dx, dy, dz) in NEIGHBORS {
@@ -475,6 +479,9 @@ impl Game {
         };
         if let Some((fluid, delay)) = fluid_tick_for_state(&name) {
             self.schedule_fluid_tick(pos, fluid, delay, NORMAL_PRIORITY);
+        }
+        if name.starts_with(super::fire::FIRE) {
+            self.schedule_fire(pos);
         }
         if let Some((block, delay)) = block_tick_for_state(&name) {
             self.schedule_block_tick(pos, block, delay, NORMAL_PRIORITY);
@@ -506,7 +513,9 @@ impl Game {
     }
 
     fn run_block_tick(&mut self, scheduled: ScheduledTick) {
-        if self
+        if scheduled.target == super::fire::FIRE {
+            self.tick_fire(scheduled.pos);
+        } else if self
             .block_tags
             .contains("minecraft:leaves", &scheduled.target)
         {

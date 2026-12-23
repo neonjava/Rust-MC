@@ -34,6 +34,7 @@ pub mod effects;
 mod entity_files;
 mod explosion;
 mod falling;
+mod fire;
 mod fluids;
 mod furnaces;
 mod game_rules;
@@ -266,6 +267,8 @@ pub struct Game {
     resting_heights: falling::heights::RestingHeights,
     /// Which blocks grow as time passes, and which chunks do now.
     growers: growing::Growers,
+    /// How each block state burns.
+    burning: fire::BurningTable,
     growing: growing::Growing,
     block_shapes: explosion::shapes::Shapes,
     ticks: ticks::ScheduledTicks,
@@ -359,6 +362,7 @@ impl Game {
             profiles: rules.profiles,
             chat_keys: None,
             items: rules.items,
+            burning: fire::BurningTable::new(&source.tables, &rules.block_tags),
             block_tags: rules.block_tags,
             wall_shapes: movement::WallShapes::of_players(),
             mob_walls: movement::WallShapes::of_mobs(),

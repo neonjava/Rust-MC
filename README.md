@@ -23,8 +23,9 @@ Minecraft Java 26.3 client, no mods needed.
 | **Items** | The full inventory, crafting with the recipe book, chests, barrels and furnaces |
 | **Survival** | Tools that wear out, hunger and food, experience, armor slots, fall damage, lava, fire, drowning, suffocation and freezing, death and respawning, beds that skip the night |
 | **Mobs** | Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers. They walk, look, hunt and sound as on the official server and find their way around walls and dangers. Lava, fire, water, cold and falls hurt them too |
-| **Weather** | Rain, thunderstorms, snow that settles and water that freezes; rain waters farms and puts out fires on players and mobs |
-| **Game rules** | `/gamerule` with all 58 rules of 26.3; 28 take effect so far, the others are kept with the world |
+| **Weather** | Rain, thunderstorms, snow that settles and water that freezes; rain waters farms and puts out fires |
+| **Fire** | Spreads, burns wood, wool and plants and goes out as in the official game; lit by lava, flint and steel and fire charges |
+| **Game rules** | `/gamerule` with all 58 rules of 26.3; 29 take effect so far, the others are kept with the world |
 | **Farming** | Crops, trees, bamboo, kelp and other plants grow; bone meal, hoes and wet farmland work |
 | **Effects** | Poison, speed, regeneration and the other status effects, from food and commands; no potions yet |
 | **Fighting** | Swords and axes, bows whose arrows can be collected again, and shields that an axe knocks down |

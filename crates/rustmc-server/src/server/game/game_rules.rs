@@ -132,7 +132,7 @@ const RULES: [Rule; 58] = [
     rule(GameRule::EntityDrops, "minecraft:entity_drops", SWITCH, 1, false),
     rule(GameRule::FallDamage, "minecraft:fall_damage", SWITCH, 1, true),
     rule(GameRule::FireDamage, "minecraft:fire_damage", SWITCH, 1, true),
-    rule(GameRule::FireSpreadRadiusAroundPlayer, "minecraft:fire_spread_radius_around_player", Kind::Number(-1, i32::MAX), 128, false),
+    rule(GameRule::FireSpreadRadiusAroundPlayer, "minecraft:fire_spread_radius_around_player", Kind::Number(-1, i32::MAX), 128, true),
     rule(GameRule::ForgiveDeadPlayers, "minecraft:forgive_dead_players", SWITCH, 1, false),
     rule(GameRule::FreezeDamage, "minecraft:freeze_damage", SWITCH, 1, true),
     rule(GameRule::GlobalSoundEvents, "minecraft:global_sound_events", SWITCH, 1, false),

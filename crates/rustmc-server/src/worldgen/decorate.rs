@@ -63,6 +63,8 @@ pub struct Air {
     pub temperature: f32,
     /// Whether rain or snow ever falls there.
     pub precipitation: bool,
+    /// Whether fire burns less well there.
+    pub is_damp: bool,
 }
 
 impl Air {
@@ -92,6 +94,7 @@ impl Decorator {
         Some(Air {
             temperature: frost::temperature(climate, sea_level, pos),
             precipitation: climate.precipitation,
+            is_damp: climate.is_damp,
         })
     }
 
@@ -120,6 +123,11 @@ impl Decorator {
                     .get("has_precipitation")
                     .and_then(Value::as_bool)
                     .unwrap_or(true),
+                is_damp: biome
+                    .get("attributes")
+                    .and_then(|all| all.get("minecraft:gameplay/increased_fire_burnout"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             });
             let steps = need(&biome, "features")?
                 .as_array()

@@ -128,5 +128,5 @@ before, 7.3 ms with this in clear weather and 8.1 ms in rain.
 
 ## What is missing
 
-Lightning; fire blocks that rain puts out; the light at each place for monsters that come
+Lightning; the light at each place for monsters that come
 in the dark.

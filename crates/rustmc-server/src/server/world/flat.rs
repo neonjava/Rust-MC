@@ -76,6 +76,7 @@ pub fn air((_, y, _): (i32, i32, i32)) -> Option<Air> {
     Some(Air {
         temperature: if y < COLD_FROM { 0.8 } else { 0.0 },
         precipitation: true,
+        is_damp: false,
     })
 }
 

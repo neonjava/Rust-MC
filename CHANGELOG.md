@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+- Fire is alive: it gets older, spreads to wood, wool, leaves and plants, burns them away and goes out, as fast as on the official server. It lasts on netherrack and magma, and rain puts it out. Lava lights wood near it. The game rule `fire_spread_radius_around_player` limits or stops it.
+- Flint and steel and fire charges light fires, campfires and candles, and hitting a fire puts it out with its sound.
 - Weather: rain and thunderstorms come and go as on the official server, and are saved with the world. Rain waters farmland, fills cauldrons, puts out burning players and mobs and keeps undead mobs from burning by day. Snow settles and water freezes in the cold, and both melt near lights. Storms are dark enough for monsters, and players can sleep through them.
 - `/weather clear`, `rain` and `thunder`.
-- Game rules: `/gamerule` with all 58 rules of 26.3, saved with the world as the official server saves them. 28 take effect, such as `keep_inventory`, `pvp`, `mob_griefing`, `random_tick_speed` and `players_sleeping_percentage`; for the others RustMC keeps the value and says so.
+- Game rules: `/gamerule` with all 58 rules of 26.3, saved with the world as the official server saves them. 29 take effect, such as `keep_inventory`, `pvp`, `mob_griefing`, `random_tick_speed` and `players_sleeping_percentage`; for the others RustMC keeps the value and says so.
 - Too many mobs or players in one place are hurt (`max_entity_cramming`).
 - Grass turns white under snow, and green again when it is gone.
 - Beds work: players sleep at night when no monster is near, and once everybody sleeps it becomes morning. The bed is where they come back after death, beside it at a free and safe place as on the official server. A straw bed lasts one night and is no place to come back to.

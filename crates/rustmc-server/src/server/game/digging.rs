@@ -640,6 +640,7 @@ impl Game {
         looter: Option<ConnectionId>,
     ) {
         self.on_block_broken_window(pos, state);
+        self.hiss_if_fire(pos, state);
         if let Some(id) = looter {
             let (loot_pos, loot_state) =
                 placement::loot_source(pos, state, partner, &self.source.tables);

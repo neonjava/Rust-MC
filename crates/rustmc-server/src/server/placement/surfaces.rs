@@ -199,10 +199,10 @@ fn whole(key: &str, block: &str, name: &str, props: &Props, face: Face, tags: &B
         };
     }
     // Leaves fill their cell and hold nothing.
-    if tags.contains("minecraft:leaves", block) || matches!(name, "chorus_flower" | "frosted_ice") {
+    if tags.contains("minecraft:leaves", block) || name == "chorus_flower" {
         return false;
     }
-    if is_full_block(key, tags) || matches!(name, "mud" | "soul_sand") {
+    if is_full_block(key, tags) || matches!(name, "mud" | "soul_sand" | "frosted_ice") {
         return true;
     }
     if name == "snow" && is("layers", "8") {
