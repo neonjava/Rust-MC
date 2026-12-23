@@ -229,14 +229,6 @@ fn snow_settles_once_and_whitens_the_grass_below() {
     let mut yard = Yard::in_rain();
     let grass = (8, HIGH, 8);
     yard.put(grass, "minecraft:grass_block[snowy=false]");
-    let g = &yard.game;
-    eprintln!(
-        "DBG {:?} {:?} {} {}",
-        g.store.climate((8, HIGH + 1, 8)),
-        g.key_at(grass),
-        g.is_air_at((8, HIGH + 1, 8)),
-        holds_snow_dbg(g, grass)
-    );
     yard.turns(grass, 3);
     assert_eq!(yard.at((8, HIGH + 1, 8)), "minecraft:snow[layers=1]");
     assert_eq!(yard.at(grass), "minecraft:grass_block[snowy=true]");
@@ -301,7 +293,4 @@ fn cauldrons_fill_with_what_falls() {
     ] {
         assert_eq!(filled(key, by_snow), None, "{key}");
     }
-}
-fn holds_snow_dbg(g: &Game, p: Pos) -> bool {
-    crate::server::placement::surfaces::holds_snow(g.key_at(p).unwrap(), &g.block_tags)
 }
