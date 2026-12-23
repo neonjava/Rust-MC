@@ -513,7 +513,7 @@ const PLACES: [Option<EquipmentSlot>; 6] = [
     Some(EquipmentSlot::Head),
 ];
 
-/// The item in each of [`PLACES`] whose modifiers a player has.
+/// The item in each of `PLACES` whose modifiers a player has.
 pub type Gear = [Option<Box<str>>; PLACES.len()];
 
 /// How much farther players in Creative reach, for blocks and for creatures.
