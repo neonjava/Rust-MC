@@ -199,6 +199,23 @@ fn views_that_overlap_tick_each_chunk_once() {
 }
 
 #[test]
+fn a_chunk_at_the_edge_of_the_loaded_ones_waits() {
+    let mut garden = Garden::new();
+    garden.lay(20, "minecraft:farmland[moisture=0]");
+    let mut picked_in = |chunk| {
+        let mut picked = Vec::new();
+        let game = &mut garden.game;
+        let picks = 1_000;
+        game.store
+            .pick_growing(chunk, &game.growers, picks, &mut game.random, &mut picked);
+        picked.len()
+    };
+    assert!(picked_in((0, 0)) > 0);
+    assert_eq!(picked_in((1, 0)), 0, "a chunk beside it is missing");
+    assert_eq!(picked_in((2, 0)), 0, "not loaded");
+}
+
+#[test]
 fn wheat_grows_at_the_measured_rates() {
     let mut garden = Garden::new();
     let wheat = "minecraft:wheat[age=0]";

@@ -84,7 +84,8 @@ other server lacks. A comparison of the ages after equal times is still to do.
 
 ## Our own choices
 
-- Only chunks that a player's view covers grow.
+- Only chunks that a player's view covers grow, and only once all eight around them are
+  loaded: light and water may come from there.
 - Each of them has its turn every fourth tick, with four times as many random blocks.
 - A plant's light is searched for in the seven blocks around it, instead of being kept for
   the whole world.

@@ -345,8 +345,14 @@ impl ChunkStore {
         Some(previous)
     }
 
+    /// Whether the eight chunks around `(x, z)` are loaded.
+    fn is_surrounded(&self, (x, z): (i32, i32)) -> bool {
+        (x - 1..=x + 1).all(|x| (z - 1..=z + 1).all(|z| self.columns.contains_key(&(x, z))))
+    }
+
     /// Picks `picks` random blocks in each section of a chunk and adds those
-    /// that grow to `picked`.
+    /// that grow to `picked`. A chunk waits until all chunks around it are
+    /// loaded: without them a crop would miss its light and farmland its water.
     pub(in crate::server) fn pick_growing(
         &mut self,
         position: (i32, i32),
@@ -362,6 +368,12 @@ impl ChunkStore {
         let mut sections = *stored
             .growing
             .get_or_insert_with(|| column.sections_with(|state| growers.grows(state)));
+        if sections == 0 || !self.is_surrounded(position) {
+            return;
+        }
+        let Some(Stored { column, .. }) = self.columns.get(&position) else {
+            return;
+        };
         while sections != 0 {
             let section = sections.trailing_zeros() as usize;
             sections &= sections - 1;
