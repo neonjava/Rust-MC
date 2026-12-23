@@ -7,20 +7,22 @@
 //! Measured on the official Java 26.3 server (docs/provenance/growing.md):
 //! - Bone meal ages wheat, carrots, potatoes and stems by two to five, other
 //!   plants by one. Beetroot takes it three times in four, saplings 45 times
-//!   in 100, mushrooms 40 times. It is used up whether or not it helps.
-//! - On grass it makes 128 tries. Each eighth of them walks one step further
+//!   in 100, mushrooms 40 times. It is used up even if such a chance fails.
+//! - On grass RustMC makes 128 tries, which leaves as many plants as there. Each eighth of them walks one step further
 //!   from the block, a try ends where there is no grass below it, and every
 //!   eighth plant is a flower of the biome.
 //! - A hoe or shovel works on the top and sides of ground with air above it.
 //! - Who falls on farmland tramples it with the chance of the height minus half
-//!   a block. Small mobs do not.
+//!   a block. Small mobs do not (minecraft.wiki `Farmland`,
+//!   revision 3842639).
 //!
 //! Done: everything above.
 //! TODO: bone meal on nylium, netherrack, glow lichen, dripleaves, rooted dirt,
 //! sea pickles, corals, nether fungi and the climbing vines of the Nether; axes
 //! that strip logs; dispensers.
 //!
-//! Sources: as above; the flowers are those that the official tag
+//! Sources: as above; the chances of bone meal from minecraft.wiki `Bone Meal`,
+//! revision 3874640; the flowers are those that the official tag
 //! `can_spawn_from_bone_meal` names and the biome lists.
 
 use super::{Pos, down, number, older, up, value};

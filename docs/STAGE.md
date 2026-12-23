@@ -45,7 +45,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [x] Chests, barrels, the crafting table and furnaces, saved in official chunks
 - [x] Water and lava flowing, sand and gravel falling
 - [x] Writing on signs, with dyes, glow ink and wax
-- [ ] Redstone, crops and growing trees
+- [ ] Redstone
 
 ## Survival
 
@@ -62,6 +62,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [x] Furnaces, smokers and blast furnaces that keep smelting while nobody looks
 - [x] Hunger, eating and experience
 - [x] Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers, and fighting them
+- [x] Crops, farmland, saplings and other plants that grow, with bone meal and hoes
 - [x] Bows with arrows you can collect again, and shields that stop blows, arrows and explosions
 - [ ] Enchanting, brewing, sleeping in beds and status effects
 - [ ] Villagers and every other animal and monster

@@ -10,8 +10,8 @@
 //!   that are dirt with light above.
 //! - Leaves seven blocks from a trunk vanish with their first random tick and
 //!   drop what broken leaves do.
-//! - One mushroom in 25 random ticks looks for a place near by, unless five
-//!   already grow there.
+//! - Fields of mushrooms get as full as with this rule: once in 25 random
+//!   ticks one looks for a place near by, unless five already grow there.
 //!
 //! Done: everything above.
 //! TODO: nylium, and vines.
