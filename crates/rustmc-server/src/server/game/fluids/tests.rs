@@ -336,7 +336,7 @@ fn lava_source_conversion_obeys_rule_and_mixing_makes_obsidian_cobblestone_stone
     assert_eq!(name_at(&game, (4, 11, 3)), "minecraft:lava[level=2]");
 
     // Enable lava_source_conversion -> two lava sources create a new source!
-    game.fluid_rules.lava_source_conversion = true;
+    game.game_rules.set(GameRule::LavaSourceConversion, 1);
     set_named(&mut game, (3, 11, 8), "minecraft:lava[level=0]");
     set_named(&mut game, (5, 11, 8), "minecraft:lava[level=0]");
     step_ticks(&mut game, 60);

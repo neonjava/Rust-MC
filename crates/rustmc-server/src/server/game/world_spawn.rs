@@ -7,12 +7,13 @@
 //! used. Worlds of RustMC 0.3 and earlier, which never saved it, stay where
 //! they were.
 //! Players are spread over the square around it, and compasses point at it.
-//! TODO: the game rule `respawn_radius` and `setworldspawn`.
+//! TODO: `setworldspawn`.
 //!
 //! Sources: minecraft.wiki `World spawn` (oldid 3937361: chunks within five of
 //! the place the climate search found are looked at for solid ground that is
 //! not under water); docs/provenance/world-spawn.md.
 
+use super::game_rules::GameRule;
 use std::sync::mpsc::Receiver;
 
 use super::Game;
@@ -25,16 +26,16 @@ use crate::server::placement::{Face, parse_state_key};
 use crate::server::world::column::{Column, MAX_Y};
 use crate::vanilla::feature::BlockTags;
 
-/// Blocks around the spawn that players are spread over; the official game
-/// rule `respawn_radius` has this value unless changed.
-const RESPAWN_RADIUS: i32 = 10;
+/// The most blocks around the spawn that players are spread over, whatever the
+/// game rule `respawn_radius` says: the chunks there stay loaded.
+const MOST_RADIUS: u32 = 32;
 
 /// Chunks around the one the search found that may hold the spawn instead.
 const NEARBY: i32 = 5;
 
 /// The chunks players may appear in.
-fn spawn_chunks([x, _, z]: [i32; 3]) -> impl Iterator<Item = (i32, i32)> {
-    let span = |at: i32| ((at - RESPAWN_RADIUS) >> 4)..=((at + RESPAWN_RADIUS) >> 4);
+fn spawn_chunks([x, _, z]: [i32; 3], radius: i32) -> impl Iterator<Item = (i32, i32)> {
+    let span = move |at: i32| ((at - radius) >> 4)..=((at + radius) >> 4);
     span(x).flat_map(move |cx| span(z).map(move |cz| (cx, cz)))
 }
 
@@ -61,7 +62,7 @@ impl Game {
     /// Sets the world's spawn: the saved one, or one chosen now.
     pub(super) fn settle_spawn(&mut self, events: &Receiver<Event>, later: &mut Vec<Event>) {
         if let Some(saved) = self.world_spawn {
-            self.load(spawn_chunks(saved), events, later);
+            self.load(spawn_chunks(saved, self.respawn_radius()), events, later);
             self.spawn = middle(saved);
             return;
         }
@@ -81,17 +82,24 @@ impl Game {
         let chosen = self.spawn.map(|at| at.floor() as i32);
         self.world_spawn = Some(chosen);
         self.save_level();
-        self.load(spawn_chunks(chosen), events, later);
+        self.load(spawn_chunks(chosen, self.respawn_radius()), events, later);
     }
 
     /// The chunks players may appear in. They stay loaded: somebody who joins
     /// cannot wait for them.
     pub(super) fn spawn_chunks(&self) -> Vec<(i32, i32)> {
         self.world_spawn
-            .map(spawn_chunks)
+            .map(|spawn| spawn_chunks(spawn, self.respawn_radius()))
             .into_iter()
             .flatten()
             .collect()
+    }
+
+    /// How far from the spawn players may appear.
+    fn respawn_radius(&self) -> i32 {
+        self.game_rules
+            .count(GameRule::RespawnRadius)
+            .min(MOST_RADIUS) as i32
     }
 
     /// The block compasses point at.
@@ -108,7 +116,8 @@ impl Game {
             return self.spawn;
         };
         if mode != GameMode::Adventure {
-            let around = -RESPAWN_RADIUS..=RESPAWN_RADIUS;
+            let radius = self.respawn_radius();
+            let around = -radius..=radius;
             let mut places: Vec<(i32, i32)> = around
                 .clone()
                 .flat_map(|dx| around.clone().map(move |dz| (x + dx, z + dz)))

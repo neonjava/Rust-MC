@@ -4,14 +4,18 @@
 //! stands inside the player it hits.
 //! Done: pushes between mobs and by players, a limit for dense crowds.
 //! Players are not pushed here: their own clients do that.
-//! TODO: harm in a crowd that is too dense (game rule `max_entity_cramming`).
+//! Who has too many others in the same place is hurt (`max_entity_cramming`).
 //!
 //! Sources: 42 pairs of mobs at set distances, six cows put into one place, and
 //! zombies at a player who stands still, on the official 26.3 server (docs/provenance/mob-behaviour.md).
 
+use crate::server::game::game_rules::GameRule;
 use std::collections::{BTreeMap, HashMap};
 
 use super::super::Game;
+use super::super::harm::Hazard;
+use super::super::harm::mobs::Source;
+use super::super::health::takes_damage;
 use super::super::stride::kept;
 use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
@@ -26,6 +30,9 @@ const MOB_PUSH: f64 = 2.0 * PUSH;
 const CELL: f64 = 2.0;
 /// How many others push one mob at most in a tick.
 const MOST: usize = 8;
+/// What a crowd does to one that is squeezed, in one of how many ticks.
+const SQUEEZE: f32 = 6.0;
+const SQUEEZE_CHANCE: u32 = 4;
 /// Nearer than this, two bodies have no direction to each other.
 const SAME_PLACE: f64 = 0.01;
 /// Half the width and the height of a player.
@@ -46,6 +53,16 @@ type Cells = HashMap<[i32; 2], Vec<Body>>;
 
 fn cell_of(feet: [f64; 3]) -> [i32; 2] {
     [feet[0], feet[2]].map(|part| (part / CELL).floor() as i32)
+}
+
+/// The bodies near `body` other than itself.
+fn others<'a>(cells: &'a Cells, body: &'a Body) -> impl Iterator<Item = &'a Body> {
+    let [x, z] = cell_of(body.feet);
+    (x - 1..=x + 1)
+        .flat_map(move |x| (z - 1..=z + 1).map(move |z| [x, z]))
+        .filter_map(|cell| cells.get(&cell))
+        .flatten()
+        .filter(|other| other.id != body.id)
 }
 
 impl Body {
@@ -71,13 +88,9 @@ impl Body {
 /// How each mob is pushed.
 fn pushes(cells: &Cells) -> Vec<(i32, [f64; 2])> {
     let mut all = Vec::new();
-    for ([x, z], bodies) in cells {
+    for bodies in cells.values() {
         for body in bodies.iter().filter(|body| body.is_mob) {
-            let mut near = (x - 1..=x + 1)
-                .flat_map(|x| (z - 1..=z + 1).map(move |z| [x, z]))
-                .filter_map(|cell| cells.get(&cell))
-                .flatten()
-                .filter(|other| other.id != body.id)
+            let mut near = others(cells, body)
                 .filter_map(|other| body.pushed_by(other))
                 .take(MOST)
                 .peekable();
@@ -90,7 +103,57 @@ fn pushes(cells: &Cells) -> Vec<(i32, [f64; 2])> {
     all
 }
 
+/// Whether `most` others or more, without the `dead`, are in the same place as
+/// `body`.
+fn is_squeezed(cells: &Cells, body: &Body, most: usize, dead: &[i32]) -> bool {
+    others(cells, body)
+        .filter(|other| body.pushed_by(other).is_some() && !dead.contains(&other.id))
+        .take(most)
+        .count()
+        >= most
+}
+
 impl Game {
+    /// Hurts who has too many others in the same place.
+    fn hurt_the_squeezed(&mut self, cells: &Cells) {
+        let most = self.game_rules.count(GameRule::MaxEntityCramming) as usize;
+        let all: usize = cells.values().map(Vec::len).sum();
+        if most == 0 || all <= most {
+            return;
+        }
+        // One after another: who dies makes room for the rest.
+        let mut dead = Vec::new();
+        for body in cells.values().flatten() {
+            if self.random.next_int_bounded(SQUEEZE_CHANCE) == 0
+                && is_squeezed(cells, body, most, &dead)
+                && self.squeeze(body)
+            {
+                dead.push(body.id);
+            }
+        }
+    }
+
+    /// Hurts one of a crowd. Returns whether it died.
+    fn squeeze(&mut self, body: &Body) -> bool {
+        let source = Source::World(Hazard::Cramming);
+        if self.animals.contains_key(&body.id) {
+            return self.hurt_animal(body.id, SQUEEZE, source) == Some(true);
+        }
+        if self.monsters.contains_key(&body.id) {
+            return self.hurt_monster(body.id, SQUEEZE, source) == Some(true);
+        }
+        let mut players = self.players.iter();
+        let Some((&id, player)) = players.find(|(_, player)| player.entity_id == body.id) else {
+            return false;
+        };
+        if takes_damage(player.game_mode) {
+            self.hurt_by_world(id, SQUEEZE, Hazard::Cramming);
+        }
+        self.players
+            .get(&id)
+            .is_none_or(|player| player.health.dead)
+    }
+
     /// Pushes the mobs that players see apart.
     pub(in crate::server::game) fn push_mobs_apart(&mut self) {
         let mut watched = BTreeMap::new();
@@ -139,6 +202,7 @@ impl Game {
             velocity[0] += x / kept;
             velocity[2] += z / kept;
         }
+        self.hurt_the_squeezed(&cells);
     }
 }
 
@@ -224,5 +288,20 @@ mod tests {
         for (_, [x, z]) in pushes(&sorted(&bodies)) {
             assert!(x.hypot(z) <= most);
         }
+    }
+
+    #[test]
+    fn a_crowd_squeezes_from_the_number_of_the_game_rule_on() {
+        let four: Vec<Body> = (1..=4).map(|id| cow(id, 0.5)).collect();
+        assert!(is_squeezed(&sorted(&four), &four[0], 3, &[]));
+        assert!(!is_squeezed(&sorted(&four), &four[0], 3, &[2]));
+        assert!(!is_squeezed(&sorted(&four[1..]), &four[1], 3, &[]));
+        // Beside it, not in it.
+        assert!(!is_squeezed(
+            &sorted(&[cow(1, 0.0), cow(2, 1.5)]),
+            &cow(1, 0.0),
+            1,
+            &[]
+        ));
     }
 }

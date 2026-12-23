@@ -25,6 +25,7 @@ pub(super) use walls::{STEP, Shapes as WallShapes};
 use super::effects::EffectKind;
 use super::explosion::shapes::Cuboid;
 use super::fluids::FluidKind;
+use super::game_rules::GameRule;
 use super::harm::{Body, body_that_fits, fluid_in};
 use super::{Game, reason};
 use crate::chunk_adapter::registry::RegistryTables;
@@ -110,6 +111,7 @@ impl Game {
             // stale; vanilla ignores them the same way.
             return Ok(());
         }
+        let checks_distance = self.game_rules.is_on(GameRule::PlayerMovementCheck);
         if changes_place && !player.pace.takes_move() {
             return Err(INVALID_MOVE);
         }
@@ -120,7 +122,8 @@ impl Game {
             }
             return Ok(());
         }
-        if player.pace.is_too_far(position) || self.is_walled_off(id, position) {
+        if (player.pace.is_too_far(position) && checks_distance) || self.is_walled_off(id, position)
+        {
             return self.undo_move(id);
         }
         let near = self.is_near_block(id, position);

@@ -18,6 +18,7 @@
 pub(super) mod blast;
 pub(super) mod shapes;
 
+use super::game_rules::GameRule;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
 
@@ -165,12 +166,18 @@ impl Game {
     /// Returns how many positions it reached and how players are pushed.
     pub(super) fn explode(&mut self, blast: &Blast) -> (usize, HashMap<ConnectionId, [f64; 3]>) {
         let pushed = self.blast_bodies(blast);
-        (self.explode_blocks(blast.center, blast.power), pushed)
+        // Only creepers explode so far.
+        let breaks = self.game_rules.is_on(GameRule::MobGriefing);
+        (
+            self.explode_blocks(blast.center, blast.power, breaks),
+            pushed,
+        )
     }
 
     /// Breaks the blocks an explosion of `power` at `center` reaches. Returns
-    /// how many positions it reached, which clients are told.
-    fn explode_blocks(&mut self, center: [f64; 3], power: f32) -> usize {
+    /// how many positions it reached, which clients are told, also if it `breaks`
+    /// none of them.
+    fn explode_blocks(&mut self, center: [f64; 3], power: f32, breaks: bool) -> usize {
         let (store, tables) = (&self.store, &self.source.tables);
         let obstacle_at = |(x, y, z): BlockPos| {
             let Some(state) = store.block(x, y, z) else {
@@ -183,6 +190,9 @@ impl Game {
         };
         let reached = reached(center, power, &mut self.random, obstacle_at);
         let count = reached.len();
+        if !breaks {
+            return count;
+        }
         let mut blocks: Vec<BlockPos> = reached
             .into_iter()
             .filter(|pos| obstacle_at(*pos) != Obstacle::Air)
@@ -214,7 +224,8 @@ impl Game {
         let partner = self.break_partner_of(pos, state);
         let (loot_pos, loot_state) =
             placement::loot_source(pos, state, partner, &self.source.tables);
-        let odds = (loot_pos == pos).then_some(power);
+        let decays = self.game_rules.is_on(GameRule::MobExplosionDropDecay);
+        let odds = (loot_pos == pos && decays).then_some(power);
         let loot = self.block_loot(loot_pos, loot_state, None, odds, true);
         if !self.set_block(pos, self.source.tables.air_state()) {
             return;

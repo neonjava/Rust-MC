@@ -37,9 +37,7 @@
 //! `PLAYER_COMMAND` sprinting, `CHANGE_DIFFICULTY` (packet 10), `/difficulty`,
 //! `server.properties` `difficulty`, and `player.dat` persistence.
 //!
-//! TODO: exhaustion from attacking and from being hit by creatures, the
-//! `natural_health_regeneration` game rule, and the Hunger and Saturation
-//! effects.
+//! TODO: exhaustion from attacking and from being hit by creatures.
 //!
 //! Sources: direct measurements on the official Java 26.3 server
 //! (docs/PROVENANCE.md); minecraft.wiki `Hunger`, `Difficulty`,
@@ -207,7 +205,14 @@ impl Health {
 
     /// Advances hunger, natural healing, starvation, and Peaceful passive
     /// recovery by one server tick.
-    pub fn tick_hunger(&mut self, difficulty: Difficulty, can_take_damage: bool) -> HungerTick {
+    /// `heals` is the game rule for healing by itself, without which Peaceful
+    /// gives no food back either.
+    pub fn tick_hunger(
+        &mut self,
+        difficulty: Difficulty,
+        can_take_damage: bool,
+        heals: bool,
+    ) -> HungerTick {
         if self.dead {
             return HungerTick {
                 send_health: false,
@@ -228,7 +233,7 @@ impl Health {
         }
 
         // 2. Regeneration and starvation.
-        let hurt = self.health > 0.0 && self.health < self.most;
+        let hurt = heals && self.health > 0.0 && self.health < self.most;
         if self.food >= FULL_FOOD && self.saturation > 0.0 && hurt {
             self.food_tick_timer += 1;
             if self.food_tick_timer >= FAST_HEAL_TICKS {
@@ -270,7 +275,7 @@ impl Health {
         // tick counter (`tick_count % 20 == 0` for health/saturation and
         // `tick_count % 10 == 0` for food), so advance the counter every tick.
         self.peaceful_tick = self.peaceful_tick.wrapping_add(1);
-        if difficulty == Difficulty::Peaceful {
+        if heals && difficulty == Difficulty::Peaceful {
             if self.peaceful_tick.is_multiple_of(20) && self.health < self.most {
                 self.health = (self.health + 1.0).min(self.most);
             }
@@ -446,26 +451,26 @@ mod tests {
         h.exhaustion = 0.08;
 
         for _ in 0..10 {
-            h.tick_hunger(Difficulty::Normal, true);
+            h.tick_hunger(Difficulty::Normal, true, true);
         }
         // Exhaustion 0.08 + 6.0 = 6.08 drains on the next tick.
-        h.tick_hunger(Difficulty::Normal, true);
+        h.tick_hunger(Difficulty::Normal, true, true);
         assert!((h.health - 19.0).abs() < 1e-5);
         assert!((h.saturation - 5.0).abs() < 1e-5);
         assert!((h.exhaustion - 2.08).abs() < 1e-5);
 
         for _ in 0..9 {
-            h.tick_hunger(Difficulty::Normal, true);
+            h.tick_hunger(Difficulty::Normal, true, true);
         }
-        h.tick_hunger(Difficulty::Normal, true);
+        h.tick_hunger(Difficulty::Normal, true, true);
         assert!((h.health - (19.0 + 5.0 / 6.0)).abs() < 1e-5);
         assert!((h.saturation - 4.0).abs() < 1e-5);
         assert!((h.exhaustion - 3.08).abs() < 1e-5);
 
         for _ in 0..9 {
-            h.tick_hunger(Difficulty::Normal, true);
+            h.tick_hunger(Difficulty::Normal, true, true);
         }
-        h.tick_hunger(Difficulty::Normal, true);
+        h.tick_hunger(Difficulty::Normal, true, true);
         assert!((h.health - 20.0).abs() < 1e-5);
         assert!((h.saturation - 3.0).abs() < 1e-5);
         assert!((h.exhaustion - 3.08).abs() < 1e-5);
@@ -479,12 +484,12 @@ mod tests {
         h.food = 19;
         h.saturation = 0.0;
         for _ in 0..80 {
-            h.tick_hunger(Difficulty::Normal, true);
+            h.tick_hunger(Difficulty::Normal, true, true);
         }
         assert_eq!(h.health, 17.0);
         assert!((h.exhaustion - 6.0).abs() < 1e-5);
         // Next tick drains 4.0 exhaustion -> food drops to 18, exhaustion=2.0
-        let out = h.tick_hunger(Difficulty::Normal, true);
+        let out = h.tick_hunger(Difficulty::Normal, true, true);
         assert!(out.send_health);
         assert_eq!(h.food, 18);
         assert!((h.exhaustion - 2.0).abs() < 1e-5);
@@ -504,7 +509,7 @@ mod tests {
             s.health = start_hp;
             let mut hit = false;
             for _ in 0..80 {
-                if s.tick_hunger(diff, true).starve_damage.is_some() {
+                if s.tick_hunger(diff, true, true).starve_damage.is_some() {
                     hit = true;
                 }
             }
@@ -519,10 +524,26 @@ mod tests {
         h.food = 0;
         h.saturation = 0.0;
         for _ in 0..20 {
-            h.tick_hunger(Difficulty::Peaceful, true);
+            h.tick_hunger(Difficulty::Peaceful, true, true);
         }
         assert_eq!(h.health, 2.0);
         assert_eq!(h.food, 2);
         assert_eq!(h.saturation, 1.0);
+    }
+
+    #[test]
+    fn without_natural_healing_neither_health_nor_food_come_back() {
+        for difficulty in [Difficulty::Peaceful, Difficulty::Normal] {
+            let mut h = Health::default();
+            (h.health, h.food) = (10.0, 18);
+            for _ in 0..200 {
+                h.tick_hunger(difficulty, true, false);
+            }
+            assert_eq!((h.health, h.food), (10.0, 18), "{difficulty:?}");
+            for _ in 0..200 {
+                h.tick_hunger(difficulty, true, true);
+            }
+            assert!(h.health > 10.0);
+        }
     }
 }

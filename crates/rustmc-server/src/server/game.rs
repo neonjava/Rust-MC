@@ -36,6 +36,7 @@ mod explosion;
 mod falling;
 mod fluids;
 mod furnaces;
+mod game_rules;
 mod growing;
 mod harm;
 mod health;
@@ -74,6 +75,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use self::game_rules::{GameRule, GameRules};
 use super::access::SharedAccess;
 use super::config::ServerConfig;
 use super::connection::{ConnectionHandle, ConnectionId, Event, Outgoing};
@@ -254,7 +256,7 @@ pub struct Game {
     recent_ticks: about::RecentTicks,
     started: Instant,
     loot: Option<LootTables>,
-    fluid_rules: fluids::FluidRules,
+    game_rules: GameRules,
     recipes: Option<Recipes>,
     drops: HashMap<i32, drops::Dropped>,
     entity_work: entity_files::EntityWork,
@@ -349,6 +351,7 @@ impl Game {
         let animal_types = animals::AnimalTypeIds::from_ids(&ids);
         let monster_types = monsters::MonsterTypeIds::from_ids(&ids);
         let weather = weather::Weather::of_world(&source.files);
+        let game_rules = GameRules::of_world(&source.files);
         let mut game = Self {
             player_entity_type,
             ops: rules.ops,
@@ -366,7 +369,7 @@ impl Game {
             recent_ticks: about::RecentTicks::default(),
             started: Instant::now(),
             loot: rules.loot,
-            fluid_rules: fluids::FluidRules::default(),
+            game_rules,
             recipes: rules.recipes,
             drops: HashMap::new(),
             entity_work: entity_files::EntityWork::default(),
@@ -556,7 +559,10 @@ impl Game {
             sea_level: self.store.sea_level(),
             online_mode: self.config.online_mode,
             secure_chat: self.needs_chat_key(),
-            day_time: self.day_time,
+            clock: self.day_clock(),
+            reduced_debug_info: self.game_rules.is_on(GameRule::ReducedDebugInfo),
+            immediate_respawn: self.game_rules.is_on(GameRule::ImmediateRespawn),
+            limited_crafting: self.game_rules.is_on(GameRule::LimitedCrafting),
             world_age: self.tick,
             compass: self.compass_target(),
             weather: self.weather.shown(),
@@ -759,7 +765,9 @@ impl Game {
         self.sync_journal();
         // The day clock counts on past one day, as vanilla's does; clients
         // and queries take it modulo a day.
-        self.day_time = self.day_time.saturating_add(1);
+        if self.game_rules.is_on(GameRule::AdvanceTime) {
+            self.day_time = self.day_time.saturating_add(1);
+        }
         let tick = self.tick;
         let mut dropped = Vec::new();
         for (id, player) in &mut self.players {

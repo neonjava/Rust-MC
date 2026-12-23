@@ -21,7 +21,8 @@ fn players_sleep_from_dusk_to_dawn_on_every_day() {
 
 #[test]
 fn everybody_has_to_sleep_and_nobody_is_not_enough() {
-    assert_eq!([0, 1, 2, 5].map(needed), [1, 1, 2, 5]);
+    assert_eq!([0, 1, 2, 5].map(|all| needed(all, 100)), [1, 1, 2, 5]);
+    assert_eq!([0, 50, 51, 200].map(|share| needed(2, share)), [1, 1, 2, 4]);
 }
 
 #[test]

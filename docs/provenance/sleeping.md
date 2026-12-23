@@ -46,9 +46,8 @@ and wolves did not.
 - When enough players have slept for 100 ticks, the clock goes to the start of the next
   day and everybody wakes, without another message. Spectators do not count.
 
-The rule `players_sleeping_percentage` was measured too: 34% of three players are two,
-0% is one, and more than 100% ends the skipping (`sleep.not_possible`). RustMC has
-no game rules yet and always uses 100%.
+With the [game rule](game-rules.md) `players_sleeping_percentage`, 34% of three players are
+two, 0% is one, and more than 100% ends the skipping (`sleep.not_possible`).
 
 ## Where players stand up
 

@@ -25,18 +25,18 @@
 //! Done: everything above, and campfires, magma blocks and cactus.
 //! TODO: showing the forced crouch and crawl to other players; the same dangers
 //! for dropped items; sweet berry bushes and wither roses; Fire Resistance, Water
-//! Breathing, Respiration and fire protection; the game rules that switch kinds of
-//! damage off; wear on armor that takes a hit.
+//! Breathing, Respiration and fire protection; wear on armor that takes a hit.
 //!
 //! Sources: measurements on the official Java 26.3 server; the damage type and
 //! tag files of its data report; minecraft.wiki `Damage` (sneaking on magma).
 
+use super::game_rules::GameRule;
 use std::sync::Arc;
 
 mod exposure;
 pub(super) mod freeze;
 mod landing;
-mod mobs;
+pub(super) mod mobs;
 
 pub use exposure::{Exposure, Harmed};
 pub(super) use mobs::{EASY_DROP, drop_dared};
@@ -112,6 +112,8 @@ pub enum Hazard {
     Campfire,
     Cactus,
     Freeze,
+    /// Too many others in the same place.
+    Cramming,
     /// Poison and harming potions.
     Magic,
     Wither,
@@ -134,6 +136,7 @@ impl Hazard {
             Self::Campfire => "minecraft:campfire",
             Self::Cactus => "minecraft:cactus",
             Self::Freeze => "minecraft:freeze",
+            Self::Cramming => "minecraft:cramming",
             Self::Magic => "minecraft:magic",
             Self::Wither => "minecraft:wither",
         }
@@ -168,6 +171,16 @@ impl Hazard {
         )
     }
 
+    /// The game rule that keeps players from it.
+    fn rule(self) -> Option<GameRule> {
+        match self {
+            Self::Fall | Self::Stalagmite => Some(GameRule::FallDamage),
+            Self::Drown => Some(GameRule::DrowningDamage),
+            Self::Freeze => Some(GameRule::FreezeDamage),
+            _ => self.is_fire().then_some(GameRule::FireDamage),
+        }
+    }
+
     /// Vanilla's English death message.
     pub fn message(self, name: &str) -> String {
         match self {
@@ -183,6 +196,7 @@ impl Hazard {
             Self::HotFloor => format!("{name} discovered the floor was lava"),
             Self::Cactus => format!("{name} was pricked to death"),
             Self::Freeze => format!("{name} froze to death"),
+            Self::Cramming => format!("{name} was squished too much"),
             Self::Magic => format!("{name} was killed by magic"),
             Self::Wither => format!("{name} withered away"),
         }
@@ -582,6 +596,12 @@ impl Game {
     /// Hurts a player with something that is not a creature; `false` when the
     /// player was still protected by an earlier hit.
     pub(super) fn hurt_by_world(&mut self, id: ConnectionId, amount: f32, hazard: Hazard) -> bool {
+        if hazard
+            .rule()
+            .is_some_and(|rule| !self.game_rules.is_on(rule))
+        {
+            return false;
+        }
         let Some(player) = self.players.get_mut(&id) else {
             return false;
         };

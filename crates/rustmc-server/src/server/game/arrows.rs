@@ -17,6 +17,7 @@ mod bow;
 mod flight;
 mod show;
 
+use super::game_rules::GameRule;
 use std::collections::BTreeMap;
 
 use super::Game;
@@ -428,6 +429,7 @@ impl Game {
         let at = arrow.position();
         let from = std::array::from_fn(|axis| at[axis] - speed[axis]);
         let hurt = match body.who {
+            Victim::Player(_) if by_player && !self.game_rules.is_on(GameRule::Pvp) => false,
             Victim::Player(id) => {
                 let damage = if by_player {
                     damage

@@ -33,6 +33,7 @@ mod persist;
 pub(super) mod physics;
 mod species;
 
+use super::game_rules::GameRule;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -377,7 +378,7 @@ impl Game {
         }
         let source = Source::Creature { id: attacker, from };
         let killed = self.hurt_animal(entity_id, damage, source) == Some(true);
-        if killed && grown && by_player {
+        if killed && grown && by_player && self.game_rules.is_on(GameRule::MobDrops) {
             let xp = 1 + (self.random.next_int() % 3);
             self.spawn_xp_orbs([pos[0], pos[1] + 0.5, pos[2]], xp);
         }
@@ -445,7 +446,7 @@ impl Game {
         if killed {
             self.play_voice(pos, voice, "death");
             self.broadcast_animal_event(entity_id, ENTITY_EVENT_DEATH);
-            if !was_baby {
+            if !was_baby && self.game_rules.is_on(GameRule::MobDrops) {
                 self.drop_animal_loot(kind, wool_color, sheared, burning, pos);
             }
         } else if fresh {
@@ -789,6 +790,7 @@ impl Game {
     fn maybe_spawn_natural_animal(&mut self) {
         if self.tick == 0
             || !self.tick.is_multiple_of(NATURAL_SPAWN_INTERVAL)
+            || !self.game_rules.is_on(GameRule::SpawnMobs)
             || self.animals.len() >= NATURAL_ANIMAL_CAP
             || self.players.is_empty()
         {

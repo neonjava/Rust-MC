@@ -26,6 +26,9 @@ pub const EVENT_RAIN_STARTS: u8 = 1;
 pub const EVENT_RAIN_ENDS: u8 = 2;
 pub const EVENT_RAIN_STRENGTH: u8 = 7;
 pub const EVENT_THUNDER_STRENGTH: u8 = 8;
+/// The ones about game rules that the client follows.
+pub const EVENT_IMMEDIATE_RESPAWN: u8 = 11;
+pub const EVENT_LIMITED_CRAFTING: u8 = 12;
 /// Default flying speed in Player Abilities ("0.05 by default").
 pub const DEFAULT_FLYING_SPEED: f32 = 0.05;
 /// A player's default movement speed attribute. Vanilla sends the same value
@@ -91,13 +94,25 @@ pub struct Spawn {
     pub online_mode: bool,
     /// Whether they can only chat with a key.
     pub secure_chat: bool,
-    /// Ticks into the day for Set Time.
-    pub day_time: u64,
+    pub clock: DayClock,
+    /// Game rules that the client follows.
+    pub reduced_debug_info: bool,
+    pub immediate_respawn: bool,
+    pub limited_crafting: bool,
     pub world_age: u64,
     /// The block compasses point at.
     pub compass: [i32; 3],
     /// The strengths of rain and thunder, while it rains.
     pub weather: Option<[f32; 2]>,
+}
+
+/// The clock of the day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DayClock {
+    /// Ticks since the first day began.
+    pub time: u64,
+    /// Whether it goes on by itself.
+    pub runs: bool,
 }
 
 /// Why the join packets could not be built.
@@ -148,9 +163,9 @@ pub fn login(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Packet, JoinE
     put_varint(spawn.max_players, &mut body);
     put_varint(u32::from(spawn.view_distance), &mut body);
     put_varint(u32::from(spawn.view_distance), &mut body); // simulation distance
-    body.push(0); // reduced debug info
-    body.push(1); // enable respawn screen
-    body.push(0); // do limited crafting
+    body.push(u8::from(spawn.reduced_debug_info));
+    body.push(u8::from(!spawn.immediate_respawn)); // enable respawn screen
+    body.push(u8::from(spawn.limited_crafting));
     spawn_info(spawn.game_mode, spawn.sea_level, manifest, &mut body)?;
     body.push(u8::from(spawn.online_mode));
     body.push(u8::from(spawn.secure_chat));
@@ -223,13 +238,13 @@ pub const CLOCK_RATE_NORMAL: f32 = 1.0;
 
 /// Set Time with the overworld clock running at normal speed.
 pub fn time(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Packet, JoinError> {
-    set_time(spawn.world_age, spawn.day_time, manifest)
+    set_time(spawn.world_age, spawn.clock, manifest)
 }
 
 /// Set Time from the world's age and the overworld day clock.
 pub fn set_time(
     world_age: u64,
-    day_time: u64,
+    clock: DayClock,
     manifest: &RegistryManifest,
 ) -> Result<Packet, JoinError> {
     let mut body = (world_age as i64).to_be_bytes().to_vec();
@@ -238,9 +253,10 @@ pub fn set_time(
         registry_id(manifest, "minecraft:world_clock", OVERWORLD)?,
         &mut body,
     );
-    crate::java_wire::put_varlong(day_time, &mut body);
+    crate::java_wire::put_varlong(clock.time, &mut body);
     body.extend(0f32.to_be_bytes()); // fractional time
-    body.extend(CLOCK_RATE_NORMAL.to_be_bytes());
+    let rate = if clock.runs { CLOCK_RATE_NORMAL } else { 0.0 };
+    body.extend(rate.to_be_bytes());
     Ok(Packet {
         id: clientbound::SET_TIME,
         body,

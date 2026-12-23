@@ -15,7 +15,7 @@ fn random() -> RandomSource {
 /// The kind and value of each event of a tick.
 fn events(weather: &mut Weather, random: &mut RandomSource) -> Vec<(u8, f32)> {
     weather
-        .tick(random)
+        .tick(true, random)
         .into_iter()
         .map(|packet| {
             let value = packet.body[1..].try_into().expect("four bytes");
@@ -57,16 +57,16 @@ fn clear_weather_holds_both_clocks_and_then_brings_a_storm() {
     let (mut weather, mut random) = (Weather::default(), random());
     weather.set(WeatherKind::Clear, Some(3), &mut random);
     for left in [2, 1, 0] {
-        weather.tick(&mut random);
+        weather.tick(true, &mut random);
         let clocks = weather.saved();
         assert_eq!(
             (clocks.clear_time, clocks.rain_time, clocks.thunder_time),
             (left, 1, 1)
         );
     }
-    weather.tick(&mut random);
+    weather.tick(true, &mut random);
     assert!(weather.saved().raining && weather.saved().thundering);
-    weather.tick(&mut random);
+    weather.tick(true, &mut random);
     assert!(RAIN_TIME.contains(&weather.saved().rain_time));
     assert!(THUNDER_TIME.contains(&weather.saved().thunder_time));
 }
@@ -77,7 +77,7 @@ fn a_night_slept_through_ends_rain_only() {
     weather.set(WeatherKind::Rain, Some(2), &mut random);
     weather.wake_up();
     assert_eq!(weather.saved(), WeatherData::default());
-    weather.tick(&mut random);
+    weather.tick(true, &mut random);
     let dry = weather.saved();
     assert!(PAUSE.contains(&dry.rain_time) && !dry.raining);
     weather.wake_up();
@@ -164,6 +164,8 @@ impl Yard {
             "minecraft:water[level=0]",
             "minecraft:ice",
             "minecraft:snow[layers=1]",
+            "minecraft:snow[layers=2]",
+            "minecraft:snow[layers=3]",
             "minecraft:cauldron",
             "minecraft:water_cauldron[level=1]",
             "minecraft:water_cauldron[level=2]",
@@ -225,18 +227,28 @@ fn rain_falls_on_open_ground_and_on_heads_above_a_low_block() {
 }
 
 #[test]
+fn the_game_rule_says_how_high_snow_gets() {
+    let above = (8, HIGH + 1, 8);
+    for (most, key) in [
+        (0, "minecraft:air"),
+        (1, "minecraft:snow[layers=1]"),
+        (3, "minecraft:snow[layers=3]"),
+    ] {
+        let mut yard = Yard::in_rain();
+        yard.game
+            .game_rules
+            .set(GameRule::MaxSnowAccumulationHeight, most);
+        yard.put((8, HIGH, 8), "minecraft:stone");
+        yard.turns((8, HIGH, 8), 5);
+        assert_eq!(yard.at(above), key);
+    }
+}
+
+#[test]
 fn snow_settles_once_and_whitens_the_grass_below() {
     let mut yard = Yard::in_rain();
     let grass = (8, HIGH, 8);
     yard.put(grass, "minecraft:grass_block[snowy=false]");
-    let g = &yard.game;
-    eprintln!(
-        "DBG {:?} {:?} {} {}",
-        g.store.climate((8, HIGH + 1, 8)),
-        g.key_at(grass),
-        g.is_air_at((8, HIGH + 1, 8)),
-        holds_snow_dbg(g, grass)
-    );
     yard.turns(grass, 3);
     assert_eq!(yard.at((8, HIGH + 1, 8)), "minecraft:snow[layers=1]");
     assert_eq!(yard.at(grass), "minecraft:grass_block[snowy=true]");
@@ -302,6 +314,17 @@ fn cauldrons_fill_with_what_falls() {
         assert_eq!(filled(key, by_snow), None, "{key}");
     }
 }
-fn holds_snow_dbg(g: &Game, p: Pos) -> bool {
-    crate::server::placement::surfaces::holds_snow(g.key_at(p).unwrap(), &g.block_tags)
+
+#[test]
+fn weather_that_does_not_advance_only_changes_its_strength() {
+    let (mut weather, mut random) = (Weather::default(), random());
+    weather.set(WeatherKind::Rain, Some(10), &mut random);
+    let before = weather.saved();
+    for _ in 0..200 {
+        weather.tick(false, &mut random);
+    }
+    assert_eq!(
+        (weather.saved(), weather.shown()),
+        (before, Some([1.0, 0.0]))
+    );
 }

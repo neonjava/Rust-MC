@@ -31,6 +31,7 @@ use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
 use crate::server::game::appearance::Hand;
 use crate::server::game::falling::split_state;
+use crate::server::game::game_rules::GameRule;
 use crate::server::game::reach::within_reach;
 use crate::server::game::use_block::block_centre;
 use crate::server::join::GameMode;
@@ -457,6 +458,9 @@ impl Game {
         room: Option<f64>,
     ) {
         if height <= SAFE_STEP || room.is_some_and(|room| room <= HEAVY) {
+            return;
+        }
+        if room.is_some() && !self.game_rules.is_on(GameRule::MobGriefing) {
             return;
         }
         // Farmland is a little lower than a full block.

@@ -12,7 +12,7 @@
 //! Done: the clocks, what clients are told, the saved `weather.dat`, the
 //! `weather` command, rain on mobs, players and farmland, darkness, and snow,
 //! ice and cauldrons ([`fall`]).
-//! TODO: lightning; the `advance_weather` game rule.
+//! TODO: lightning.
 //!
 //! Sources: measurements on the official Java 26.3 server
 //! (docs/provenance/weather.md); minecraft.wiki `Weather`, `Rain`,
@@ -20,6 +20,7 @@
 
 mod fall;
 
+use super::game_rules::GameRule;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
@@ -157,10 +158,13 @@ impl Weather {
     }
 
     /// Runs both clocks and strengths for a tick. Returns what clients must
-    /// hear, in the order of the official server.
-    fn tick(&mut self, random: &mut RandomSource) -> Vec<Packet> {
+    /// hear, in the order of the official server. The clocks stand still unless
+    /// the weather `advances`.
+    fn tick(&mut self, advances: bool, random: &mut RandomSource) -> Vec<Packet> {
         let clocks = &mut self.clocks;
-        if clocks.clear_time > 0 {
+        if !advances {
+            // Only the strengths below move on.
+        } else if clocks.clear_time > 0 {
             // Both turn on when this ends.
             *clocks = WeatherData {
                 clear_time: clocks.clear_time - 1,
@@ -240,7 +244,8 @@ impl Weather {
 
 impl Game {
     pub(super) fn tick_weather(&mut self) {
-        for packet in self.weather.tick(&mut self.random) {
+        let advances = self.game_rules.is_on(GameRule::AdvanceWeather);
+        for packet in self.weather.tick(advances, &mut self.random) {
             let packet = Arc::new(packet);
             for player in self.players.values() {
                 player.handle.send(Outgoing::Shared(Arc::clone(&packet)));

@@ -21,6 +21,7 @@ on minecraft.wiki.
 | `give` | 2 | targets, an item and optionally a count (1 to 6,400) | Adds stacks of the item's vanilla stack size; what does not fit is reported, not dropped |
 | `time` | 2 | `set` (ticks, `d`/`s`/`t` units, or `day`, `noon`, `night`, `midnight`), `add`, `query daytime`/`gametime`/`day` | Changes or reports the day clock; every client is updated |
 | `weather` | 2 | `clear`, `rain` or `thunder`, optionally how long (ticks, `d`/`s`/`t` units, at least 1) | Changes the weather for that time, or for as long as it lasts by itself |
+| `gamerule` | 2 | A rule, with or without `minecraft:`, optionally its new value | Shows or changes a [game rule](provenance/game-rules.md); the reply says if RustMC does not act on it yet |
 | `difficulty` | 2 | optionally `peaceful`, `easy`, `normal` or `hard` | Reports or changes the world difficulty |
 | `summon` | 2 | an entity (cow, pig, sheep, chicken, zombie, skeleton, spider, creeper) and optionally a position | Spawns the entity |
 | `effect` | 2 | `give` with players, an effect, and optionally seconds or `infinite`, a strength from 0 to 255 and `true` to hide it; `clear` with optional players and an effect | Gives players an effect or takes it away |

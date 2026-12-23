@@ -14,6 +14,7 @@
 
 use super::attributes::Operation;
 use super::commands::{MAX_EFFECT_SECONDS, required_level};
+use super::game_rules::{self, Kind};
 use crate::commands::MAX_GIVE_COUNT;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_string, put_varint};
@@ -208,6 +209,18 @@ fn attribute() -> Node {
     word("attribute", vec![target])
 }
 
+/// `gamerule` with a word for each rule, as the values depend on it.
+fn game_rule() -> Node {
+    let rules = game_rules::all().map(|rule| {
+        let value = match rule.kind() {
+            Kind::Switch => Parser::Bool,
+            Kind::Number(min, max) => Parser::Integer { min, max },
+        };
+        word(rule.name(), vec![argument("value", value, vec![])]).or_end()
+    });
+    word("gamerule", rules.collect())
+}
+
 /// Every command, in the order `help` lists them.
 fn all() -> Vec<Node> {
     use Parser::{GameMode, Item, Location, Message, OnePlayer, Players, Profile, Time, Word};
@@ -254,6 +267,7 @@ fn all() -> Vec<Node> {
                 .map(|kind| word(kind, vec![argument("duration", Time(1), vec![])]).or_end())
                 .into(),
         ),
+        game_rule(),
         word(
             "difficulty",
             vec![

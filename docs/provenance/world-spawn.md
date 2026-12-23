@@ -73,7 +73,7 @@ Different on purpose or not the same:
 - Beside a river, where 30 of 441 columns could be used, some columns of the
   official server got up to 15 of 130 players. RustMC gives each the same
   chance.
-- The game rule `respawn_radius` cannot be changed yet.
+- The [game rule](game-rules.md) `respawn_radius` counts up to 32.
 
 200 players joined RustMC on the same seed: the packet for compasses was the
 same byte for byte, and of 64 columns used on both servers 48 had the same

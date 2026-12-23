@@ -14,10 +14,9 @@
 //! ([`tools`]); grass, mycelium, mushrooms and leaves
 //! ([`spread`]); saplings ([`trees`]); snow and ice that melt ([`melt`]); the
 //! light they need ([`light`]).
-//! TODO: plain vines, chorus,
-//! nylium, small and big dripleaves; copper that
-//! weathers, amethyst, dripstone and turtle eggs; the
-//! `random_tick_speed` game rule.
+//! TODO: plain vines, chorus, nylium, small and big dripleaves; copper that
+//! weathers, amethyst, dripstone and turtle eggs; all that the largest
+//! `random_tick_speed` asks for (`MOST_PICKS`).
 //!
 //! Sources: measurements on the official Java 26.3 server
 //! (docs/provenance/growing.md); minecraft.wiki `Tick#Random tick`.
@@ -31,6 +30,7 @@ mod tall;
 mod tools;
 mod trees;
 
+use super::game_rules::GameRule;
 use kinds::Grower;
 pub(in crate::server) use kinds::Growers;
 pub(in crate::server) use trees::tree_names;
@@ -42,12 +42,16 @@ use super::use_block::with_props;
 
 type Pos = (i32, i32, i32);
 
-/// Random blocks per section and tick, the default of the official
-/// `random_tick_speed`.
-const PICKS_PER_TICK: usize = 3;
+/// Random blocks per section and tick that are looked at in any case, as many
+/// as the game rule `random_tick_speed` asks for unless it was changed.
+const FEWEST_PICKS: u32 = 3;
+/// Random blocks looked at in a tick at most if the rule asks for more. The
+/// official server stands still for minutes at the highest speed.
+const MOST_PICKS: u32 = 4_000_000;
+/// How many sections of a chunk have something that grows, about.
+const SECTIONS: u32 = 6;
 /// A chunk's turn comes every this many ticks, with as many times the picks.
 pub(super) const TURNS: u32 = 4;
-const PICKS_PER_TURN: usize = PICKS_PER_TICK * TURNS as usize;
 /// How much lower than a full block farmland is, and a little more.
 const FARMLAND_DEPTH: f64 = 0.1;
 /// Ticks between looks at which chunks the players' views cover.
@@ -126,6 +130,13 @@ fn older(key: &str, by: u8) -> Option<String> {
     Some(changed(key, &[("age", &age.to_string())]))
 }
 
+/// How many blocks of a section are looked at in its chunk's turn, at this
+/// `speed` and with as many `chunks` in the same tick.
+fn picks(speed: u32, chunks: u32) -> usize {
+    let most = MOST_PICKS / chunks.saturating_mul(SECTIONS).max(1);
+    speed.min(most.max(FEWEST_PICKS * TURNS) / TURNS) as usize * TURNS as usize
+}
+
 fn up((x, y, z): Pos) -> Pos {
     (x, y + 1, z)
 }
@@ -145,14 +156,12 @@ impl Game {
             );
         }
         let mut picked = Vec::new();
+        let speed = self.game_rules.count(GameRule::RandomTickSpeed);
+        let chunks = self.growing.chunks_in_turn(self.tick).count() as u32;
+        let picks = picks(speed, chunks);
         for chunk in self.growing.chunks_in_turn(self.tick) {
-            self.store.pick_growing(
-                chunk,
-                &self.growers,
-                PICKS_PER_TURN,
-                &mut self.random,
-                &mut picked,
-            );
+            self.store
+                .pick_growing(chunk, &self.growers, picks, &mut self.random, &mut picked);
         }
         for pos in picked {
             // An earlier one may have changed it.

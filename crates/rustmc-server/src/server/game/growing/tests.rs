@@ -480,3 +480,15 @@ fn bone_meal_on_grass_stays_on_grass() {
         }
     }
 }
+
+#[test]
+fn the_highest_random_tick_speed_is_cut_and_the_usual_one_is_not() {
+    let turns = TURNS as usize;
+    // Many players far apart.
+    assert_eq!(picks(3, 100_000), 3 * turns);
+    assert_eq!(picks(0, 100), 0);
+    assert_eq!(picks(100, 110), 100 * turns);
+    let chunks = 110;
+    let most = picks(i32::MAX as u32, chunks);
+    assert!(most as u32 * chunks * SECTIONS <= MOST_PICKS && most > 300 * turns);
+}

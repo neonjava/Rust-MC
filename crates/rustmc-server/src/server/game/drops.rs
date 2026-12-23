@@ -22,6 +22,7 @@
 //! creative drop throttle were measured on the official 26.3 server
 //! (docs/PROVENANCE.md).
 
+use super::game_rules::GameRule;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -268,6 +269,9 @@ impl Game {
         explosion: Option<f32>,
         by_entity: bool,
     ) -> Vec<(String, u32)> {
+        if !self.game_rules.is_on(GameRule::BlockDrops) {
+            return Vec::new();
+        }
         let (Some(loot), Some(key)) = (&self.loot, self.source.tables.state_name(state)) else {
             return Vec::new();
         };

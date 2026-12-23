@@ -24,6 +24,7 @@ mod session;
 mod signed;
 mod spam;
 
+use super::game_rules::GameRule;
 use std::sync::Arc;
 
 use super::command_run::UNKNOWN_PLAYER;
@@ -109,6 +110,16 @@ impl Player {
         if self.chat_mode.shows_system() {
             self.handle.send(Outgoing::Packet(message));
         }
+    }
+}
+
+/// An event of one entity, such as a player's new permission level.
+pub(super) fn entity_event(entity_id: i32, event: u8) -> Packet {
+    let mut body = entity_id.to_be_bytes().to_vec();
+    body.push(event);
+    Packet {
+        id: clientbound::ENTITY_EVENT,
+        body,
     }
 }
 
@@ -348,10 +359,12 @@ impl Game {
     /// sender.
     pub(super) fn run_command(&mut self, sender: Sender, line: &str) {
         let line = line.strip_prefix('/').unwrap_or(line).trim();
-        log::event(
-            "command",
-            &[("sender", &self.name_of(sender)), ("command", &line)],
-        );
+        if sender == Sender::Console || self.game_rules.is_on(GameRule::LogAdminCommands) {
+            log::event(
+                "command",
+                &[("sender", &self.name_of(sender)), ("command", &line)],
+            );
+        }
         self.dispatch(sender, line);
     }
 
@@ -380,6 +393,8 @@ impl Game {
                     "Too many players are being looked up; try again in a moment".to_owned()
                 } else {
                     match self.execute(sender, command) {
+                        // Only what went wrong is told in any case.
+                        Ok(_) if !self.hears_success(sender) => String::new(),
                         Ok(text) | Err(text) => text,
                     }
                 }
@@ -430,6 +445,11 @@ impl Game {
         }
     }
 
+    /// Whether the sender is told that a command worked.
+    fn hears_success(&self, sender: Sender) -> bool {
+        sender == Sender::Console || self.game_rules.is_on(GameRule::SendCommandFeedback)
+    }
+
     /// Sends `text` to the sender: system chat for a player, the log for the
     /// console. Several lines go out as several messages.
     pub(super) fn reply(&self, sender: Sender, text: &str) {
@@ -476,12 +496,10 @@ impl Game {
             return;
         };
         let level = self.ops.level(&player.profile.uuid).min(MAX_LEVEL);
-        let mut body = player.entity_id.to_be_bytes().to_vec();
-        body.push(OP_LEVEL_STATUS_BASE + level);
-        player.handle.send(Outgoing::Packet(Packet {
-            id: clientbound::ENTITY_EVENT,
-            body,
-        }));
+        player.handle.send(Outgoing::Packet(entity_event(
+            player.entity_id,
+            OP_LEVEL_STATUS_BASE + level,
+        )));
         player
             .handle
             .send(Outgoing::Packet(super::command_tree::commands_packet(

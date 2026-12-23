@@ -3,7 +3,7 @@
 //! Why: it is how a sheared sheep gets its wool back and a young one grows up
 //! sooner, and what a flock does to a meadow.
 //! Done: grass blocks that become dirt, and short plants that are gone.
-//! TODO: the game rule `mob_griefing`, with which the grass stays.
+//! With the game rule `mob_griefing` off the grass stays.
 //!
 //! Sources: 72 meals of sheep on the official 26.3 server
 //! (docs/provenance/mob-behaviour.md); chances and plants from minecraft.wiki
@@ -11,6 +11,7 @@
 
 use super::{Animal, AnimalKind, ENTITY_EVENT_SHEEP_EAT};
 use crate::server::game::Game;
+use crate::server::game::game_rules::GameRule;
 use crate::server::game::harm::EVENT_BLOCK_BREAKS;
 
 /// In one of how many ticks a grown sheep and a young one begin to eat.
@@ -62,7 +63,8 @@ impl Game {
             && let Some((place, left)) = self.grass_at(sheep.position)
         {
             let eaten = self.store.block(place.0, place.1, place.2);
-            if self.set_block(place, left)
+            if self.game_rules.is_on(GameRule::MobGriefing)
+                && self.set_block(place, left)
                 && let Some(eaten) = eaten
             {
                 self.broadcast_level_event(EVENT_BLOCK_BREAKS, place, eaten as i32, false);

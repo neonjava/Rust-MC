@@ -12,6 +12,7 @@
 
 use super::attributes::{Attribute, Operation};
 use super::effects::{self, Effect, EffectKind};
+use super::game_rules::GameRule;
 use super::hunger::Difficulty;
 use crate::commands::{
     Coordinate, Coordinates3, GameMode as ModeName, MAX_GIVE_COUNT, TICKS_PER_DAY, TIME_DAY,
@@ -148,6 +149,8 @@ pub enum Command {
     Difficulty(Option<Difficulty>),
     /// For this many ticks, or a random time.
     Weather(WeatherKind, Option<u32>),
+    /// Asks for a rule, or changes it.
+    GameRule(GameRule, Option<i32>),
     Summon {
         entity: String,
         position: Option<Coordinates3>,
@@ -201,6 +204,7 @@ impl Command {
             Self::Give { .. } => "give",
             Self::Time(_) => "time",
             Self::Weather(..) => "weather",
+            Self::GameRule(..) => "gamerule",
             Self::Difficulty(_) => "difficulty",
             Self::Summon { .. } => "summon",
             Self::Effect(_) => "effect",
@@ -221,7 +225,7 @@ impl Command {
 
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
-pub const COMMANDS: [(&str, u8, &str); 23] = [
+pub const COMMANDS: [(&str, u8, &str); 24] = [
     ("help", 0, "/help"),
     ("version", 0, "/version"),
     ("list", 0, "/list"),
@@ -239,6 +243,7 @@ pub const COMMANDS: [(&str, u8, &str); 23] = [
         "/time set|add <time> | /time query daytime|gametime|day",
     ),
     ("weather", 2, "/weather clear|rain|thunder [<duration>]"),
+    ("gamerule", 2, "/gamerule <rule> [<value>]"),
     ("difficulty", 2, "/difficulty [<peaceful|easy|normal|hard>]"),
     ("summon", 2, "/summon <entity> [<x> <y> <z>]"),
     (
@@ -364,6 +369,12 @@ pub fn parse(input: &str) -> Result<Command, String> {
         ("weather", [kind, time]) => {
             let kind = WeatherKind::parse(kind).ok_or_else(usage)?;
             Command::Weather(kind, Some(duration(time)?))
+        }
+        ("gamerule", [name, value @ ..]) if value.len() <= 1 => {
+            let rule =
+                GameRule::named(name).ok_or_else(|| format!("Unknown game rule '{name}'"))?;
+            let value = value.first().map(|text| rule.parse(text)).transpose()?;
+            Command::GameRule(rule, value)
         }
         ("difficulty", []) => Command::Difficulty(None),
         ("difficulty", [value]) => {

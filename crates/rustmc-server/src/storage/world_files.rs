@@ -89,6 +89,9 @@ pub struct WeatherData {
     pub thundering: bool,
 }
 
+/// Game rules by name, as they stand in the file.
+pub type SavedRules = BTreeMap<String, Tag>;
+
 /// A chunk read from the world's files.
 #[derive(Debug)]
 pub struct LoadedChunk {
@@ -471,6 +474,32 @@ impl WorldFiles {
         ]);
         let tag = compound(&[("data", data), ("DataVersion", Tag::Int(DATA_VERSION))]);
         write_gzip_nbt(&self.weather_path(), &tag)
+    }
+
+    fn game_rules_path(&self) -> PathBuf {
+        self.root.join("data/minecraft/game_rules.dat")
+    }
+
+    /// The game rules a world was saved with, in the official server's file;
+    /// empty for a new world.
+    pub fn load_game_rules(&self) -> Result<SavedRules, StorageError> {
+        let path = self.game_rules_path();
+        match read_gzip_nbt(&path)? {
+            None => Ok(SavedRules::new()),
+            Some(Tag::Compound(mut file)) => match file.remove("data") {
+                Some(Tag::Compound(rules)) => Ok(rules),
+                _ => Err(StorageError::Malformed(path, "data")),
+            },
+            Some(_) => Err(StorageError::Malformed(path, "data")),
+        }
+    }
+
+    pub fn save_game_rules(&self, rules: SavedRules) -> Result<(), StorageError> {
+        let tag = compound(&[
+            ("data", Tag::Compound(rules)),
+            ("DataVersion", Tag::Int(DATA_VERSION)),
+        ]);
+        write_gzip_nbt(&self.game_rules_path(), &tag)
     }
 
     /// Saves the seed, clocks and spawn.

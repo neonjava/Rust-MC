@@ -125,5 +125,6 @@ What still differs:
 ## Our own choices
 
 At most 8 bodies push one mob in a tick, so a dense crowd costs no more than a loose one.
+Too many in one place are hurt ([game rules](game-rules.md)).
 Young animals find the grown ones through squares of 8 blocks instead of comparing every
 pair. Mobs that no player sees are not pushed.

@@ -75,6 +75,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 
 - [x] Chat with signed messages, and a line when somebody joins or leaves
 - [x] [Commands](COMMANDS.md), suggested while you type
+- [x] Game rules, saved with the world; 28 of 58 take effect
 - [x] See other players move
 - [x] See them sneak, swing an arm, hold items and wear armor, with their skin layers
 - [ ] See them sprint, swim and glide

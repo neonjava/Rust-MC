@@ -42,6 +42,7 @@
 //! `Java Edition protocol/Packets` (World Event 1501); and direct measurements
 //! on the official 26.3 server (docs/PROVENANCE.md).
 
+use super::game_rules::{GameRule, GameRules};
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
@@ -75,24 +76,6 @@ const COMPASS: [Dir; 4] = [Dir::North, Dir::South, Dir::West, Dir::East];
 /// Directions checked for immediate lava-meets-water mixing (all but Down).
 const MIX_DIRS: [Dir; 5] = [Dir::North, Dir::East, Dir::South, Dir::West, Dir::Up];
 
-/// Game rules controlling whether two adjacent fluid sources create a new one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FluidRules {
-    /// `minecraft:water_source_conversion` (default `true` on 26.3).
-    pub water_source_conversion: bool,
-    /// `minecraft:lava_source_conversion` (default `false` on 26.3).
-    pub lava_source_conversion: bool,
-}
-
-impl Default for FluidRules {
-    fn default() -> Self {
-        Self {
-            water_source_conversion: true,
-            lava_source_conversion: false,
-        }
-    }
-}
-
 /// The two fluid families.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FluidKind {
@@ -122,11 +105,12 @@ impl FluidKind {
         }
     }
 
-    fn can_convert_to_source(self, rules: FluidRules) -> bool {
-        match self {
-            Self::Water => rules.water_source_conversion,
-            Self::Lava => rules.lava_source_conversion,
-        }
+    /// Whether two sources side by side make a new one.
+    fn can_convert_to_source(self, rules: &GameRules) -> bool {
+        rules.is_on(match self {
+            Self::Water => GameRule::WaterSourceConversion,
+            Self::Lava => GameRule::LavaSourceConversion,
+        })
     }
 
     fn target_name(self, source: bool) -> &'static str {
@@ -577,7 +561,7 @@ impl Game {
                 max_amount = max_amount.max(n_fluid.amount);
             }
         }
-        if kind.can_convert_to_source(self.fluid_rules) && adjacent_sources >= 2 {
+        if kind.can_convert_to_source(&self.game_rules) && adjacent_sources >= 2 {
             let below_pos = Dir::Down.step(pos);
             if let Some(below_id) = self.store.block(below_pos.0, below_pos.1, below_pos.2)
                 && let Some(below_name) = self.source.tables.state_name(below_id)

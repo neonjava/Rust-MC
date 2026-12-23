@@ -114,4 +114,4 @@ difference or an error.
 ## What is missing
 
 Plain vines, chorus, nylium, dripleaves that grow by themselves, copper that weathers,
-amethyst, dripstone, turtle eggs and the game rule `random_tick_speed`.
+amethyst, dripstone and turtle eggs. The [game rule](game-rules.md) `random_tick_speed` has a limit.

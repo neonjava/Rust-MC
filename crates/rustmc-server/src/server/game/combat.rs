@@ -16,6 +16,7 @@
 //! `Difficulty`; `Change Difficulty` (`10`) and `Set Entity Motion`
 //! (`103`) verified live on Official Java 26.3 (`docs/PROVENANCE.md`).
 
+use super::game_rules::GameRule;
 use std::sync::Arc;
 
 use super::animals::ATTACK_REACH;
@@ -189,6 +190,9 @@ impl Game {
         let attacker_pos = attacker.position;
         let eye = super::reach::eye_position(attacker_pos, attacker.sneaking);
         let damage = attacker.blow_damage();
+        if !self.game_rules.is_on(GameRule::Pvp) {
+            return true;
+        }
         let Some(target) = self.players.get(&target_id) else {
             return true;
         };

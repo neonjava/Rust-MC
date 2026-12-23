@@ -33,6 +33,7 @@ mod packets;
 mod persist;
 mod species;
 
+use super::game_rules::GameRule;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -236,7 +237,7 @@ impl Game {
         }
         let source = Source::Creature { id: attacker, from };
         let killed = self.hurt_monster(entity_id, damage, source) == Some(true);
-        if killed && by_player {
+        if killed && by_player && self.game_rules.is_on(GameRule::MobDrops) {
             let at = [pos[0], pos[1] + 0.5, pos[2]];
             self.spawn_xp_orbs(at, HOSTILE_XP_REWARD);
         }
@@ -660,6 +661,8 @@ impl Game {
     fn maybe_spawn_natural_monster(&mut self) {
         if self.tick == 0
             || !self.tick.is_multiple_of(NATURAL_HOSTILE_INTERVAL)
+            || !self.game_rules.is_on(GameRule::SpawnMobs)
+            || !self.game_rules.is_on(GameRule::SpawnMonsters)
             || !(self.weather.is_thundering() || self.sky_light() <= SPAWN_LIGHT)
             || self.monsters.len() >= NATURAL_HOSTILE_CAP
             || self.players.is_empty()
@@ -690,6 +693,9 @@ impl Game {
     }
 
     fn drop_monster_loot(&mut self, kind: MonsterKind, pos: [f64; 3]) {
+        if !self.game_rules.is_on(GameRule::MobDrops) {
+            return;
+        }
         let drop_pos = [pos[0], pos[1] + 0.5, pos[2]];
         let items: &[(&str, u16)] = match kind {
             MonsterKind::Zombie => &[(

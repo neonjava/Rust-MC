@@ -6,7 +6,7 @@
 //! skipping the night once everybody has slept long enough, the place to stand up
 //! (in `stand`), beds as the place to come back to, beds of straw that fall apart,
 //! and sleepers in files of the official server.
-//! TODO: the game rule `players_sleeping_percentage`; beds that explode in other
+//! TODO: beds that explode in other
 //! dimensions; places set with `spawnpoint`, which are kept but not used; the eye
 //! height of somebody asleep (`reach`).
 //!
@@ -14,6 +14,7 @@
 
 mod stand;
 
+use super::game_rules::GameRule;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -25,7 +26,7 @@ use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_nbt_translate_with, put_varint};
 use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
-use crate::server::join::{GameMode, Turn, set_time};
+use crate::server::join::{GameMode, Turn};
 use crate::storage::nbt::Tag;
 
 pub use stand::Stand;
@@ -40,7 +41,7 @@ const DARK_IN_RAIN: std::ops::RangeInclusive<u64> = 12_002..=23_998;
 /// How long players sleep before the night is skipped.
 const DEEP_SLEEP_TICKS: u32 = 100;
 /// The share of the players who have to sleep, in percent.
-const SLEEPERS_NEEDED: usize = 100;
+const EVERYBODY: u32 = 100;
 /// How far from the middle of the bottom of a half of a bed its user may stand,
 /// to the sides and up or down.
 const NEAR_SIDEWAYS: f64 = 3.0;
@@ -171,8 +172,10 @@ fn is_dark(day_time: u64, is_raining: bool) -> bool {
 }
 
 /// How many of `players` have to sleep.
-fn needed(players: usize) -> usize {
-    (players * SLEEPERS_NEEDED).div_ceil(100).max(1)
+fn needed(players: usize, percentage: u32) -> usize {
+    (players.saturating_mul(percentage as usize))
+        .div_ceil(100)
+        .max(1)
 }
 
 /// The block in a player's file; none if it is not in the world.
@@ -428,6 +431,9 @@ impl Game {
             player.pitch = 0.0;
         }
         self.note_player_change(id);
+        if self.sleep_share() > EVERYBODY {
+            self.tell(id, "sleep.not_possible", true);
+        }
         self.announce_sleepers();
         self.set_occupied(bed, true);
     }
@@ -455,10 +461,20 @@ impl Game {
         })
     }
 
+    /// How many of a hundred players have to sleep; more than all of them if
+    /// the night cannot be skipped.
+    fn sleep_share(&self) -> u32 {
+        self.game_rules.count(GameRule::PlayersSleepingPercentage)
+    }
+
     /// Tells everybody how many sleep, after that changed.
     pub(super) fn announce_sleepers(&self) {
         let (all, asleep) = self.sleepers();
-        let needed = needed(all);
+        let share = self.sleep_share();
+        let needed = needed(all, share);
+        if share > EVERYBODY {
+            return;
+        }
         let packet = if asleep >= needed {
             message("sleep.skipping_night", &[], true)
         } else {
@@ -560,11 +576,13 @@ impl Game {
             waking.push((id, *asleep));
         }
         let (all, _) = self.sleepers();
-        if deep >= needed(all) {
-            self.day_time = (self.day_time / TICKS_PER_DAY + 1) * TICKS_PER_DAY;
-            self.weather.wake_up();
-            if let Ok(packet) = set_time(self.tick, self.day_time, &self.manifest) {
-                self.broadcast(packet);
+        if deep >= needed(all, self.sleep_share()) {
+            if self.game_rules.is_on(GameRule::AdvanceTime) {
+                self.day_time = (self.day_time / TICKS_PER_DAY + 1) * TICKS_PER_DAY;
+                self.tell_time();
+            }
+            if self.game_rules.is_on(GameRule::AdvanceWeather) {
+                self.weather.wake_up();
             }
             for (id, _) in waking {
                 self.get_up(id);

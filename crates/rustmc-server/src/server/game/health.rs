@@ -16,6 +16,7 @@
 //! `Java Edition protocol/Packets` (Set Health, Combat Death, Respawn,
 //! Client Status).
 
+use super::game_rules::GameRule;
 use std::sync::Arc;
 
 use super::Game;
@@ -250,14 +251,43 @@ impl Game {
         player.in_use = None;
         player.health.exposure.reset_fall();
         let message = cause.message(&player.profile.name);
+        let is_told = self.game_rules.is_on(GameRule::ShowDeathMessages);
         let mut kill = Vec::new();
         put_varint(player.entity_id as u32, &mut kill);
-        if put_nbt_text(&message, &mut kill).is_ok() {
+        if put_nbt_text(if is_told { &message } else { "" }, &mut kill).is_ok() {
             player.handle.send(Outgoing::Packet(Packet {
                 id: clientbound::PLAYER_COMBAT_KILL,
                 body: kill,
             }));
         }
+        if !self.game_rules.is_on(GameRule::KeepInventory) {
+            self.drop_belongings(id);
+        }
+        let Some(entity_id) = self.players.get(&id).map(|player| player.entity_id) else {
+            return;
+        };
+        let mut body = Vec::new();
+        RemoveEntitiesPacket::single(entity_id).encode_payload(&mut body);
+        let removed = Arc::new(Packet {
+            id: clientbound::REMOVE_ENTITIES,
+            body,
+        });
+        for viewer in self.players.values_mut() {
+            if viewer.seen.remove(&entity_id) {
+                viewer.handle.send(Outgoing::Shared(Arc::clone(&removed)));
+            }
+        }
+        if is_told && let Some(packet) = system_message(&message) {
+            self.tell_all(packet);
+        }
+        crate::server::log::event("player_died", &[("message", &message)]);
+    }
+
+    /// Drops what a player carries where they died, and their experience.
+    fn drop_belongings(&mut self, id: ConnectionId) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
         // Everything carried (inventory, cursor, and 2x2 crafting grid — never
         // the virtual crafting output preview) drops where the player died.
         let before = player.slots();
@@ -273,7 +303,6 @@ impl Game {
         player.recorded.forget_revision();
         player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
         let at = player.position;
-        let entity_id = player.entity_id;
         let drop_xp = player.xp.death_drop_xp();
         player.xp.reset();
         player.handle.send(Outgoing::Packet(player.xp.packet()));
@@ -291,21 +320,6 @@ impl Game {
                 ),
             );
         }
-        let mut body = Vec::new();
-        RemoveEntitiesPacket::single(entity_id).encode_payload(&mut body);
-        let removed = Arc::new(Packet {
-            id: clientbound::REMOVE_ENTITIES,
-            body,
-        });
-        for viewer in self.players.values_mut() {
-            if viewer.seen.remove(&entity_id) {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&removed)));
-            }
-        }
-        if let Some(packet) = system_message(&message) {
-            self.tell_all(packet);
-        }
-        crate::server::log::event("player_died", &[("message", &message)]);
     }
 
     /// Client Status from a player.
@@ -346,7 +360,7 @@ impl Game {
         let spawn = home.map_or_else(|| self.arrival(mode), |stand| stand.position);
         let compass = self.compass_target();
         let tick = self.tick;
-        let day_time = self.day_time;
+        let clock = self.day_clock();
         let sea_level = self.store.sea_level();
         let weather = self.weather.shown();
         let Some(player) = self.players.get_mut(&id) else {
@@ -381,7 +395,7 @@ impl Game {
         player.seen.clear();
         let health_pkt = player.health.sync_packet();
         let mut packets = vec![packet, abilities(player.game_mode, false), health_pkt];
-        if let Ok(time) = set_time(tick, day_time, &self.manifest) {
+        if let Ok(time) = set_time(tick, clock, &self.manifest) {
             packets.push(time);
         }
         packets.push(default_spawn(compass));
@@ -401,6 +415,7 @@ impl Game {
     /// Per-tick health and hunger: exhaustion, regeneration, starvation and the void.
     pub(super) fn tick_health(&mut self) {
         let difficulty = self.difficulty;
+        let heals = self.game_rules.is_on(GameRule::NaturalHealthRegeneration);
         let mut void_hurt = Vec::new();
         let mut starve_hurt = Vec::new();
         for (id, player) in &mut self.players {
@@ -415,7 +430,7 @@ impl Game {
             {
                 void_hurt.push(*id);
             }
-            let outcome = player.health.tick_hunger(difficulty, can_damage);
+            let outcome = player.health.tick_hunger(difficulty, can_damage, heals);
             if can_damage && player.health.food < super::hunger::MIN_SPRINT_FOOD {
                 player.sprinting = false;
             }

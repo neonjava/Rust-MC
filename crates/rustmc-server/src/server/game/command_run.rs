@@ -15,6 +15,7 @@ use super::chat::Sender;
 use super::commands::{
     BanKind, COMMANDS, Command, Destination, TimeAction, TimeQuery, WhitelistAction, required_level,
 };
+use super::game_rules::GameRule;
 use super::movement::in_world;
 use crate::commands::TargetSelector;
 use crate::item::ItemStack;
@@ -25,7 +26,7 @@ use crate::net::identity::offline_uuid;
 use crate::server::access::ip_bans::{ip_text, parse_ip};
 use crate::server::access::{DEFAULT_BAN_REASON, Terms};
 use crate::server::connection::{ConnectionId, Outgoing};
-use crate::server::join::{GameMode, abilities, ability, set_time};
+use crate::server::join::{DayClock, GameMode, abilities, ability, set_time};
 use crate::server::launch::properties;
 use crate::server::log;
 use crate::server::world::view::chunk_of;
@@ -88,6 +89,7 @@ impl Game {
             } => self.give(sender, &targets, &item, count),
             Command::Time(action) => Ok(self.time(action)),
             Command::Weather(kind, ticks) => Ok(self.set_weather(kind, ticks)),
+            Command::GameRule(rule, value) => self.game_rule(rule, value),
             Command::Difficulty(None) => {
                 Ok(format!("The difficulty is {}", self.difficulty.title()))
             }
@@ -311,10 +313,22 @@ impl Game {
                 return format!("The time is {}", self.day_time / TICKS_PER_DAY);
             }
         };
-        if let Ok(packet) = set_time(self.tick, self.day_time, &self.manifest) {
+        self.tell_time();
+        reply
+    }
+
+    pub(super) fn day_clock(&self) -> DayClock {
+        DayClock {
+            time: self.day_time,
+            runs: self.game_rules.is_on(GameRule::AdvanceTime),
+        }
+    }
+
+    /// Tells everybody what the clock says now and whether it runs.
+    pub(super) fn tell_time(&self) {
+        if let Ok(packet) = set_time(self.tick, self.day_clock(), &self.manifest) {
             self.broadcast(packet);
         }
-        reply
     }
 
     fn summon(
