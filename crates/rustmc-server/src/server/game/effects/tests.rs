@@ -198,7 +198,8 @@ fn broken_files_do_no_harm() {
         Tag::Compound(all)
     };
     let mut deep = Tag::Compound(BTreeMap::new());
-    for time in 0..2000 {
+    // More would overflow the small stack of a test on Windows.
+    for time in 0..200 {
         deep = Tag::Compound(BTreeMap::from([
             ("duration".to_owned(), Tag::Int(3000 - time)),
             ("amplifier".to_owned(), Tag::Byte((time % 100) as i8)),
@@ -220,6 +221,24 @@ fn broken_files_do_no_harm() {
     let all = Effects::restored(&tags);
     assert_eq!(all.active.len(), 1);
     assert!(all.active[0].chain.len() <= LONGEST_CHAIN);
+}
+
+#[test]
+fn a_file_with_the_most_waiting_effects_can_be_read_again() {
+    let mut all = Effects::default();
+    // Each is weaker than the one before and lasts longer.
+    for strength in (0..=200).rev() {
+        all.add(EffectKind::Speed, effect(1_000 - u32::from(strength), strength));
+    }
+    assert_eq!(all.active[0].chain.len(), LONGEST_CHAIN);
+    let mut tags = BTreeMap::new();
+    all.write(&mut tags);
+    let mut file = Vec::new();
+    crate::storage::nbt::write_root(&Tag::Compound(tags), &mut file);
+    let Ok(Tag::Compound(tags)) = crate::storage::nbt::parse_root(&file) else {
+        panic!("not readable");
+    };
+    assert_eq!(Effects::restored(&tags), all);
 }
 
 #[test]
