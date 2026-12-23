@@ -16,6 +16,8 @@ use crate::storage::nbt::{Tag, compound};
 /// What a mob holds and wears. A skeleton without a bow would not shoot on the
 /// official server.
 const EQUIPMENT: &str = "equipment";
+/// Whether a creeper is charged.
+pub(super) const POWERED: &str = "powered";
 
 impl Kept for Monster {
     fn uuid(&self) -> [u8; 16] {
@@ -53,7 +55,27 @@ impl Kept for Monster {
             mob.other.insert(EQUIPMENT.to_owned(), holds);
         }
         mob.other.extend(self.other.clone());
+        if self.is_charged {
+            mob.other.insert(POWERED.to_owned(), Tag::Byte(1));
+        }
         self.exposure.write(&mut mob.other, self.position[1]);
         Some(mob.tag())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_charged_creeper_is_saved_as_powered() {
+        let mut creeper = Monster::new_for_test(MonsterKind::Creeper, 3, [0.0; 3]);
+        let saved = |creeper: &Monster| match creeper.tag() {
+            Some(Tag::Compound(tags)) => tags.get(POWERED).cloned(),
+            _ => panic!("no compound"),
+        };
+        assert_eq!(saved(&creeper), None);
+        creeper.is_charged = true;
+        assert_eq!(saved(&creeper), Some(Tag::Byte(1)));
     }
 }

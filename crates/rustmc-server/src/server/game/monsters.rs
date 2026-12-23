@@ -17,7 +17,7 @@
 //! Kept in the world's entity files (`entity_files`). What the world does to
 //! them, sunlight among it: `harm::mobs`.
 //! Whom they hunt and how they come near: `hunt`.
-//! TODO: charged creepers (lightning), spider jockeys, baby zombies, and cave
+//! TODO: mob heads that charged creepers leave, spider jockeys, baby zombies, and cave
 //! block-light spawning during daytime.
 //!
 //! Sources: entity type IDs (`zombie=154`, `skeleton=118`, `spider=127`,
@@ -69,6 +69,7 @@ use crate::server::join::GameMode;
 use crate::server::world::column::MAX_Y;
 use crate::server::world::view::chunk_of;
 use crate::storage::mobs::SavedMob;
+use crate::storage::nbt::Tag;
 
 /// Players closer than this are told of an explosion.
 const EXPLOSION_SEEN_WITHIN: f64 = 64.0;
@@ -91,6 +92,8 @@ const HISS_PITCH: f32 = 0.5;
 /// Ticks a monster is silent at least between two calls.
 const SILENCE: u32 = 80;
 const CREEPER_EXPLOSION_RADIUS: f32 = 3.0;
+/// How much farther the explosion of a charged creeper reaches.
+const CHARGED_FACTOR: f32 = 2.0;
 /// How far a monster without a target looks for a way.
 const WANDER_RANGE: f64 = 16.0;
 const HOSTILE_XP_REWARD: u32 = 5;
@@ -156,6 +159,7 @@ impl Game {
             bow_ticks: None,
             bow_changed: false,
             fuse_ticks: 0,
+            is_charged: matches!(mob.other.get(persist::POWERED), Some(Tag::Byte(1..))),
             provoked_ticks: 0,
             hunt: Hunt::new(kind),
             is_angry: false,
@@ -562,8 +566,26 @@ impl Game {
         self.track_monsters();
     }
 
+    /// Lightning charges a creeper for good.
+    pub(super) fn charge_monster(&mut self, id: i32) {
+        let creeper = self
+            .monsters
+            .get_mut(&id)
+            .filter(|mob| mob.kind == MonsterKind::Creeper && mob.is_alive() && !mob.is_charged);
+        if let Some(mob) = creeper {
+            mob.is_charged = true;
+            mob.meta_dirty = true;
+            self.entity_work.note(id, mob.chunk());
+        }
+    }
+
     fn detonate_creeper(&mut self, creeper_eid: i32, center: [f64; 3]) {
-        let radius = CREEPER_EXPLOSION_RADIUS;
+        let charged = self
+            .monsters
+            .get(&creeper_eid)
+            .is_some_and(|mob| mob.is_charged);
+        let factor = if charged { CHARGED_FACTOR } else { 1.0 };
+        let radius = CREEPER_EXPLOSION_RADIUS * factor;
         let (block_count, pushed) = self.explode(&Blast {
             center,
             power: radius,

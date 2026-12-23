@@ -136,5 +136,5 @@ listened.
 
 ## What is missing
 
-TNT that fire or a player sets off, arrows that light candles, portals, and lightning.
+TNT that fire or a player sets off, arrows that light candles, and portals.
 Fire on bedrock in the End, and on the blocks of the Nether, waits for these dimensions.

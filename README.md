@@ -35,7 +35,7 @@ Minecraft Java 26.3 client, no mods needed.
 [Where RustMC is now](docs/STAGE.md) says more, and what comes next.
 
 **Not there yet:** redstone, enchanting and brewing, villages and other
-structures, lightning, the Nether and the End, and all other mobs. Bedrock Edition
+structures, the Nether and the End, and all other mobs. Bedrock Edition
 cannot join.
 
 ## Quick start

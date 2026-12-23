@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Lightning strikes in thunderstorms, as often as on the official server. It hurts whoever is near, lights fires, charges creepers, whose explosion is then twice as strong, and cleans copper. Lightning rods within 128 blocks draw it, and players, animals and monsters in the open do too. `/summon lightning_bolt` works.
 - Fire is alive: it gets older, spreads to wood, wool, leaves and plants, burns them away and goes out, as fast as on the official server. It lasts on netherrack and magma, and rain puts it out. Lava lights wood near it. The game rule `fire_spread_radius_around_player` limits or stops it.
 - Flint and steel and fire charges light fires, campfires and candles, and hitting a fire puts it out with its sound.
 - Weather: rain and thunderstorms come and go as on the official server, and are saved with the world. Rain waters farmland, fills cauldrons, puts out burning players and mobs and keeps undead mobs from burning by day. Snow settles and water freezes in the cold, and both melt near lights. Storms are dark enough for monsters, and players can sleep through them.

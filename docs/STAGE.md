@@ -32,7 +32,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [ ] Villages, mineshafts, strongholds and other structures
 - [x] Rain, thunderstorms, snow and ice
 - [x] Fire that spreads, burns blocks and goes out, lit by lava or by hand
-- [ ] Lightning
+- [x] Lightning, lightning rods and charged creepers
 - [ ] The Nether and the End
 
 ## Building

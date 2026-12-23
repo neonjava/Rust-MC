@@ -128,5 +128,5 @@ before, 7.3 ms with this in clear weather and 8.1 ms in rain.
 
 ## What is missing
 
-Lightning; the light at each place for monsters that come
-in the dark.
+The light at each place for monsters that come in the dark. Lightning is in its own page,
+[lightning.md](lightning.md).

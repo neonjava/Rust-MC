@@ -148,6 +148,21 @@ impl Column {
             .fold(0, |bits, (section, _)| bits | 1 << section)
     }
 
+    /// Where the blocks for which `wanted` holds are, in these sections (one bit
+    /// for each).
+    pub fn positions_of(
+        &self,
+        sections: u32,
+        wanted: impl Fn(u32) -> bool,
+    ) -> impl Iterator<Item = (i32, i32, i32)> {
+        (0..self.sections.len())
+            .filter(move |section| sections >> section & 1 == 1)
+            .flat_map(|section| (0..SECTION_CELLS).map(move |number| (section, number)))
+            .map(|(section, number)| self.cell_at(section, number))
+            .filter(move |(_, state)| wanted(*state))
+            .map(|(at, _)| at)
+    }
+
     /// The block with this number in a section, which must exist, and where in
     /// the world it is. Numbers past the last block start again.
     pub fn cell_at(&self, section: usize, number: usize) -> ((i32, i32, i32), u32) {

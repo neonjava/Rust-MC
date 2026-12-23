@@ -368,6 +368,14 @@ impl Game {
                 .ok_or_else(|| format!("{} entity type is not registered", kind.display_name()))?;
             return Ok(format!("Summoned new {}", kind.display_name()));
         }
+        let bolt = super::lightning::LIGHTNING_BOLT;
+        if entity == bolt || bolt.strip_prefix("minecraft:") == Some(entity) {
+            return if self.add_bolt(pos) {
+                Ok("Summoned new Lightning Bolt".to_owned())
+            } else {
+                Err("Lightning Bolt entity type is not registered".to_owned())
+            };
+        }
         Err(format!("Unsupported entity type '{entity}'"))
     }
 

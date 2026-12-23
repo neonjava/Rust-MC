@@ -65,6 +65,8 @@ struct Stored {
     growing: Option<u32>,
     /// The same for blocks that give light.
     glowing: Option<u32>,
+    /// The same for lightning rods.
+    rods: Option<u32>,
 }
 
 /// The eight positions around a chunk.
@@ -236,6 +238,7 @@ impl ChunkStore {
             light_outdated: beside_edit,
             growing: None,
             glowing: None,
+            rods: None,
         });
     }
 
@@ -319,9 +322,10 @@ impl ChunkStore {
             state,
         )?;
         if previous != state {
-            // It may be a plant or a torch now; one look too many does no harm.
+            // It may be a plant, a torch or a rod now; one look too many does
+            // no harm.
             if let Some(section) = Column::section_of(y) {
-                for known in [&mut stored.growing, &mut stored.glowing] {
+                for known in [&mut stored.growing, &mut stored.glowing, &mut stored.rods] {
                     *known = known.map(|sections| sections | 1 << section);
                 }
             }
@@ -401,6 +405,25 @@ impl ChunkStore {
                 }
             }
         }
+    }
+
+    /// Whether somebody already asked for the lightning rods of a chunk, or it
+    /// is not there.
+    pub fn knows_rods(&self, position: (i32, i32)) -> bool {
+        self.columns
+            .get(&position)
+            .is_none_or(|stored| stored.rods.is_some())
+    }
+
+    /// The sections of a chunk that may hold lightning rods, one bit for each.
+    /// They are read only the first time.
+    pub fn rod_sections(&mut self, position: (i32, i32), is_rod: impl Fn(u32) -> bool) -> u32 {
+        self.columns.get_mut(&position).map_or(0, |stored| {
+            let column = &stored.column;
+            *stored
+                .rods
+                .get_or_insert_with(|| column.sections_with(is_rod))
+        })
     }
 
     /// Whether there may be a block that gives light within `reach` of

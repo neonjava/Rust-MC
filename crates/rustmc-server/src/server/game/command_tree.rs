@@ -301,6 +301,12 @@ fn all() -> Vec<Node> {
                 word("minecraft:spider", vec![argument("pos", Location, vec![])]).or_end(),
                 word("creeper", vec![argument("pos", Location, vec![])]).or_end(),
                 word("minecraft:creeper", vec![argument("pos", Location, vec![])]).or_end(),
+                word("lightning_bolt", vec![argument("pos", Location, vec![])]).or_end(),
+                word(
+                    "minecraft:lightning_bolt",
+                    vec![argument("pos", Location, vec![])],
+                )
+                .or_end(),
             ],
         ),
         effect(),

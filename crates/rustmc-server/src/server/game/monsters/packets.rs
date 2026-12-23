@@ -25,6 +25,8 @@ const META_HAND_IN_USE: u8 = 8;
 const META_HEALTH: u8 = 9;
 /// Creeper swell direction (`-1` idle, `1` swelling), verified index 16 (`0x10`) VarInt.
 const META_CREEPER_SWELL: u8 = 16;
+/// Whether a creeper is charged, which gives it a blue glow.
+const META_CREEPER_CHARGED: u8 = 17;
 /// Flags of a mob, one of which says that it is angry.
 const META_MOB_FLAGS: u8 = 15;
 const FLAG_ANGRY: u8 = 0x04;
@@ -32,6 +34,7 @@ const FLAG_ANGRY: u8 = 0x04;
 const META_TYPE_BYTE: u32 = 0;
 const META_TYPE_VARINT: u32 = 1;
 const META_TYPE_FLOAT: u32 = 3;
+const META_TYPE_BOOLEAN: u32 = 8;
 const META_TYPE_POSE: u32 = 20;
 
 const FLAG_MAIN_HAND: u8 = 0x01;
@@ -68,6 +71,11 @@ pub(super) fn monster_metadata_packet(mob: &Monster) -> Packet {
         put_varint(META_TYPE_VARINT, &mut body);
         let dir: i32 = if mob.swelling { 1 } else { -1 };
         put_varint(dir as u32, &mut body);
+    }
+    if mob.is_charged {
+        body.push(META_CREEPER_CHARGED);
+        put_varint(META_TYPE_BOOLEAN, &mut body);
+        body.push(1);
     }
     body.push(METADATA_TERMINATOR);
     Packet {
@@ -219,6 +227,13 @@ mod tests {
         assert_eq!(
             &monster_metadata_packet(&creeper).body[1..],
             &[0x09, 0x03, 0x41, 0xa0, 0x00, 0x00, 0x10, 0x01, 0x01, 0xff]
+        );
+        // A charged creeper: 11 08 01.
+        let mut charged = Monster::new_for_test(MonsterKind::Creeper, 3, [0.0; 3]);
+        charged.is_charged = true;
+        assert_eq!(
+            &monster_metadata_packet(&charged).body[1..],
+            &[0x09, 0x03, 0x41, 0xa0, 0x00, 0x00, 0x11, 0x08, 0x01, 0xff]
         );
         // Creeper un-swelling: 10 01 ff ff ff ff 0f
         creeper.swelling = false;

@@ -63,6 +63,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [How plants grow](provenance/growing.md) | Crops, farmland, tall plants, trees from saplings, spreading grass, bone meal, hoes and trampling |
 | [Status effects and attributes](provenance/effects.md) | What the 40 effects do and when, how two of a kind stack, attributes and their limits, damage, digging, packets, and food |
 | [Weather](provenance/weather.md) | Rain and thunder with their clocks, where it rains, snow and ice, the light of the sky, and the file |
+| [Lightning](provenance/lightning.md) | Where lightning strikes, how long a bolt lives and whom it hurts, its fires, copper, lightning rods and charged creepers |
 | [Fire](provenance/fire.md) | How fire gets older, burns blocks, spreads and goes out, what lava lights, and lighting by hand |
 | [Game rules](provenance/game-rules.md) | The 58 rules, what each does, what clients are told, and the file |
 | [Beds and sleeping](provenance/sleeping.md) | When players can sleep, waking, skipping the night, where they stand up and respawn, straw beds, and the files |

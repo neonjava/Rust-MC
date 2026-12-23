@@ -10,9 +10,9 @@
 //!
 //! Done: the above, fire that lasts on netherrack and magma, rain, damp
 //! biomes, the shape beside what holds it, the game rule that limits where
-//! fire is alive, lava that lights what is near it, and flint and steel and
+//! fire is alive, lava that lights what is near it, lightning, and flint and steel and
 //! fire charges (`fire/lighting.rs`).
-//! TODO: TNT that fire sets off; lightning; portals.
+//! TODO: TNT that fire sets off; portals.
 //!
 //! Sources: thousands of fires on the official Java 26.3 server
 //! (docs/provenance/fire.md); minecraft.wiki `Fire`, revision 3936972.

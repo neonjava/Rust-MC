@@ -244,6 +244,8 @@ pub(in crate::server::game) struct Monster {
     pub bow_ticks: Option<u32>,
     pub bow_changed: bool,
     pub fuse_ticks: u32,
+    /// Whether lightning struck this creeper.
+    pub is_charged: bool,
     pub provoked_ticks: u32,
     pub hunt: Hunt,
     /// Whether it looks angry: a zombie raises its arms.
@@ -354,6 +356,7 @@ impl Monster {
             bow_ticks: None,
             bow_changed: false,
             fuse_ticks: 0,
+            is_charged: false,
             provoked_ticks: 0,
             hunt: Hunt::default(),
             is_angry: false,

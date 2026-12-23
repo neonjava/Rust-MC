@@ -527,6 +527,11 @@ impl Game {
             return;
         }
         self.support_checks = Some(VecDeque::from([pos]));
+        self.check_supports();
+    }
+
+    /// Drops what lost its hold beside the blocks that wait for this.
+    fn check_supports(&mut self) {
         while let Some(next) = self.support_checks.as_mut().and_then(VecDeque::pop_front) {
             self.drop_unsupported_around(next);
         }
@@ -559,6 +564,21 @@ impl Game {
             if self.set_block(at, left) {
                 self.drop_loot_of_fallen_block(at, state);
             }
+        }
+    }
+
+    /// Changes blocks that hold each other, such as both halves of a door:
+    /// none of them falls because another is still to come.
+    pub(super) fn put_together(&mut self, changes: &[((i32, i32, i32), String)]) {
+        let waits = self.support_checks.is_some();
+        if !waits {
+            self.support_checks = Some(VecDeque::new());
+        }
+        for (pos, key) in changes {
+            self.put(*pos, key);
+        }
+        if !waits {
+            self.check_supports();
         }
     }
 

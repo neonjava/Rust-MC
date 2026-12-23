@@ -520,6 +520,8 @@ impl Game {
             .contains("minecraft:leaves", &scheduled.target)
         {
             self.measure_leaves(scheduled.pos);
+        } else if super::lightning::is_rod(&scheduled.target) {
+            self.tick_rod(scheduled.pos);
         } else {
             self.tick_falling_block(scheduled.pos, &scheduled.target);
         }

@@ -11,8 +11,7 @@
 //!
 //! Done: the clocks, what clients are told, the saved `weather.dat`, the
 //! `weather` command, rain on mobs, players and farmland, darkness, and snow,
-//! ice and cauldrons ([`fall`]).
-//! TODO: lightning.
+//! ice and cauldrons ([`fall`]). Lightning is in `lightning.rs`.
 //!
 //! Sources: measurements on the official Java 26.3 server
 //! (docs/provenance/weather.md); minecraft.wiki `Weather`, `Rain`,
@@ -266,7 +265,7 @@ impl Game {
     }
 
     /// Whether the block state keeps rain from what is below it.
-    fn stops_rain(&self, state: u32) -> bool {
+    pub(super) fn stops_rain(&self, state: u32) -> bool {
         match (self.store.light_blocks(), u16::try_from(state)) {
             (Some(blocks), Ok(state)) => blocks.in_heightmap(state, HeightmapKind::MotionBlocking),
             // Only the flat world of the tests.

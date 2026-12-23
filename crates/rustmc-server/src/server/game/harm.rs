@@ -117,6 +117,7 @@ pub enum Hazard {
     /// Poison and harming potions.
     Magic,
     Wither,
+    Lightning,
 }
 
 impl Hazard {
@@ -139,13 +140,19 @@ impl Hazard {
             Self::Cramming => "minecraft:cramming",
             Self::Magic => "minecraft:magic",
             Self::Wither => "minecraft:wither",
+            Self::Lightning => "minecraft:lightning_bolt",
         }
     }
 
     /// The `exhaustion` of the damage type's file.
     pub fn exhaustion(self) -> f32 {
         match self {
-            Self::Lava | Self::Fire | Self::HotFloor | Self::Campfire | Self::Cactus => 0.1,
+            Self::Lava
+            | Self::Fire
+            | Self::HotFloor
+            | Self::Campfire
+            | Self::Cactus
+            | Self::Lightning => 0.1,
             _ => 0.0,
         }
     }
@@ -154,7 +161,12 @@ impl Hazard {
     pub fn armor_helps(self) -> bool {
         matches!(
             self,
-            Self::Lava | Self::Fire | Self::HotFloor | Self::Campfire | Self::Cactus
+            Self::Lava
+                | Self::Fire
+                | Self::HotFloor
+                | Self::Campfire
+                | Self::Cactus
+                | Self::Lightning
         )
     }
 
@@ -199,6 +211,7 @@ impl Hazard {
             Self::Cramming => format!("{name} was squished too much"),
             Self::Magic => format!("{name} was killed by magic"),
             Self::Wither => format!("{name} withered away"),
+            Self::Lightning => format!("{name} was struck by lightning"),
         }
     }
 }

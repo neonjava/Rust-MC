@@ -44,6 +44,7 @@ mod health;
 mod hunger;
 mod inventory;
 mod later;
+mod lightning;
 mod mobs;
 mod monsters;
 mod movement;
@@ -278,6 +279,8 @@ pub struct Game {
     later: later::Later,
     item_entity_type: Option<u32>,
     falling_block_entity_type: Option<u32>,
+    lightning: lightning::Lightning,
+    lightning_type: Option<u32>,
     xp_orb_entity_type: Option<u32>,
     animal_types: animals::AnimalTypeIds,
     monster_types: monsters::MonsterTypeIds,
@@ -390,6 +393,8 @@ impl Game {
             xp_orbs: HashMap::new(),
             later: later::Later::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
+            lightning: lightning::Lightning::new(&source.tables),
+            lightning_type: ids.entity_type_id(lightning::LIGHTNING_BOLT),
             falling_block_entity_type: ids.entity_type_id(falling::FALLING_BLOCK_ENTITY_TYPE),
             xp_orb_entity_type: ids.entity_type_id(xp::XP_ORB_ENTITY_TYPE),
             animal_types,
@@ -819,6 +824,7 @@ impl Game {
         self.tick_scheduled();
         self.tick_growing();
         self.tick_weather();
+        self.tick_lightning();
         self.tick_falling();
         self.tick_sign_writers();
         self.tick_drops();

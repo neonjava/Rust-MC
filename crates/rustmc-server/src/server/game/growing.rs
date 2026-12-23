@@ -83,6 +83,18 @@ impl Growing {
                 .map(|x| (x, span.z))
         })
     }
+
+    /// The covered chunk with this number, if there are as many.
+    pub(super) fn chunk(&self, mut number: usize) -> Option<(i32, i32)> {
+        for span in &self.spans {
+            let length = (span.to - span.from + 1) as usize;
+            if number < length {
+                return Some((span.from + number as i32, span.z));
+            }
+            number -= length;
+        }
+        None
+    }
 }
 
 /// Joins squares of chunks, each a centre and a radius, into rows in which no

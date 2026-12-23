@@ -1,9 +1,9 @@
-//! What lights a fire: lava, flint and steel, and fire charges.
+//! What lights a fire: lava, lightning, flint and steel, and fire charges.
 //!
 //! Why: a wooden house beside a lava lake burns down one day, and players
 //! light their campfires and candles by hand.
 //!
-//! Done: lava that lights the air above it; both items on blocks, campfires,
+//! Done: lava that lights the air above it; lightning; both items on blocks, campfires,
 //! candles and cakes with a candle.
 //! TODO: TNT that is lit by hand; burning arrows that light candles.
 //!
@@ -79,6 +79,23 @@ impl Game {
     /// Puts a new fire at `pos` if something holds it there.
     fn light(&mut self, pos: Pos) -> bool {
         self.fire_at(pos, 0).is_some_and(|key| self.put(pos, &key))
+    }
+
+    /// Lightning strikes into `pos`: a fire there, and up to `more` around it.
+    pub(in crate::server::game) fn light_by_lightning(&mut self, pos: Pos, more: u32) {
+        if !self.is_fire_awake(pos) {
+            return;
+        }
+        if self.is_air_at(pos) {
+            self.light(pos);
+        }
+        for _ in 0..more {
+            let rise = self.random.next_int_bounded(3) as i32 - 1;
+            let near = self.step_aside(pos, rise);
+            if self.is_air_at(near) {
+                self.light(near);
+            }
+        }
     }
 
     /// Lights the block at `pos`, or a fire at its `face`, with `item`, which

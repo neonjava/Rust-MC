@@ -85,7 +85,13 @@ impl Hazard {
     pub fn scares(self) -> bool {
         matches!(
             self,
-            Self::Cactus | Self::Freeze | Self::HotFloor | Self::Fire | Self::Lava | Self::Burning
+            Self::Cactus
+                | Self::Freeze
+                | Self::HotFloor
+                | Self::Fire
+                | Self::Lava
+                | Self::Burning
+                | Self::Lightning
         )
     }
 

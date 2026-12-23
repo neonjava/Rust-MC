@@ -42,7 +42,7 @@ pub(in crate::server::game) struct Blast {
 
 /// The room a body takes up.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Body {
+pub(in crate::server::game) struct Body {
     pub feet: [f64; 3],
     pub width: f64,
     pub height: f64,
@@ -180,7 +180,7 @@ pub(in crate::server::game) fn damage_to_player(damage: f32, difficulty: Difficu
 
 /// Who or what is hit.
 #[derive(Debug, Clone, Copy)]
-enum Target {
+pub(in crate::server::game) enum Target {
     Player(ConnectionId),
     Animal(i32),
     Monster(i32),
@@ -189,8 +189,8 @@ enum Target {
 }
 
 impl Game {
-    /// Everything an explosion can hit.
-    fn bodies(&self) -> Vec<(Target, Body)> {
+    /// Everything an explosion or lightning can hit.
+    pub(in crate::server::game) fn bodies(&self) -> Vec<(Target, Body)> {
         let players = self.players.iter().filter_map(|(id, player)| {
             let body = Body {
                 feet: player.position,
