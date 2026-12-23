@@ -53,43 +53,134 @@ fn bare_hand_break_ticks_and_modifiers_match_official_26_3() {
     let tags = BlockTags::default();
 
     // Instant block: 0 ticks
-    let torch =
-        destroy_progress_per_tick("minecraft:torch", None, &items, &tags, true, false, false);
+    let torch = destroy_progress_per_tick(
+        "minecraft:torch",
+        None,
+        &items,
+        &tags,
+        &Digger {
+            on_ground: true,
+            eyes_in_water: false,
+            aqua_affinity: false,
+            effects: &Effects::default(),
+        },
+    );
     assert_eq!(expected_break_ticks(torch), Some(0));
 
     // Dirt (0.5, no tool): 15 ticks on ground, 75 airborne, 75 underwater, 375 both
-    let dirt = destroy_progress_per_tick("minecraft:dirt", None, &items, &tags, true, false, false);
+    let dirt = destroy_progress_per_tick(
+        "minecraft:dirt",
+        None,
+        &items,
+        &tags,
+        &Digger {
+            on_ground: true,
+            eyes_in_water: false,
+            aqua_affinity: false,
+            effects: &Effects::default(),
+        },
+    );
     assert_eq!(expected_break_ticks(dirt), Some(15));
-    let dirt_air =
-        destroy_progress_per_tick("minecraft:dirt", None, &items, &tags, false, false, false);
+    let dirt_air = destroy_progress_per_tick(
+        "minecraft:dirt",
+        None,
+        &items,
+        &tags,
+        &Digger {
+            on_ground: false,
+            eyes_in_water: false,
+            aqua_affinity: false,
+            effects: &Effects::default(),
+        },
+    );
     assert_eq!(expected_break_ticks(dirt_air), Some(75));
-    let dirt_water =
-        destroy_progress_per_tick("minecraft:dirt", None, &items, &tags, true, true, false);
+    let dirt_water = destroy_progress_per_tick(
+        "minecraft:dirt",
+        None,
+        &items,
+        &tags,
+        &Digger {
+            on_ground: true,
+            eyes_in_water: true,
+            aqua_affinity: false,
+            effects: &Effects::default(),
+        },
+    );
     assert_eq!(expected_break_ticks(dirt_water), Some(75));
-    let dirt_water_aa =
-        destroy_progress_per_tick("minecraft:dirt", None, &items, &tags, true, true, true);
+    let dirt_water_aa = destroy_progress_per_tick(
+        "minecraft:dirt",
+        None,
+        &items,
+        &tags,
+        &Digger {
+            on_ground: true,
+            eyes_in_water: true,
+            aqua_affinity: true,
+            effects: &Effects::default(),
+        },
+    );
     assert_eq!(expected_break_ticks(dirt_water_aa), Some(15));
-    let dirt_both =
-        destroy_progress_per_tick("minecraft:dirt", None, &items, &tags, false, true, false);
+    let dirt_both = destroy_progress_per_tick(
+        "minecraft:dirt",
+        None,
+        &items,
+        &tags,
+        &Digger {
+            on_ground: false,
+            eyes_in_water: true,
+            aqua_affinity: false,
+            effects: &Effects::default(),
+        },
+    );
     assert_eq!(expected_break_ticks(dirt_both), Some(375));
 
     // Oak log (2.0, no tool): 60 ticks by hand
-    let log =
-        destroy_progress_per_tick("minecraft:oak_log", None, &items, &tags, true, false, false);
+    let log = destroy_progress_per_tick(
+        "minecraft:oak_log",
+        None,
+        &items,
+        &tags,
+        &Digger {
+            on_ground: true,
+            eyes_in_water: false,
+            aqua_affinity: false,
+            effects: &Effects::default(),
+        },
+    );
     assert_eq!(expected_break_ticks(log), Some(60));
     // Measured 26.3 early-finish acceptance: 42/60 = 0.70 accepted, 39/60 = 0.65 refused
     assert!(log * 42.0 >= EARLY_FINISH_THRESHOLD);
     assert!(log * 39.0 < EARLY_FINISH_THRESHOLD);
 
     // Stone (1.5, requires tool): 150 ticks by hand, cannot harvest
-    let stone =
-        destroy_progress_per_tick("minecraft:stone", None, &items, &tags, true, false, false);
+    let stone = destroy_progress_per_tick(
+        "minecraft:stone",
+        None,
+        &items,
+        &tags,
+        &Digger {
+            on_ground: true,
+            eyes_in_water: false,
+            aqua_affinity: false,
+            effects: &Effects::default(),
+        },
+    );
     assert_eq!(expected_break_ticks(stone), Some(150));
     assert!(!can_harvest_block("minecraft:stone", None, &items, &tags));
 
     // Unbreakable bedrock: None
-    let bedrock =
-        destroy_progress_per_tick("minecraft:bedrock", None, &items, &tags, true, false, false);
+    let bedrock = destroy_progress_per_tick(
+        "minecraft:bedrock",
+        None,
+        &items,
+        &tags,
+        &Digger {
+            on_ground: true,
+            eyes_in_water: false,
+            aqua_affinity: false,
+            effects: &Effects::default(),
+        },
+    );
     assert_eq!(expected_break_ticks(bedrock), None);
 }
 
@@ -121,9 +212,12 @@ fn real_data_tool_tiers_and_efficiency_match_official_26_3() {
             Some(tool),
             &items,
             &tags,
-            true,
-            false,
-            false,
+            &Digger {
+                on_ground: true,
+                eyes_in_water: false,
+                aqua_affinity: false,
+                effects: &Effects::default(),
+            },
         ))
     };
     assert_eq!(ticks("minecraft:stone", &wood_pick), Some(23));
@@ -322,4 +416,42 @@ fn compare_all_blocks_by_hand_drops() {
         eprintln!("  DIFF {d}");
     }
     assert!(diffs.is_empty(), "{} by-hand drop mismatches", diffs.len());
+}
+
+#[test]
+fn haste_and_fatigue_change_the_digging_time() {
+    use super::super::effects::{Effect, EffectKind, Look};
+    let ticks = |given: &[(EffectKind, u8)]| {
+        let mut effects = Effects::default();
+        for &(kind, strength) in given {
+            let effect = Effect {
+                strength,
+                left: None,
+                look: Look::FULL,
+            };
+            effects.add(kind, effect);
+        }
+        expected_break_ticks(destroy_progress_per_tick(
+            "minecraft:dirt",
+            None,
+            &ItemTable::default(),
+            &BlockTags::default(),
+            &Digger {
+                on_ground: true,
+                eyes_in_water: false,
+                aqua_affinity: false,
+                effects: &effects,
+            },
+        ))
+    };
+    use EffectKind::{ConduitPower, Haste, MiningFatigue};
+    assert_eq!(ticks(&[(Haste, 0)]), Some(13));
+    assert_eq!(ticks(&[(Haste, 4)]), Some(8));
+    assert_eq!(ticks(&[(ConduitPower, 0), (Haste, 1)]), Some(11));
+    assert_eq!(ticks(&[(MiningFatigue, 0)]), Some(50));
+    assert_eq!(ticks(&[(MiningFatigue, 1)]), Some(167));
+    assert_eq!(ticks(&[(MiningFatigue, 2)]), Some(556));
+    assert_eq!(ticks(&[(MiningFatigue, 3)]), Some(1852));
+    assert_eq!(ticks(&[(MiningFatigue, 255)]), None, "as good as never");
+    assert_eq!(ticks(&[(Haste, 0), (MiningFatigue, 0)]), Some(42));
 }

@@ -7,6 +7,7 @@
 //! regeneration and difficulty-dependent starving (in `hunger`); death with
 //! the respawn screen, a death message to everyone and the inventory dropped;
 //! respawn at the world spawn with full health; persistence in `player.dat`.
+//! Absorption is taken before health; effects are gone after death.
 //! TODO: translated death messages (the English text is sent). Damage by mobs
 //! and players is in `combat`; lava, fire, water and harmful blocks in `harm`.
 //!
@@ -18,8 +19,10 @@
 use std::sync::Arc;
 
 use super::Game;
+use super::attributes::Gear;
 use super::chat::system_message;
-use super::harm::{Body, Exposure, Hazard, WalkingSpeed};
+use super::effects::Effects;
+use super::harm::{Body, Exposure, Hazard};
 use crate::chunk_adapter::OVERWORLD_MIN_Y as MIN_Y;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_nbt_text, put_varint, read_varint};
@@ -77,6 +80,12 @@ impl Cause {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Health {
     pub health: f32,
+    /// The most health the player can have, from their attributes.
+    pub(super) most: f32,
+    /// Extra health that takes damage first and does not heal.
+    pub(super) absorption: f32,
+    /// The most absorption the player can have.
+    most_absorption: f32,
     pub food: u32,
     pub saturation: f32,
     pub exhaustion: f32,
@@ -98,6 +107,9 @@ impl Default for Health {
     fn default() -> Self {
         Self {
             health: FULL_HEALTH,
+            most: FULL_HEALTH,
+            absorption: 0.0,
+            most_absorption: 0.0,
             food: FULL_FOOD,
             saturation: START_SATURATION,
             exhaustion: 0.0,
@@ -118,6 +130,9 @@ impl Health {
     pub fn restored(saved: &PlayerData, y: f64) -> Self {
         Self {
             health: saved.health,
+            most: FULL_HEALTH.max(saved.health),
+            absorption: saved.absorption,
+            most_absorption: saved.absorption,
             food: saved.food,
             saturation: saved.saturation,
             exhaustion: saved.exhaustion,
@@ -130,6 +145,34 @@ impl Health {
             exposure: Exposure::of_player(saved, y),
             body: Body::Standing,
         }
+    }
+
+    /// Changes the most health and absorption the player can have; what is above
+    /// it is lost.
+    pub(super) fn set_most(&mut self, health: f32, absorption: f32) {
+        self.most = health;
+        self.health = self.health.min(health);
+        self.most_absorption = absorption;
+        self.absorption = self.absorption.min(absorption);
+    }
+
+    /// Fills absorption up to `amount`.
+    pub(super) fn absorb(&mut self, amount: f32) {
+        self.absorption = self.absorption.max(amount.min(self.most_absorption));
+    }
+
+    /// Gives health back, up to the most the player can have.
+    pub(super) fn heal(&mut self, amount: f32) {
+        if self.health > 0.0 {
+            self.health = (self.health + amount).min(self.most);
+        }
+    }
+
+    /// Takes `damage` from the absorption; what is left goes to the health.
+    fn soak_up(&mut self, damage: f32) -> f32 {
+        let taken = damage.min(self.absorption).max(0.0);
+        self.absorption -= taken;
+        damage - taken
     }
 
     /// Whether `Set Health` needs to be sent under vanilla's change rule
@@ -181,6 +224,7 @@ impl Game {
         if player.health.dead {
             return;
         }
+        let amount = player.health.soak_up(amount);
         player.health.health -= amount;
         let pkt = player.health.sync_packet();
         player.handle.send(Outgoing::Packet(pkt));
@@ -302,7 +346,11 @@ impl Game {
         // Official 26.3 forgets the sneaking key until the client reports it.
         player.sneaking = false;
         player.pose = super::appearance::POSE_STANDING;
-        player.walking_speed = WalkingSpeed::default();
+        player.attributes.after_death();
+        player.gear = Gear::default();
+        player.effects = Effects::default();
+        player.refresh_health();
+        player.health.health = player.health.most;
         let Ok(packet) = respawn(player.game_mode, sea_level, &self.manifest) else {
             return;
         };

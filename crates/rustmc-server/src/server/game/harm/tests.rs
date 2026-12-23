@@ -17,7 +17,7 @@ const FLICKER: i32 = 1;
 fn run(exposure: &mut Exposure, at: &Surroundings, ticks: u32) -> Vec<(u32, f32, Hazard)> {
     (1..=ticks)
         .flat_map(|tick| {
-            let hits = exposure.tick_harm(at, FLICKER).hits;
+            let hits = exposure.tick_harm(at, FLICKER, false).hits;
             hits.into_iter()
                 .map(move |(damage, kind)| (tick, damage, kind))
         })
@@ -88,9 +88,9 @@ fn water_puts_a_burning_player_out_once() {
         in_water: true,
         ..Surroundings::default()
     };
-    assert!(exposure.tick_harm(&water, FLICKER).extinguished);
+    assert!(exposure.tick_harm(&water, FLICKER, false).extinguished);
     assert_eq!(exposure.fire, NOT_BURNING);
-    assert!(!exposure.tick_harm(&water, FLICKER).extinguished);
+    assert!(!exposure.tick_harm(&water, FLICKER, false).extinguished);
 }
 
 /// What the player at `position` touches among `blocks`.
@@ -225,4 +225,17 @@ fn a_block_right_below_the_feet_is_needed_to_be_slow() {
     let above = [8.5, 0.3, 8.5];
     assert!(!touching(above, &[((8, -1, 8), "minecraft:stone")]).over_block);
     assert!(touching(above, &[((8, 0, 8), "minecraft:powder_snow")]).over_block);
+}
+
+#[test]
+fn who_breathes_under_water_keeps_their_air() {
+    let mut exposure = Exposure::default();
+    let at = Surroundings {
+        eyes_in_water: true,
+        ..Surroundings::default()
+    };
+    exposure.tick_harm(&at, FLICKER, false);
+    assert_eq!(exposure.air, FULL_AIR - 1);
+    exposure.tick_harm(&at, FLICKER, true);
+    assert_eq!(exposure.air, FULL_AIR);
 }

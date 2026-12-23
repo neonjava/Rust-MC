@@ -49,11 +49,7 @@ fn start_xp_server(dir: &std::path::Path, base_y: i32) -> TestServer {
     let items = dir.join("minecraft/components/item");
     std::fs::create_dir_all(&items).expect("items");
     for (item, max) in [("chicken", 64), ("feather", 64), ("diamond_sword", 1)] {
-        std::fs::write(
-            items.join(format!("{item}.json")),
-            format!(r#"{{"components":{{"minecraft:max_stack_size":{max}}}}}"#),
-        )
-        .expect("item");
+        std::fs::write(items.join(format!("{item}.json")), item_report(item, max)).expect("item");
     }
     let op_uuid = offline_uuid("Leveler");
     std::fs::write(

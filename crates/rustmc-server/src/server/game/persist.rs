@@ -28,6 +28,7 @@ use crate::server::world::view::chunk_of_block;
 use crate::storage::containers::container_tag;
 use crate::storage::furnaces::furnace_tag;
 use crate::storage::journal::{Edit, Subject};
+use crate::storage::nbt::Tag;
 use crate::storage::players::{PlayerData, player_file};
 use crate::storage::world_files::{BlockEntitySaveView, LevelData, StorageError};
 use crate::world::inventory::PlayerInventory;
@@ -442,6 +443,7 @@ impl Game {
             flying: player.flying,
             fall_distance: player.health.exposure.fall_distance(player.position[1]),
             health: player.health.health.max(0.0),
+            absorption: player.health.absorption,
             food: player.health.food,
             saturation: player.health.saturation,
             exhaustion: player.health.exhaustion,
@@ -454,8 +456,17 @@ impl Game {
             xp_total: player.xp.total,
             inventory: player.inventory_to_save(),
             kept: player.kept.clone(),
-            other: Arc::clone(&player.other_tags),
+            other: self.other_tags(player),
         }
+    }
+
+    /// The tags of a player that the file format has no field for in
+    /// [`PlayerData`], with the newest attributes and effects.
+    fn other_tags(&self, player: &Player) -> Arc<BTreeMap<String, Tag>> {
+        let mut tags = player.other_tags.as_ref().clone();
+        player.attributes.write(&mut tags);
+        player.effects.write(&mut tags);
+        Arc::new(tags)
     }
 
     /// Saves one player's state; `false` when it could not be written.

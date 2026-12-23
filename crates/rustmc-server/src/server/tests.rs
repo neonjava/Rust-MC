@@ -1341,6 +1341,21 @@ fn glide(client: &mut Client, from: [f64; 3], to: [f64; 3]) {
     }
 }
 
+/// The parts of a diamond sword that make a blow with it strong.
+const SWORD_MODIFIERS: &str = r#","minecraft:attribute_modifiers":[
+    {"type":"minecraft:attack_damage","amount":6.0,"id":"minecraft:base_attack_damage",
+     "operation":"add_value","slot":"mainhand"}]"#;
+
+/// The report of an item with a stack size, and for a sword its strength.
+fn item_report(item: &str, max: u32) -> String {
+    let more = if item == "diamond_sword" {
+        SWORD_MODIFIERS
+    } else {
+        ""
+    };
+    format!(r#"{{"components":{{"minecraft:max_stack_size":{max}{more}}}}}"#)
+}
+
 #[test]
 fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
     let dir = temp_dir();

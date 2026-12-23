@@ -16,6 +16,8 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use super::game::attributes::{Attribute, Modifier, Operation};
+use super::game::effects::{Effect, EffectKind, Look};
 use crate::vanilla::feature::BlockTags;
 use crate::world::container::EquipmentSlot;
 
@@ -49,6 +51,16 @@ pub struct Worn {
     pub slot: EquipmentSlot,
     /// Whether using the item in hand puts it on.
     pub by_use: bool,
+}
+
+/// What an item changes about who holds or wears it, from
+/// `minecraft:attribute_modifiers`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemModifier {
+    pub attribute: Attribute,
+    pub modifier: Modifier,
+    /// Where the item has to be; `None` for the main hand.
+    pub slot: Option<EquipmentSlot>,
 }
 
 /// Block matcher inside a `minecraft:tool` rule.
@@ -129,9 +141,66 @@ pub struct ConsumableInfo {
     pub animation: String,
     pub sound: String,
     pub has_consume_particles: bool,
-    /// Names of any `on_consume_effects` declared in the report (for reporting
-    /// when status effects are not yet implemented).
-    pub effect_descriptions: Vec<String>,
+    pub on_consume: Vec<OnConsume>,
+}
+
+/// What happens to somebody who ate or drank an item, from its
+/// `on_consume_effects`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OnConsume {
+    /// Gives all of these, or with a `chance` below 1 perhaps none.
+    Give {
+        effects: Vec<(EffectKind, Effect)>,
+        chance: f32,
+    },
+    Take(EffectKind),
+    TakeAll,
+}
+
+impl OnConsume {
+    /// `None` for what RustMC cannot do yet (teleporting and sounds).
+    fn parse(entry: &serde_json::Value) -> Option<Self> {
+        match entry.get("type")?.as_str()? {
+            "minecraft:apply_effects" => Some(Self::Give {
+                effects: entry
+                    .get("effects")?
+                    .as_array()?
+                    .iter()
+                    .filter_map(parse_effect)
+                    .collect(),
+                chance: entry
+                    .get("probability")
+                    .and_then(serde_json::Value::as_f64)
+                    .map_or(1.0, |chance| chance as f32),
+            }),
+            "minecraft:remove_effects" => {
+                EffectKind::named(entry.get("effects")?.as_str()?).map(Self::Take)
+            }
+            "minecraft:clear_all_effects" => Some(Self::TakeAll),
+            _ => None,
+        }
+    }
+}
+
+fn parse_effect(effect: &serde_json::Value) -> Option<(EffectKind, Effect)> {
+    let number = |key| effect.get(key).and_then(serde_json::Value::as_u64);
+    let flag = |key, otherwise| {
+        let flag = effect.get(key).and_then(serde_json::Value::as_bool);
+        flag.unwrap_or(otherwise)
+    };
+    let particles = flag("show_particles", true);
+    Some((
+        EffectKind::named(effect.get("id")?.as_str()?)?,
+        Effect {
+            strength: u8::try_from(number("amplifier").unwrap_or(0)).ok()?,
+            left: Some(u32::try_from(number("duration")?).ok()?),
+            look: Look {
+                faint: flag("ambient", false),
+                particles,
+                icon: flag("show_icon", particles),
+            },
+        },
+    ))
 }
 
 /// How an arm swing with an item looks: the `minecraft:attack_animation`
@@ -201,6 +270,7 @@ struct Item {
     cooking_fuel: Option<(String, String)>,
     attack_animation: SwingAnimation,
     interact_animation: SwingAnimation,
+    modifiers: Vec<ItemModifier>,
 }
 
 #[cfg(test)]
@@ -220,6 +290,7 @@ impl Item {
             cooking_fuel: None,
             attack_animation: SwingAnimation::DEFAULT,
             interact_animation: SwingAnimation::DEFAULT,
+            modifiers: Vec::new(),
         }
     }
 }
@@ -286,6 +357,11 @@ impl ItemTable {
     /// The `minecraft:consumable` component of `item`, if it can be consumed.
     pub fn consumable(&self, item: &str) -> Option<&ConsumableInfo> {
         self.lookup(item)?.consumable.as_ref()
+    }
+
+    /// What `item` changes about who holds or wears it.
+    pub fn modifiers(&self, item: &str) -> &[ItemModifier] {
+        self.lookup(item).map_or(&[], |item| &item.modifiers)
     }
 
     /// How `item` stops blows, if it does.
@@ -466,23 +542,19 @@ fn parse_consumable(cons: &serde_json::Value) -> ConsumableInfo {
         .get("has_consume_particles")
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(true);
-    let mut effect_descriptions = Vec::new();
-    if let Some(arr) = cons
+    let on_consume = cons
         .get("on_consume_effects")
         .and_then(serde_json::Value::as_array)
-    {
-        for entry in arr {
-            if let Some(kind) = entry.get("type").and_then(serde_json::Value::as_str) {
-                effect_descriptions.push(kind.to_owned());
-            }
-        }
-    }
+        .into_iter()
+        .flatten()
+        .filter_map(OnConsume::parse)
+        .collect();
     ConsumableInfo {
         consume_ticks,
         animation,
         sound,
         has_consume_particles,
-        effect_descriptions,
+        on_consume,
     }
 }
 
@@ -536,6 +608,34 @@ fn parse_blocking(value: &serde_json::Value) -> BlockingInfo {
 
 /// Reads one item report; the error names the component that is missing
 /// or malformed.
+/// The modifiers of an item. Those of attributes that RustMC does not read and
+/// those for animals (`body`) are left out.
+fn parse_modifiers(components: &serde_json::Value) -> Vec<ItemModifier> {
+    let list = components
+        .get("minecraft:attribute_modifiers")
+        .and_then(serde_json::Value::as_array);
+    list.into_iter()
+        .flatten()
+        .filter_map(|modifier| {
+            let text = |key| modifier.get(key).and_then(serde_json::Value::as_str);
+            let slot = match text("slot")? {
+                "mainhand" => None,
+                name => Some(EquipmentSlot::from_name(name)?),
+            };
+            Some(ItemModifier {
+                attribute: Attribute::named(text("type")?)?,
+                modifier: Modifier {
+                    id: text("id")?.to_owned().into(),
+                    amount: modifier.get("amount")?.as_f64()?,
+                    operation: Operation::named(text("operation")?)?,
+                    passing: true,
+                },
+                slot,
+            })
+        })
+        .collect()
+}
+
 fn parse_item(text: &str) -> Result<Item, &'static str> {
     let value: serde_json::Value = serde_json::from_str(text).map_err(|_| "JSON")?;
     let components = value.get("components").ok_or("components")?;
@@ -591,6 +691,7 @@ fn parse_item(text: &str) -> Result<Item, &'static str> {
         cooking_fuel,
         attack_animation,
         interact_animation,
+        modifiers: parse_modifiers(components),
     })
 }
 
@@ -705,5 +806,48 @@ mod tests {
             item(r#","minecraft:attack_animation":{"type":"spin"}"#).err(),
             Some("attack_animation")
         );
+    }
+
+    #[test]
+    fn effects_and_modifiers_are_read_from_the_report() {
+        let report = r#"{"components":{"minecraft:max_stack_size":1,
+            "minecraft:attack_animation":{},"minecraft:interact_animation":{},
+            "minecraft:consumable":{"on_consume_effects":[
+                {"type":"minecraft:apply_effects","probability":0.8,"effects":[
+                    {"id":"minecraft:poison","amplifier":1,"duration":1200,"show_icon":true},
+                    {"id":"minecraft:not_there","duration":5}]},
+                {"type":"minecraft:remove_effects","effects":"minecraft:poison"},
+                {"type":"minecraft:clear_all_effects"},
+                {"type":"minecraft:teleport_randomly"}]},
+            "minecraft:attribute_modifiers":[
+                {"type":"minecraft:armor","amount":8.0,"id":"minecraft:armor.chestplate",
+                 "operation":"add_value","slot":"chest"},
+                {"type":"minecraft:armor","amount":8.0,"id":"minecraft:armor.body",
+                 "operation":"add_value","slot":"body"},
+                {"type":"minecraft:not_there","amount":8.0,"id":"a:b",
+                 "operation":"add_value","slot":"mainhand"}]}}"#;
+        let item = parse_item(report).expect("item");
+        let poison = Effect {
+            strength: 1,
+            left: Some(1200),
+            look: Look::FULL,
+        };
+        assert_eq!(
+            item.consumable.expect("consumable").on_consume,
+            [
+                OnConsume::Give {
+                    effects: vec![(EffectKind::Poison, poison)],
+                    chance: 0.8
+                },
+                OnConsume::Take(EffectKind::Poison),
+                OnConsume::TakeAll,
+            ]
+        );
+        let [armor] = &item.modifiers[..] else {
+            panic!("one modifier: {:?}", item.modifiers);
+        };
+        assert_eq!(armor.attribute, Attribute::Armor);
+        assert_eq!(armor.modifier.amount, 8.0);
+        assert_eq!(armor.slot, Some(EquipmentSlot::Chest));
     }
 }

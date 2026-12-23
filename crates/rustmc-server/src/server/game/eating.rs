@@ -38,21 +38,10 @@
 //! sounds, food/saturation updates, remainders (`bowl`, `glass_bottle`,
 //! `bucket`), Creative non-consumption, and cancellation on item/slot change.
 //!
-//! Not done (status effects are out of scope for Job 4):
-//! - `minecraft:chicken`: 30% Hunger (30 s)
-//! - `minecraft:chorus_fruit`: random teleport
-//! - `minecraft:enchanted_golden_apple`: Regeneration II (20 s), Resistance (5 m),
-//!   Fire Resistance (5 m), Absorption IV (2 m)
-//! - `minecraft:golden_apple`: Regeneration II (5 s), Absorption (2 m)
-//! - `minecraft:honey_bottle`: remove Poison
-//! - `minecraft:milk_bucket`: clear all effects
-//! - `minecraft:ominous_bottle`: Bad Omen + `item.ominous_bottle.dispose` sound
-//! - `minecraft:poisonous_potato`: 60% Poison (5 s)
-//! - `minecraft:pufferfish`: Poison II (60 s), Hunger III (15 s), Nausea (15 s)
-//! - `minecraft:rotten_flesh`: 80% Hunger (30 s)
-//! - `minecraft:spider_eye`: Poison (5 s)
-//! - `minecraft:suspicious_stew`: per-item `suspicious_stew_effects` component
-//! - `minecraft:potion`: per-item `potion_contents` effects
+//! Effects of food, honey and milk come from the item's `on_consume_effects`;
+//! suspicious stews and ominous bottles have theirs in the stack.
+//! TODO: potions, with brewing; the random teleport of chorus fruit; the sound
+//! of an ominous bottle.
 //!
 //! Sources: official 26.3 item component reports (`minecraft:food`,
 //! `minecraft:consumable`, `minecraft:use_remainder`); direct measurements on
@@ -63,12 +52,14 @@
 use std::sync::Arc;
 
 use super::Game;
+use super::effects::{Effect, EffectKind, Look};
 use super::using::{InUse, Use};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
+use crate::server::items::OnConsume;
 use crate::server::join::GameMode;
 use crate::storage::players::FULL_FOOD;
 
@@ -111,6 +102,40 @@ fn player_sound_packet(sound_id: u32, pos: [f64; 3], volume: f32, pitch: f32, se
         id: clientbound::SOUND,
         body,
     }
+}
+
+/// The effects that a stack of suspicious stew or an ominous bottle holds.
+fn effects_of_stack(stack: &ItemStack) -> Vec<(EffectKind, Effect)> {
+    /// How long the omen of a bottle lasts: 100 minutes.
+    const OMEN_TICKS: u32 = 120_000;
+    let mut effects: Vec<_> = stack
+        .components()
+        .suspicious_stew_effects()
+        .iter()
+        .filter_map(|stew| {
+            let effect = Effect {
+                strength: 0,
+                left: Some(stew.duration_ticks()),
+                look: Look::FULL,
+            };
+            Some((EffectKind::named(stew.id())?, effect))
+        })
+        .collect();
+    if stack.item() == "minecraft:ominous_bottle" {
+        let effect = Effect {
+            strength: stack
+                .components()
+                .ominous_bottle_amplifier()
+                .unwrap_or_default(),
+            left: Some(OMEN_TICKS),
+            look: Look {
+                particles: false,
+                ..Look::FULL
+            },
+        };
+        effects.push((EffectKind::BadOmen, effect));
+    }
+    effects
 }
 
 /// Applies a food item's nutrition and saturation to `(food, saturation)`.
@@ -247,6 +272,12 @@ impl Game {
             .to_owned();
         let remainder_name = self.items.use_remainder(&state.item).map(str::to_owned);
 
+        let own_effects = self
+            .players
+            .get(&id)
+            .and_then(|player| player.inventory.get_slot(state.slot))
+            .map(effects_of_stack)
+            .unwrap_or_default();
         let mut overflow_remainder: Option<ItemStack> = None;
         let Some((entity_id, pos)) = self.players.get_mut(&id).map(|player| {
             player.in_use = None;
@@ -316,6 +347,36 @@ impl Game {
             self.play_consume_sound(id, BURP_SOUND, pos, 0.5, burp_pitch, true);
         }
         self.show_hand(id, entity_id, state.hand, false);
+        self.after_consuming(id, state, &own_effects);
+    }
+
+    /// The effects that somebody gets who ate or drank an item.
+    fn after_consuming(&mut self, id: ConnectionId, state: &InUse, own: &[(EffectKind, Effect)]) {
+        let actions = self
+            .items
+            .consumable(&state.item)
+            .map(|consumable| consumable.on_consume.clone())
+            .unwrap_or_default();
+        for action in actions {
+            match action {
+                OnConsume::Give { effects, chance } => {
+                    if chance >= 1.0 || self.random.next_float() < chance {
+                        for (kind, effect) in effects {
+                            self.give_effect(id, kind, effect);
+                        }
+                    }
+                }
+                OnConsume::Take(kind) => {
+                    self.take_effect(id, kind);
+                }
+                OnConsume::TakeAll => {
+                    self.take_all_effects(id);
+                }
+            }
+        }
+        for &(kind, effect) in own {
+            self.give_effect(id, kind, effect);
+        }
     }
 }
 

@@ -42,6 +42,7 @@ const TICKS_PER_DAY: u64 = crate::commands::TICKS_PER_DAY;
 
 type Outcome = Result<String, String>;
 
+mod effects;
 mod teleport;
 #[cfg(test)]
 mod tests;
@@ -97,6 +98,12 @@ impl Game {
                 ))
             }
             Command::Summon { entity, position } => self.summon(sender, &entity, position.as_ref()),
+            Command::Effect(action) => self.effect_command(sender, action),
+            Command::Attribute {
+                target,
+                attribute,
+                action,
+            } => self.attribute_command(sender, &target, attribute, action),
             Command::Kick { target, reason } => {
                 let targets = self.resolve_targets(sender, &target)?;
                 let reason = reason.unwrap_or_else(|| DEFAULT_KICK_REASON.to_owned());

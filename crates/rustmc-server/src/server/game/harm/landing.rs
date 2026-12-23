@@ -23,6 +23,7 @@
 
 use super::super::Game;
 use super::super::animals::physics::is_passable_block;
+use super::super::attributes::Attribute;
 use super::super::falling::split_state;
 use super::super::fluids::FluidKind;
 use super::super::health::takes_damage;
@@ -33,7 +34,7 @@ use crate::server::connection::ConnectionId;
 use crate::server::join::GameMode;
 use crate::vanilla::feature::BlockTags;
 
-/// Blocks a player can fall without damage.
+/// Blocks a mob can fall without damage.
 const SAFE_DISTANCE: f64 = 3.0;
 /// Keeps a height that is a hair too low from costing a point of damage.
 const ROUNDING: f64 = 1.0e-6;
@@ -70,8 +71,9 @@ impl Ground {
         }
     }
 
-    /// The damage of a fall of `distance` blocks, if there is any.
-    fn damage(self, distance: f64) -> Option<(f32, Hazard)> {
+    /// The damage of a fall of `distance` blocks, if there is any, for one who
+    /// can fall `safe` blocks without.
+    fn damage(self, distance: f64, safe: f64) -> Option<(f32, Hazard)> {
         let (counted, factor, hazard) = match self {
             Self::Hard => (distance, 1.0, Hazard::Fall),
             Self::Soft => (distance, FIFTH, Hazard::Fall),
@@ -79,7 +81,7 @@ impl Ground {
             Self::Slime => return None,
             Self::DripstoneTip => (distance + TIP_DISTANCE, TIP_FACTOR, Hazard::Stalagmite),
         };
-        let damage = ((counted + ROUNDING - SAFE_DISTANCE) * factor).floor();
+        let damage = ((counted + ROUNDING - safe) * factor).floor();
         (damage > 0.0).then_some((damage as f32, hazard))
     }
 }
@@ -191,7 +193,7 @@ pub(super) fn mob_fall<'a>(
         exposure.reset_fall();
     }
     let distance = exposure.moved(start.unwrap_or(from[1]), to[1], on_ground, true)?;
-    let hit = ground(to, shape.half_width, tags, state_at).damage(distance);
+    let hit = ground(to, shape.half_width, tags, state_at).damage(distance, SAFE_DISTANCE);
     Some(Landing { distance, hit })
 }
 
@@ -224,7 +226,7 @@ impl Game {
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
-        if new_start.is_some() {
+        if new_start.is_some() || player.floats() {
             player.health.exposure.reset_fall();
         }
         let distance = player.health.exposure.moved(
@@ -234,10 +236,11 @@ impl Game {
             player.game_mode != GameMode::Spectator && !player.flying,
         );
         let hurts = takes_damage(player.game_mode);
+        let safe = player.attributes.value(Attribute::SafeFallDistance);
         if let Some(distance) = distance {
             self.trample(to, distance, None);
         }
-        if hurts && let Some((damage, hazard)) = distance.and_then(|d| ground.damage(d)) {
+        if hurts && let Some((damage, hazard)) = distance.and_then(|d| ground.damage(d, safe)) {
             self.hurt_by_world(id, damage, hazard);
         }
     }

@@ -370,7 +370,7 @@ impl Game {
     fn may_write(&self, id: ConnectionId, pos: BlockPos) -> bool {
         self.players.get(&id).is_some_and(|player| {
             !player.health.dead
-                && can_stay_open(player.position, player.sneaking, player.game_mode, pos)
+                && can_stay_open(player.position, player.sneaking, player.block_range(), pos)
         })
     }
 

@@ -54,7 +54,7 @@ impl Game {
             return true;
         }
         let creative = player.game_mode == GameMode::Creative;
-        let reach = crate::server::game::reach::interaction_range(player.game_mode);
+        let reach = player.block_range();
         let eye = crate::server::game::reach::eye_position(player.position, player.sneaking);
         let dir = look_direction(yaw, pitch);
         match item {

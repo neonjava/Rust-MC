@@ -11,9 +11,11 @@
 //!   order, to the player and to everyone who sees them; a player who comes
 //!   into view, and the player itself at join, get every entry that differs
 //!   from its default. Entries: index 0 entity flags (Byte, `0x01`
-//!   burning, `0x02` crouching), 1 air (VarInt), 6 pose (Pose: 0 standing, 5
-//!   crouching), 7 how frozen (VarInt), 9 health (Float),
-//!   15 main arm (HumanoidArm: 0 left, 1 right), 16 skin parts (Byte).
+//!   burning, `0x02` crouching, `0x20` invisible, `0x40` glowing), 1 air (VarInt), 6 pose (Pose: 0 standing, 5
+//!   crouching), 7 how frozen (VarInt), 9 health (Float), 10 particles of
+//!   effects, 11 whether they are faint (Boolean),
+//!   15 main arm (HumanoidArm: 0 left, 1 right), 16 skin parts (Byte),
+//!   17 absorption (Float).
 //! - The crouching flag changes when the input arrives; the pose follows on
 //!   the next tick and stays standing while flying.
 //! - `Swing Animation` (123): `entity_id`, `hand`, `type`, `duration`, from
@@ -34,6 +36,7 @@
 
 use std::sync::Arc;
 
+use super::effects::{EffectKind, ShownEffects};
 use super::{Game, Player, reason};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -55,11 +58,17 @@ const META_AIR: u8 = 1;
 const META_POSE: u8 = 6;
 pub(super) const META_FROZEN: u8 = 7;
 const META_HEALTH: u8 = 9;
+/// The particles of effects, and whether they are all faint.
+const META_PARTICLES: u8 = 10;
+const META_FAINT: u8 = 11;
 const META_MAIN_HAND: u8 = 15;
 const META_SKIN_PARTS: u8 = 16;
+const META_ABSORPTION: u8 = 17;
 pub(super) const TYPE_BYTE: u8 = 0;
 pub(super) const TYPE_VARINT: u8 = 1;
 const TYPE_FLOAT: u8 = 3;
+const TYPE_BOOLEAN: u8 = 8;
+const TYPE_PARTICLES: u8 = 17;
 const TYPE_POSE: u8 = 20;
 const TYPE_HUMANOID_ARM: u8 = 42;
 const META_END: u8 = 0xFF;
@@ -67,6 +76,8 @@ const META_END: u8 = 0xFF;
 /// Entity flags bits of a burning and of a crouching entity.
 pub(super) const FLAG_ON_FIRE: u8 = 0x01;
 const FLAG_CROUCHING: u8 = 0x02;
+const FLAG_INVISIBLE: u8 = 0x20;
+const FLAG_GLOWING: u8 = 0x40;
 /// Pose ids.
 pub(super) const POSE_STANDING: u8 = 0;
 const POSE_CROUCHING: u8 = 5;
@@ -113,8 +124,10 @@ pub struct PlayerEntityData {
     pose: u8,
     frozen: i32,
     health: f32,
+    effects: ShownEffects,
     main_hand: u8,
     skin_parts: u8,
+    absorption: f32,
 }
 
 impl PlayerEntityData {
@@ -126,8 +139,10 @@ impl PlayerEntityData {
         pose: POSE_STANDING,
         frozen: 0,
         health: 1.0,
+        effects: ShownEffects::NONE,
         main_hand: MAIN_HAND_RIGHT,
         skin_parts: 0,
+        absorption: 0.0,
     };
 
     /// The entries of `player` now.
@@ -138,14 +153,21 @@ impl PlayerEntityData {
             pose: player.pose,
             frozen: player.health.exposure.frozen,
             health: player.health.health.max(0.0),
+            effects: player.effects.shown(),
             main_hand: player.main_hand,
             skin_parts: player.skin_parts,
+            absorption: player.health.absorption,
         }
     }
 
     /// `Set Entity Data` with the entries that differ from `base`, in index
     /// order; `None` when none differ.
-    pub fn changes_from(&self, base: &Self, entity_id: i32) -> Option<Packet> {
+    pub fn changes_from(
+        &self,
+        base: &Self,
+        entity_id: i32,
+        particle_id: impl Fn(&str) -> Option<u32>,
+    ) -> Option<Packet> {
         let mut body = Vec::with_capacity(24);
         put_varint(entity_id as u32, &mut body);
         let start = body.len();
@@ -168,12 +190,23 @@ impl PlayerEntityData {
             body.extend([META_HEALTH, TYPE_FLOAT]);
             body.extend(self.health.to_be_bytes());
         }
+        if self.effects != base.effects {
+            body.extend([META_PARTICLES, TYPE_PARTICLES]);
+            self.effects.put_particles(particle_id, &mut body);
+        }
+        if self.effects.faint != base.effects.faint {
+            body.extend([META_FAINT, TYPE_BOOLEAN, u8::from(self.effects.faint)]);
+        }
         if self.main_hand != base.main_hand {
             body.extend([META_MAIN_HAND, TYPE_HUMANOID_ARM]);
             put_varint(u32::from(self.main_hand), &mut body);
         }
         if self.skin_parts != base.skin_parts {
             body.extend([META_SKIN_PARTS, TYPE_BYTE, self.skin_parts]);
+        }
+        if self.absorption.to_bits() != base.absorption.to_bits() {
+            body.extend([META_ABSORPTION, TYPE_FLOAT]);
+            body.extend(self.absorption.to_be_bytes());
         }
         if body.len() == start {
             return None;
@@ -195,7 +228,11 @@ fn entity_flags(player: &Player) -> u8 {
     } else {
         0
     };
-    crouching | burning
+    let shown = |kind, flag| if player.effects.has(kind) { flag } else { 0 };
+    crouching
+        | burning
+        | shown(EffectKind::Invisibility, FLAG_INVISIBLE)
+        | shown(EffectKind::Glowing, FLAG_GLOWING)
 }
 
 /// The pose `player` takes on the next tick: crouching while sneaking on
@@ -209,7 +246,7 @@ fn next_pose(player: &Player) -> u8 {
 }
 
 /// The six visible equipment slots, in `Set Equipment` order, by reference.
-fn equipment_refs(inventory: &PlayerInventory) -> [Option<&ItemStack>; EQUIPMENT_SLOTS] {
+pub(super) fn equipment_refs(inventory: &PlayerInventory) -> [Option<&ItemStack>; EQUIPMENT_SLOTS] {
     [
         inventory.held_item(),
         inventory.get_slot(OFF_HAND_SLOT),
@@ -275,7 +312,13 @@ pub fn set_equipment_packet(
 impl Game {
     /// Sends `packet` about `entity_id` to everyone who sees it, and to the
     /// player itself when `to_self`.
-    fn send_about(&self, actor: ConnectionId, entity_id: i32, packet: &Arc<Packet>, to_self: bool) {
+    pub(super) fn send_about(
+        &self,
+        actor: ConnectionId,
+        entity_id: i32,
+        packet: &Arc<Packet>,
+        to_self: bool,
+    ) {
         for (&viewer_id, viewer) in &self.players {
             let receives = if viewer_id == actor {
                 to_self
@@ -293,12 +336,17 @@ impl Game {
     /// pose. A change still on its way reaches everyone with the next sync.
     pub(super) fn appearance_packets(&self, player: &Player) -> Vec<Packet> {
         let mut packets = Vec::new();
-        if let Some(data) = player
-            .synced
-            .changes_from(&PlayerEntityData::DEFAULTS, player.entity_id)
+        if let Some(data) =
+            player
+                .synced
+                .changes_from(&PlayerEntityData::DEFAULTS, player.entity_id, |name| {
+                    self.ids.particle_type_id(name)
+                })
         {
             packets.push(data);
         }
+        let id_of = |name: &str| self.ids.attribute_id(name);
+        packets.extend(player.attributes.whole(player.entity_id, id_of));
         let worn: Vec<EquipmentEntry> = equipment_refs(&player.inventory)
             .into_iter()
             .enumerate()
@@ -327,7 +375,11 @@ impl Game {
             return;
         };
         let now = PlayerEntityData::of(player);
-        if let Some(packet) = now.changes_from(&PlayerEntityData::DEFAULTS, player.entity_id) {
+        if let Some(packet) =
+            now.changes_from(&PlayerEntityData::DEFAULTS, player.entity_id, |name| {
+                self.ids.particle_type_id(name)
+            })
+        {
             player.handle.send(Outgoing::Packet(packet));
         }
     }
@@ -339,7 +391,9 @@ impl Game {
         let mut changes: Vec<(ConnectionId, i32, Arc<Packet>)> = Vec::new();
         for (&id, player) in &mut self.players {
             let now = PlayerEntityData::of(player);
-            if let Some(packet) = now.changes_from(&player.synced, player.entity_id) {
+            if let Some(packet) = now.changes_from(&player.synced, player.entity_id, |name| {
+                self.ids.particle_type_id(name)
+            }) {
                 changes.push((id, player.entity_id, Arc::new(packet)));
             }
             player.synced = now;
@@ -461,8 +515,10 @@ mod tests {
         pose: POSE_CROUCHING,
         frozen: 0,
         health: 15.0,
+        effects: ShownEffects::NONE,
         main_hand: 0,
         skin_parts: 0x05,
+        absorption: 0.0,
     };
 
     #[test]
@@ -475,7 +531,7 @@ mod tests {
         };
         assert_eq!(
             joined
-                .changes_from(&PlayerEntityData::DEFAULTS, 1)
+                .changes_from(&PlayerEntityData::DEFAULTS, 1, |_| None)
                 .expect("join")
                 .body,
             [
@@ -488,7 +544,7 @@ mod tests {
             ..joined
         };
         assert_eq!(
-            flag.changes_from(&joined, 1).expect("flag").body,
+            flag.changes_from(&joined, 1, |_| None).expect("flag").body,
             [0x01, 0x00, 0x00, 0x02, 0xff]
         );
         let pose = PlayerEntityData {
@@ -496,7 +552,7 @@ mod tests {
             ..flag
         };
         assert_eq!(
-            pose.changes_from(&flag, 1).expect("pose").body,
+            pose.changes_from(&flag, 1, |_| None).expect("pose").body,
             [0x01, 0x06, 0x14, 0x05, 0xff]
         );
         // Left arm and skins 0x05 in one Client Information: both entries.
@@ -506,7 +562,7 @@ mod tests {
             ..joined
         };
         assert_eq!(
-            info.changes_from(&joined, 1).expect("info").body,
+            info.changes_from(&joined, 1, |_| None).expect("info").body,
             [0x01, 0x0f, 0x2a, 0x00, 0x10, 0x00, 0x05, 0xff]
         );
         // Damage to 17: the health entry alone.
@@ -515,7 +571,7 @@ mod tests {
             ..joined
         };
         assert_eq!(
-            hurt.changes_from(&joined, 1).expect("hurt").body,
+            hurt.changes_from(&joined, 1, |_| None).expect("hurt").body,
             [0x01, 0x09, 0x03, 0x41, 0x88, 0x00, 0x00, 0xff]
         );
         // The first tick in powder snow: the frost alone.
@@ -524,13 +580,13 @@ mod tests {
             ..joined
         };
         assert_eq!(
-            cold.changes_from(&joined, 1).expect("cold").body,
+            cold.changes_from(&joined, 1, |_| None).expect("cold").body,
             [0x01, 0x07, 0x01, 0x01, 0xff]
         );
-        assert!(joined.changes_from(&joined, 1).is_none());
+        assert!(joined.changes_from(&joined, 1, |_| None).is_none());
         // Every entry differing: all five, in index order.
         assert_eq!(
-            ALL.changes_from(&PlayerEntityData::DEFAULTS, 1)
+            ALL.changes_from(&PlayerEntityData::DEFAULTS, 1, |_| None)
                 .expect("all")
                 .body,
             [

@@ -32,7 +32,7 @@ fn hits(ticks: u32, scene: impl Fn(u32) -> Surroundings) -> Vec<(u32, f32)> {
     let mut hits = Vec::new();
     for tick in 1..=ticks {
         protection.tick();
-        for (amount, hazard) in exposure.tick_harm(&scene(tick), 0).hits {
+        for (amount, hazard) in exposure.tick_harm(&scene(tick), 0, false).hits {
             if let Some((counts, _)) = protection.take(amount, &Source::World(hazard)) {
                 hits.push((tick, counts));
             }
@@ -91,7 +91,7 @@ fn the_sun_hurts_a_tick_after_it_lights_a_mob_and_again_when_it_lights_it_anew()
     let mut hurt = Vec::new();
     for tick in 1..=80 {
         protection.tick();
-        for (amount, hazard) in exposure.tick_harm(&Surroundings::default(), 0).hits {
+        for (amount, hazard) in exposure.tick_harm(&Surroundings::default(), 0, false).hits {
             if protection.take(amount, &Source::World(hazard)).is_some() {
                 hurt.push(tick);
             }

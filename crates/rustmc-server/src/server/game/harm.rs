@@ -33,21 +33,22 @@
 use std::sync::Arc;
 
 mod exposure;
-mod freeze;
+pub(super) mod freeze;
 mod landing;
 mod mobs;
 
 pub use exposure::{Exposure, Harmed};
-pub use freeze::WalkingSpeed;
 pub(super) use mobs::{EASY_DROP, drop_dared};
 pub use mobs::{Frailty, MobBody, Protection, Source};
 
 use super::Game;
-use super::combat::{damage_after_armor, worn_armor_stats};
+use super::combat::damage_after_armor;
+use super::effects::EffectKind;
 use super::explosion::shapes::cuboids;
 use super::falling::split_state;
 use super::fluids::{FluidKind, fluid_state_of_name};
 use super::health::{Cause, takes_damage};
+use super::hunger;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
@@ -108,6 +109,9 @@ pub enum Hazard {
     Campfire,
     Cactus,
     Freeze,
+    /// Poison and harming potions.
+    Magic,
+    Wither,
 }
 
 impl Hazard {
@@ -127,6 +131,8 @@ impl Hazard {
             Self::Campfire => "minecraft:campfire",
             Self::Cactus => "minecraft:cactus",
             Self::Freeze => "minecraft:freeze",
+            Self::Magic => "minecraft:magic",
+            Self::Wither => "minecraft:wither",
         }
     }
 
@@ -146,6 +152,19 @@ impl Hazard {
         )
     }
 
+    /// Whether resistance helps (the `bypasses_resistance` damage type tag).
+    fn is_resisted(self) -> bool {
+        !matches!(self, Self::Void | Self::Starve)
+    }
+
+    /// Whether fire resistance keeps it off (the `is_fire` damage type tag).
+    fn is_fire(self) -> bool {
+        matches!(
+            self,
+            Self::Lava | Self::Fire | Self::Burning | Self::HotFloor | Self::Campfire
+        )
+    }
+
     /// Vanilla's English death message.
     pub fn message(self, name: &str) -> String {
         match self {
@@ -161,6 +180,8 @@ impl Hazard {
             Self::HotFloor => format!("{name} discovered the floor was lava"),
             Self::Cactus => format!("{name} was pricked to death"),
             Self::Freeze => format!("{name} froze to death"),
+            Self::Magic => format!("{name} was killed by magic"),
+            Self::Wither => format!("{name} withered away"),
         }
     }
 }
@@ -471,10 +492,14 @@ impl Game {
             if at.in_lava {
                 player.health.exposure.slow_fall(position[1]);
             }
+            if player.floats() {
+                player.health.exposure.reset_fall();
+            }
+            let breathes = player.breathes_under_water();
             let mut harmed = Harmed::default();
             if vulnerable {
                 player.health.body = next_body.unwrap_or(body);
-                harmed = player.health.exposure.tick_harm(&at, flicker);
+                harmed = player.health.exposure.tick_harm(&at, flicker, breathes);
             } else {
                 player.health.exposure.rest();
             }
@@ -483,13 +508,12 @@ impl Game {
                 let cold = player.health.exposure.tick_freezing(&at, warm, tick);
                 harmed.hits.extend(cold.filter(|_| vulnerable));
             }
-            let speed = WalkingSpeed::of(player, at.over_block);
-            if speed != player.walking_speed {
-                player.walking_speed = speed;
-                if let Some(packet) = speed.packet(player.entity_id, &self.ids) {
-                    player.handle.send(Outgoing::Packet(packet));
-                }
-            }
+            let frozen = player.health.exposure.frozen;
+            freeze::slow_down(
+                &mut player.attributes,
+                if at.over_block { frozen } else { 0 },
+            );
+            hunger::speed_up(&mut player.attributes, player.sprinting);
             if harmed.melted
                 && let Some(column) = at.powder_snow
             {
@@ -544,6 +568,9 @@ impl Game {
         if player.health.dead || amount <= 0.0 {
             return false;
         }
+        if hazard.is_fire() && player.effects.has(EffectKind::FireResistance) {
+            return false;
+        }
         let fresh = player.hurt_ticks == 0;
         let Some(above) = counted(amount, player.hurt_ticks, player.last_hurt) else {
             return false;
@@ -551,8 +578,11 @@ impl Game {
         player.last_hurt = amount;
         let mut dealt = above;
         if hazard.armor_helps() {
-            let (defense, toughness) = worn_armor_stats(&player.inventory);
+            let (defense, toughness) = player.armor();
             dealt = damage_after_armor(above, defense, toughness);
+        }
+        if hazard.is_resisted() {
+            dealt = player.resisted(dealt);
         }
         player.health.add_exhaustion(hazard.exhaustion());
         let entity_id = player.entity_id;

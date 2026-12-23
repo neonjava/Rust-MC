@@ -104,11 +104,7 @@ fn start_animal_server(dir: &std::path::Path, base_y: i32) -> TestServer {
         ("sheep_spawn_egg", 64),
         ("chicken_spawn_egg", 64),
     ] {
-        std::fs::write(
-            items.join(format!("{item}.json")),
-            format!(r#"{{"components":{{"minecraft:max_stack_size":{max}}}}}"#),
-        )
-        .expect("item");
+        std::fs::write(items.join(format!("{item}.json")), item_report(item, max)).expect("item");
     }
     let op_uuid = offline_uuid("Farmer");
     std::fs::write(
@@ -441,6 +437,8 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
 
     // 4. Kill adult cow `a_eid` with diamond sword (slot 2: 7 + 7 = 14 >= 10 HP) -> drops beef/leather!
     send_held(&mut client, 2);
+    // A blow in the same tick still counts as one with the item before.
+    collect_for(&mut client, Duration::from_millis(100));
     send_attack(&mut client, a_eid);
     let pkts1 = collect_for(&mut client, Duration::from_millis(650));
     assert!(
@@ -610,6 +608,8 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
 
     // 4. Kill chicken in one diamond sword hit (7 >= 4 HP) -> drops chicken!
     send_held(&mut client, 2);
+    // A blow in the same tick still counts as one with the item before.
+    collect_for(&mut client, Duration::from_millis(100));
     send_attack(&mut client, chicken_eid);
     let pkts = collect_until(&mut client, Duration::from_millis(300), |seen| {
         !added_entities(seen, ITEM_TYPE).is_empty()

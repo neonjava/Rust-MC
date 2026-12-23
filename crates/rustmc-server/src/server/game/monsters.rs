@@ -46,7 +46,6 @@ pub(super) use species::{Monster, MonsterTypeIds};
 use super::Game;
 use super::animals::{
     ATTACK_REACH, BODY_TURN, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, PUNCH, is_passable_block,
-    weapon_damage,
 };
 use super::arrows::Shot;
 use super::combat::{Difficulty, SoundSource, damage_after_armor};
@@ -197,7 +196,7 @@ impl Game {
         let attacker_eid = player.entity_id;
         let attacker_pos = player.position;
         let eye = super::reach::eye_position(player.position, player.sneaking);
-        let damage = weapon_damage(player.inventory.held_item().map(ItemStack::item));
+        let damage = player.blow_damage();
         let Some(mob) = self.monsters.get_mut(&entity_id) else {
             return true;
         };

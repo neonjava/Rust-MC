@@ -36,6 +36,8 @@ fn every_usage_line_parses_to_a_command_of_that_table_row() {
         "time set day",
         "difficulty",
         "summon cow",
+        "effect give Steve speed",
+        "attribute Steve luck get",
         "kick Steve",
         "ban Steve",
         "pardon Steve",
@@ -218,6 +220,8 @@ fn every_command_has_the_level_listed_for_its_name() {
         "time query day",
         "difficulty hard",
         "summon cow 1 64 2",
+        "effect clear",
+        "attribute Alex max_health base set 30",
         "kick Alex",
         "ban Alex griefing",
         "pardon Alex",
@@ -262,4 +266,32 @@ fn the_signed_part_of_a_command_is_its_message() {
     ] {
         assert_eq!(message_argument(line), signed, "{line}");
     }
+}
+
+#[test]
+fn effect_and_attribute_refuse_what_the_official_server_refuses() {
+    for line in [
+        "effect give Alex speed 0",
+        "effect give Alex speed 1000001",
+        "effect give Alex speed 5 256",
+        "effect give Alex speed 5 1 maybe",
+        "effect give Alex nothing",
+        "effect give Alex speed 5 1 true more",
+        "effect clear Alex speed more",
+        "attribute Alex nothing get",
+        "attribute Alex luck base set NaN",
+        "attribute Alex luck base set inf",
+        "attribute Alex luck modifier add a:b:c 1 add_value",
+        "attribute Alex luck modifier add Boots 1 add_value",
+        "attribute Alex luck modifier add boots 1 divide",
+        "attribute Alex luck",
+    ] {
+        assert!(parse(line).is_err(), "{line}");
+    }
+    let Ok(Command::Effect(EffectAction::Give { effect, .. })) =
+        parse("effect give Alex saturation 7 255 true")
+    else {
+        panic!("a give command");
+    };
+    assert_eq!((effect.left, effect.strength), (Some(7), 255));
 }

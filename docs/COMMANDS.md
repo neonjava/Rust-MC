@@ -22,6 +22,8 @@ on minecraft.wiki.
 | `time` | 2 | `set` (ticks, `d`/`s`/`t` units, or `day`, `noon`, `night`, `midnight`), `add`, `query daytime`/`gametime`/`day` | Changes or reports the day clock; every client is updated |
 | `difficulty` | 2 | optionally `peaceful`, `easy`, `normal` or `hard` | Reports or changes the world difficulty |
 | `summon` | 2 | an entity (cow, pig, sheep, chicken, zombie, skeleton, spider, creeper) and optionally a position | Spawns the entity |
+| `effect` | 2 | `give` with players, an effect, and optionally seconds or `infinite`, a strength from 0 to 255 and `true` to hide it; `clear` with optional players and an effect | Gives players an effect or takes it away |
+| `attribute` | 2 | a player, an attribute, and `get`, `base get`, `base set`, `base reset`, `modifier add`, `modifier remove` or `modifier value get` | Shows or changes a number of a player, such as `max_health` |
 | `kick` | 3 | a target and optionally a reason | Disconnects the player |
 | `ban` | 3 | a player name and optionally a reason | Adds the player to `banned-players.json` and disconnects them if online |
 | `pardon` | 3 | a player name | Removes the player's ban |

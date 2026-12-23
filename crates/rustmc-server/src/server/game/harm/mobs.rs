@@ -306,7 +306,7 @@ impl Game {
             if at.in_lava {
                 exposure.slow_fall(position[1]);
             }
-            let mut harmed = exposure.tick_harm(&at, 0);
+            let mut harmed = exposure.tick_harm(&at, 0, false);
             harmed.hits.extend(fall);
             if is_in_void(position[1]) {
                 harmed.hits.push((VOID_DAMAGE, Hazard::Void));

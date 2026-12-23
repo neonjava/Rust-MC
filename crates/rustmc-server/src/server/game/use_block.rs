@@ -394,7 +394,7 @@ impl Game {
         if !within_reach(
             player.position,
             player.sneaking,
-            player.game_mode,
+            player.block_range(),
             action.pos,
         ) {
             return false;

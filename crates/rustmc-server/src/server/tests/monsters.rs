@@ -89,11 +89,7 @@ pub(super) fn start_monster_server(dir: &std::path::Path, base_y: i32) -> TestSe
         ("spider_eye", 64),
         ("gunpowder", 64),
     ] {
-        std::fs::write(
-            items.join(format!("{item}.json")),
-            format!(r#"{{"components":{{"minecraft:max_stack_size":{max}}}}}"#),
-        )
-        .expect("item");
+        std::fs::write(items.join(format!("{item}.json")), item_report(item, max)).expect("item");
     }
     std::fs::write(
         items.join("shield.json"),

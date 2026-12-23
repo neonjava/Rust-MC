@@ -41,7 +41,7 @@ use packets::{
 };
 pub(super) use physics::is_passable_block;
 pub(super) use species::{Animal, AnimalTypeIds};
-pub use species::{AnimalKind, dye_color_of, weapon_damage, wool_item_of};
+pub use species::{AnimalKind, dye_color_of, wool_item_of};
 use species::{Doing, VoiceType};
 
 use super::Game;
@@ -335,7 +335,7 @@ impl Game {
         let attacker_eid = player.entity_id;
         let attacker_pos = player.position;
         let eye = super::reach::eye_position(player.position, player.sneaking);
-        let damage = weapon_damage(player.inventory.held_item().map(ItemStack::item));
+        let damage = player.blow_damage();
 
         let Some(animal) = self.animals.get_mut(&entity_id) else {
             if !self.try_attack_monster(id, entity_id) {

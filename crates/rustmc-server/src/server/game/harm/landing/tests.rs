@@ -32,7 +32,7 @@ fn landing(feet: [f64; 3], height: f64, blocks: &[Cell]) -> f32 {
     ground(feet, STANDING.half_width, &tags(), |x, y, z| {
         cells.get(&(x, y, z)).copied()
     })
-    .damage(height - feet[1])
+    .damage(height - feet[1], SAFE_DISTANCE)
     .map_or(0.0, |(damage, _)| damage)
 }
 
@@ -74,7 +74,7 @@ fn damage_is_rounded_down_and_depends_on_the_ground() {
         assert_eq!(on(state, top, height), damage, "{state} from {height}");
     }
     assert_eq!(
-        Ground::DripstoneTip.damage(5.0),
+        Ground::DripstoneTip.damage(5.0, SAFE_DISTANCE),
         Some((9.0, Hazard::Stalagmite))
     );
     let base = TIP.replace("tip", "base");
@@ -150,7 +150,7 @@ fn fall_through(blocks: &[Cell]) -> f32 {
             exposure.reset_fall();
         }
         if let Some(distance) = exposure.moved(start.unwrap_or(y), next, next == 0.0, true) {
-            let damage = Ground::Hard.damage(distance);
+            let damage = Ground::Hard.damage(distance, SAFE_DISTANCE);
             return damage.map_or(0.0, |(damage, _)| damage);
         }
         y = next;

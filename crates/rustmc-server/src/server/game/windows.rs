@@ -66,10 +66,10 @@ pub(super) enum OpenKind {
 pub(super) fn can_stay_open(
     position: [f64; 3],
     sneaking: bool,
-    mode: GameMode,
+    range: f64,
     pos: (i32, i32, i32),
 ) -> bool {
-    let reach = super::reach::interaction_range(mode) + STAY_OPEN_EXTRA_REACH;
+    let reach = range + STAY_OPEN_EXTRA_REACH;
     super::reach::distance_sq_to_block(super::reach::eye_position(position, sneaking), pos)
         <= reach * reach
 }
@@ -340,13 +340,13 @@ impl Game {
                             && (can_stay_open(
                                 player.position,
                                 player.sneaking,
-                                player.game_mode,
+                                player.block_range(),
                                 open.primary,
                             ) || open.secondary.is_some_and(|sec| {
                                 can_stay_open(
                                     player.position,
                                     player.sneaking,
-                                    player.game_mode,
+                                    player.block_range(),
                                     sec,
                                 )
                             }))
@@ -356,7 +356,7 @@ impl Game {
                             && can_stay_open(
                                 player.position,
                                 player.sneaking,
-                                player.game_mode,
+                                player.block_range(),
                                 table.pos,
                             )
                     }
@@ -365,7 +365,7 @@ impl Game {
                             && can_stay_open(
                                 player.position,
                                 player.sneaking,
-                                player.game_mode,
+                                player.block_range(),
                                 open.pos,
                             )
                     }
@@ -413,30 +413,10 @@ mod tests {
     fn auto_close_distance_matches_measured_26_3_threshold() {
         let pos = (2, -60, 2);
         // Official 26.3 server kept open at z=-6.4 and closed at z=-6.5.
-        assert!(can_stay_open(
-            [2.5, -60.0, -6.4],
-            false,
-            GameMode::Survival,
-            pos
-        ));
-        assert!(!can_stay_open(
-            [2.5, -60.0, -6.5],
-            false,
-            GameMode::Survival,
-            pos
-        ));
-        assert!(can_stay_open(
-            [2.5, -60.0, -6.5],
-            false,
-            GameMode::Creative,
-            pos
-        ));
-        assert!(!can_stay_open(
-            [2.5, -60.0, -7.2],
-            false,
-            GameMode::Creative,
-            pos
-        ));
+        assert!(can_stay_open([2.5, -60.0, -6.4], false, 4.5, pos));
+        assert!(!can_stay_open([2.5, -60.0, -6.5], false, 4.5, pos));
+        assert!(can_stay_open([2.5, -60.0, -6.5], false, 5.0, pos));
+        assert!(!can_stay_open([2.5, -60.0, -7.2], false, 5.0, pos));
     }
 
     #[test]

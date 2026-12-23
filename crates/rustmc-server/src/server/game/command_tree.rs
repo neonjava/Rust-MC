@@ -12,7 +12,8 @@
 //! server, read as bytes; argument type ids from the official registries
 //! report.
 
-use super::commands::required_level;
+use super::attributes::Operation;
+use super::commands::{MAX_EFFECT_SECONDS, required_level};
 use crate::commands::MAX_GIVE_COUNT;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_string, put_varint};
@@ -42,6 +43,12 @@ enum Parser {
     Message,
     GameMode,
     Time,
+    Bool,
+    Double,
+    /// A name with or without a namespace.
+    Id,
+    /// An entry of a registry.
+    Entry(&'static str),
 }
 
 impl Parser {
@@ -62,6 +69,10 @@ impl Parser {
             Self::Message => 20,
             Self::GameMode => 42,
             Self::Time => 43,
+            Self::Bool => 0,
+            Self::Double => 2,
+            Self::Id => 36,
+            Self::Entry(_) => 46,
         };
         put_varint(id, body);
         match self {
@@ -73,6 +84,9 @@ impl Parser {
             Self::Word => body.push(SINGLE_WORD),
             Self::Players => body.push(PLAYERS_ONLY),
             Self::OnePlayer => body.push(PLAYERS_ONLY | SINGLE),
+            // Without limits.
+            Self::Double => body.push(0),
+            Self::Entry(registry) => put_string(registry, body),
             // The least number of ticks.
             Self::Time => body.extend(0i32.to_be_bytes()),
             Self::Profile
@@ -81,6 +95,8 @@ impl Parser {
             | Self::Anchor
             | Self::Item
             | Self::Message
+            | Self::Bool
+            | Self::Id
             | Self::GameMode => {}
         }
     }
@@ -142,6 +158,54 @@ fn teleport(name: &'static str) -> Node {
             targets,
         ],
     )
+}
+
+/// `effect give` and `effect clear`.
+fn effect() -> Node {
+    let kind = |next| argument("effect", Parser::Entry("minecraft:mob_effect"), next);
+    let players = |next| argument("targets", Parser::Players, next);
+    let limits = |min, max| Parser::Integer { min, max };
+    let strength = || {
+        let hide = argument("hideParticles", Parser::Bool, vec![]);
+        vec![argument("amplifier", limits(0, u8::MAX.into()), vec![hide]).or_end()]
+    };
+    let timed = argument("seconds", limits(1, MAX_EFFECT_SECONDS), strength()).or_end();
+    let endless = word("infinite", strength()).or_end();
+    let given = kind(vec![timed, endless]).or_end();
+    let cleared = players(vec![kind(vec![])]).or_end();
+    word(
+        "effect",
+        vec![
+            word("give", vec![players(vec![given])]),
+            word("clear", vec![cleared]).or_end(),
+        ],
+    )
+}
+
+fn attribute() -> Node {
+    let scale = || vec![argument("scale", Parser::Double, vec![])];
+    let id = |next| argument("id", Parser::Id, next);
+    let ways = Operation::ALL.map(|operation| word(operation.name(), vec![]));
+    let base = vec![
+        word("get", scale()).or_end(),
+        word("set", vec![argument("value", Parser::Double, vec![])]),
+        word("reset", vec![]),
+    ];
+    let added = argument("value", Parser::Double, ways.into());
+    let asked = id(scale()).or_end();
+    let modifier = vec![
+        word("add", vec![id(vec![added])]),
+        word("remove", vec![id(vec![])]),
+        word("value", vec![word("get", vec![asked])]),
+    ];
+    let actions = vec![
+        word("get", scale()).or_end(),
+        word("base", base),
+        word("modifier", modifier),
+    ];
+    let name = argument("attribute", Parser::Entry("minecraft:attribute"), actions);
+    let target = argument("target", Parser::OnePlayer, vec![name]);
+    word("attribute", vec![target])
 }
 
 /// Every command, in the order `help` lists them.
@@ -219,6 +283,8 @@ fn all() -> Vec<Node> {
                 word("minecraft:creeper", vec![argument("pos", Location, vec![])]).or_end(),
             ],
         ),
+        effect(),
+        attribute(),
         word(
             "kick",
             vec![
@@ -355,6 +421,11 @@ mod tests {
             Some(Parser::Time) => "5d",
             Some(Parser::Rotation) => "~ -30.5",
             Some(Parser::Anchor) => "eyes",
+            Some(Parser::Bool) => "true",
+            Some(Parser::Double) => "0.5",
+            Some(Parser::Id) => "map:boots",
+            Some(Parser::Entry("minecraft:attribute")) => "max_health",
+            Some(Parser::Entry(_)) => "minecraft:speed",
         };
         let typed = format!("{typed} {example}");
         if node.runs {

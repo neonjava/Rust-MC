@@ -10,6 +10,8 @@
 //! Sources: minecraft.wiki `Commands` and the page of each command (syntax
 //! and required permission level), `Permission level`.
 
+use super::attributes::{Attribute, Operation};
+use super::effects::{self, Effect, EffectKind};
 use super::hunger::Difficulty;
 use crate::commands::{
     Coordinate, Coordinates3, GameMode as ModeName, MAX_GIVE_COUNT, TICKS_PER_DAY, TIME_DAY,
@@ -55,6 +57,38 @@ pub enum TimeAction {
     Query(TimeQuery),
 }
 
+/// A form of `/effect`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EffectAction {
+    Give {
+        targets: TargetSelector,
+        kind: EffectKind,
+        effect: Effect,
+    },
+    Clear {
+        /// Who typed the command, if not given.
+        targets: Option<TargetSelector>,
+        /// Every effect, if not given.
+        kind: Option<EffectKind>,
+    },
+}
+
+/// What `/attribute` does; the numbers in the questions are a scale.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AttributeAction {
+    Get(f64),
+    BaseGet(f64),
+    BaseSet(f64),
+    BaseReset,
+    Add {
+        id: String,
+        amount: f64,
+        operation: Operation,
+    },
+    Remove(String),
+    ModifierGet(String, f64),
+}
+
 /// A subcommand of `/whitelist`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WhitelistAction {
@@ -91,6 +125,12 @@ pub enum Command {
     Summon {
         entity: String,
         position: Option<Coordinates3>,
+    },
+    Effect(EffectAction),
+    Attribute {
+        target: TargetSelector,
+        attribute: Attribute,
+        action: AttributeAction,
     },
     Kick {
         target: TargetSelector,
@@ -136,6 +176,8 @@ impl Command {
             Self::Time(_) => "time",
             Self::Difficulty(_) => "difficulty",
             Self::Summon { .. } => "summon",
+            Self::Effect(_) => "effect",
+            Self::Attribute { .. } => "attribute",
             Self::Kick { .. } => "kick",
             Self::Ban { .. } => "ban",
             Self::Pardon(_) => "pardon",
@@ -152,7 +194,7 @@ impl Command {
 
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
-pub const COMMANDS: [(&str, u8, &str); 20] = [
+pub const COMMANDS: [(&str, u8, &str); 22] = [
     ("help", 0, "/help"),
     ("version", 0, "/version"),
     ("list", 0, "/list"),
@@ -171,6 +213,16 @@ pub const COMMANDS: [(&str, u8, &str); 20] = [
     ),
     ("difficulty", 2, "/difficulty [<peaceful|easy|normal|hard>]"),
     ("summon", 2, "/summon <entity> [<x> <y> <z>]"),
+    (
+        "effect",
+        2,
+        "/effect give <targets> <effect> [<seconds>|infinite] [<amplifier>] [<hideParticles>] | /effect clear [<targets>] [<effect>]",
+    ),
+    (
+        "attribute",
+        2,
+        "/attribute <target> <attribute> get [<scale>] | base get [<scale>] | base set <value> | base reset | modifier add <id> <value> <operation> | modifier remove <id> | modifier value get <id> [<scale>]",
+    ),
     ("kick", 3, "/kick <target> [<reason>]"),
     ("ban", 3, "/ban <player> [<reason>]"),
     ("pardon", 3, "/pardon <player>"),
@@ -186,6 +238,9 @@ pub const COMMANDS: [(&str, u8, &str); 20] = [
     ("deop", 3, "/deop <player>"),
     ("stop", 4, "/stop"),
 ];
+
+/// The longest time `/effect give` takes, in seconds.
+pub const MAX_EFFECT_SECONDS: i32 = 1_000_000;
 
 /// The listed name for a command's other names.
 fn listed_name(name: &str) -> &str {
@@ -289,6 +344,21 @@ pub fn parse(input: &str) -> Result<Command, String> {
             entity: normalize_id(entity),
             position: Some(coordinates(x, y, z)?),
         },
+        ("effect", ["give", targets, kind, rest @ ..]) if rest.len() <= 3 => {
+            effect_give(selector(targets)?, kind, rest)?
+        }
+        ("effect", ["clear", rest @ ..]) if rest.len() <= 2 => {
+            Command::Effect(EffectAction::Clear {
+                targets: rest.first().map(|text| selector(text)).transpose()?,
+                kind: rest.get(1).map(|name| effect_kind(name)).transpose()?,
+            })
+        }
+        ("attribute", [target, name, action @ ..]) => Command::Attribute {
+            target: selector(target)?,
+            attribute: Attribute::named(&normalize_id(name))
+                .ok_or_else(|| format!("Unknown attribute '{name}'"))?,
+            action: attribute_action(action)?.ok_or_else(usage)?,
+        },
         ("kick", [target, reason @ ..]) => Command::Kick {
             target: selector(target)?,
             reason: (!reason.is_empty()).then(|| reason.join(" ")),
@@ -390,6 +460,112 @@ fn normalize_id(name: &str) -> String {
         name.to_owned()
     } else {
         format!("minecraft:{name}")
+    }
+}
+
+fn effect_kind(name: &str) -> Result<EffectKind, String> {
+    EffectKind::named(name).ok_or_else(|| {
+        let id = normalize_id(name);
+        format!("Can't find element '{id}' of type 'minecraft:mob_effect'")
+    })
+}
+
+/// A whole number of a command that lies between `least` and `most`.
+fn whole_number(text: &str, least: i32, most: i32) -> Result<i32, String> {
+    let number: i32 = text
+        .parse()
+        .map_err(|_| format!("Invalid integer '{text}'"))?;
+    if number < least {
+        Err(format!(
+            "Integer must not be less than {least}: found {number}"
+        ))
+    } else if number > most {
+        Err(format!(
+            "Integer must not be more than {most}: found {number}"
+        ))
+    } else {
+        Ok(number)
+    }
+}
+
+/// `/effect give` from the time on.
+fn effect_give(targets: TargetSelector, kind: &str, rest: &[&str]) -> Result<Command, String> {
+    const TICKS_PER_SECOND: i32 = 20;
+    const USUAL_SECONDS: i32 = 30;
+    let kind = effect_kind(kind)?;
+    // Effects that act at once count in ticks.
+    let (unit, usual) = if kind.is_instant() {
+        (1, 1)
+    } else {
+        (TICKS_PER_SECOND, USUAL_SECONDS)
+    };
+    let left = match rest.first() {
+        Some(&"infinite") => None,
+        Some(text) => Some(whole_number(text, 1, MAX_EFFECT_SECONDS)? * unit),
+        None => Some(usual * unit),
+    };
+    let strength = match rest.get(1) {
+        Some(text) => whole_number(text, 0, i32::from(u8::MAX))? as u8,
+        None => 0,
+    };
+    let look = match rest.get(2) {
+        None | Some(&"false") => effects::Look::FULL,
+        Some(&"true") => effects::Look::HIDDEN,
+        Some(text) => {
+            return Err(format!(
+                "Invalid boolean, expected 'true' or 'false' but found '{text}'"
+            ));
+        }
+    };
+    Ok(Command::Effect(EffectAction::Give {
+        targets,
+        kind,
+        effect: Effect {
+            strength,
+            left: left.map(i32::unsigned_abs),
+            look,
+        },
+    }))
+}
+
+/// `/attribute` from what to do on; `None` when there is no such form.
+fn attribute_action(words: &[&str]) -> Result<Option<AttributeAction>, String> {
+    let number = |text: &str| {
+        text.parse::<f64>()
+            .ok()
+            .filter(|number| number.is_finite())
+            .ok_or_else(|| format!("Invalid double '{text}'"))
+    };
+    let scale = |rest: &[&str]| rest.first().map_or(Ok(1.0), |text| number(text));
+    Ok(Some(match words {
+        ["get", rest @ ..] if rest.len() <= 1 => AttributeAction::Get(scale(rest)?),
+        ["base", "get", rest @ ..] if rest.len() <= 1 => AttributeAction::BaseGet(scale(rest)?),
+        ["base", "set", value] => AttributeAction::BaseSet(number(value)?),
+        ["base", "reset"] => AttributeAction::BaseReset,
+        ["modifier", "add", id, value, operation] => AttributeAction::Add {
+            id: modifier_id(id)?,
+            amount: number(value)?,
+            operation: Operation::named(operation)
+                .ok_or_else(|| format!("Unknown operation '{operation}'"))?,
+        },
+        ["modifier", "remove", id] => AttributeAction::Remove(modifier_id(id)?),
+        ["modifier", "value", "get", id, rest @ ..] if rest.len() <= 1 => {
+            AttributeAction::ModifierGet(modifier_id(id)?, scale(rest)?)
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// The id of a modifier: lower case letters, digits and a few signs.
+fn modifier_id(text: &str) -> Result<String, String> {
+    let id = normalize_id(text);
+    let is_plain = |c: char| {
+        c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-' | '.' | '/' | ':')
+    };
+    if id.chars().all(is_plain) && id.matches(':').count() == 1 {
+        Ok(id)
+    } else {
+        Err(format!("Invalid ID '{text}'"))
     }
 }
 

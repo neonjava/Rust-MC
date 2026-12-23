@@ -18,16 +18,15 @@
 
 use std::sync::Arc;
 
-use super::Game;
-use super::animals::{ATTACK_REACH, weapon_damage};
+use super::animals::ATTACK_REACH;
+use super::attributes::Attribute;
 use super::health::{Cause, takes_damage};
-use crate::item::ItemStack;
+use super::{Game, Player};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
 use crate::protocol::entity_spawn::velocity::put_velocity;
 use crate::server::connection::{ConnectionId, Outgoing};
-use crate::world::inventory::{CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT, PlayerInventory};
 
 /// Invulnerability ticks after a player takes entity damage.
 pub const PLAYER_HURT_IMMUNITY_TICKS: u32 = 10;
@@ -41,47 +40,17 @@ const PVP_KNOCKBACK_VERT: f64 = 0.35;
 /// World difficulty; one type shared with hunger, read from `server.properties`.
 pub use super::hunger::Difficulty;
 
-/// Returns `(defense_points, armor_toughness)` for one armor piece.
-pub fn armor_piece_stats(item: &str) -> (f32, f32) {
-    match item {
-        "minecraft:leather_helmet" | "minecraft:leather_boots" | "minecraft:golden_boots" => {
-            (1.0, 0.0)
-        }
-        "minecraft:leather_leggings"
-        | "minecraft:chainmail_helmet"
-        | "minecraft:chainmail_boots"
-        | "minecraft:iron_helmet"
-        | "minecraft:iron_boots"
-        | "minecraft:golden_helmet"
-        | "minecraft:turtle_helmet" => (2.0, 0.0),
-        "minecraft:leather_chestplate" | "minecraft:golden_leggings" => (3.0, 0.0),
-        "minecraft:chainmail_leggings" => (4.0, 0.0),
-        "minecraft:chainmail_chestplate"
-        | "minecraft:iron_leggings"
-        | "minecraft:golden_chestplate" => (5.0, 0.0),
-        "minecraft:iron_chestplate" => (6.0, 0.0),
-        "minecraft:diamond_helmet" | "minecraft:diamond_boots" => (3.0, 2.0),
-        "minecraft:diamond_leggings" => (6.0, 2.0),
-        "minecraft:diamond_chestplate" => (8.0, 2.0),
-        "minecraft:netherite_helmet" | "minecraft:netherite_boots" => (3.0, 3.0),
-        "minecraft:netherite_leggings" => (6.0, 3.0),
-        "minecraft:netherite_chestplate" => (8.0, 3.0),
-        _ => (0.0, 0.0),
+impl Player {
+    /// The defense points and the toughness of what the player wears.
+    pub(super) fn armor(&self) -> (f32, f32) {
+        let value = |attribute| self.attributes.value(attribute) as f32;
+        (value(Attribute::Armor), value(Attribute::ArmorToughness))
     }
-}
 
-/// Sums `(defense_points, armor_toughness)` across all four worn armor slots.
-pub fn worn_armor_stats(inventory: &PlayerInventory) -> (f32, f32) {
-    let mut defense = 0.0;
-    let mut toughness = 0.0;
-    for slot in [HEAD_SLOT, CHEST_SLOT, LEGS_SLOT, FEET_SLOT] {
-        if let Some(stack) = inventory.get_slot(slot) {
-            let (d, t) = armor_piece_stats(stack.item());
-            defense += d;
-            toughness += t;
-        }
+    /// The damage of a blow with what the player holds.
+    pub(super) fn blow_damage(&self) -> f32 {
+        self.attributes.value(Attribute::AttackDamage) as f32
     }
-    (defense, toughness)
 }
 
 /// Vanilla armor mitigation formula (`minecraft.wiki/Armor`).
@@ -175,8 +144,8 @@ impl Game {
         if player.hurt_ticks > 0 {
             return false;
         }
-        let (defense, toughness) = worn_armor_stats(&player.inventory);
-        let final_damage = damage_after_armor(raw_damage, defense, toughness);
+        let (defense, toughness) = player.armor();
+        let final_damage = player.resisted(damage_after_armor(raw_damage, defense, toughness));
         if let Some(p) = self.players.get_mut(&target_id) {
             p.hurt_ticks = PLAYER_HURT_IMMUNITY_TICKS;
             p.last_hurt = raw_damage;
@@ -219,7 +188,7 @@ impl Game {
         let attacker_name = attacker.profile.name.clone();
         let attacker_pos = attacker.position;
         let eye = super::reach::eye_position(attacker_pos, attacker.sneaking);
-        let damage = weapon_damage(attacker.inventory.held_item().map(ItemStack::item));
+        let damage = attacker.blow_damage();
         let Some(target) = self.players.get(&target_id) else {
             return true;
         };

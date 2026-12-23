@@ -1,8 +1,7 @@
 //! Freezing against what was recorded on the official server.
 //!
-//! Why: the frost has to go the same way as the client's own, tick by tick,
-//! and a wrong speed packet would leave players slow or stop their sprint.
-//! Done: freezing, thawing, damage, warm clothes, fire, and the speed packet.
+//! Why: the frost has to go the same way as the client's own, tick by tick.
+//! Done: freezing, thawing, damage, warm clothes and fire.
 //! Sources: docs/provenance/harmful-blocks.md.
 
 use super::super::Harmed;
@@ -102,38 +101,8 @@ fn heat_ends_the_frost_and_snow_ends_the_fire() {
     }
     let mut burning = Exposure::default();
     burning.fire = 164;
-    let harmed = burning.tick_harm(&IN_SNOW, 1);
+    let harmed = burning.tick_harm(&IN_SNOW, 1, false);
     assert!(harmed.melted && harmed.extinguished);
     assert_eq!(burning.fire, crate::storage::players::NOT_BURNING);
-    assert_eq!(burning.tick_harm(&IN_SNOW, 1), Harmed::default());
-}
-
-/// The bytes of a captured packet.
-fn hex(text: &str) -> Vec<u8> {
-    (0..text.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).expect("hex"))
-        .collect()
-}
-
-#[test]
-fn the_speed_packet_equals_captured_ones() {
-    let packet = |frozen, sprinting| WalkingSpeed { frozen, sprinting }.speed_packet(1, 26).body;
-    let snow = "156d696e6563726166743a706f776465725f736e6f77";
-    let start = "01011a3fb99999a0000000";
-    // Official 26.3: the first ticks, and the packet after thawing.
-    for (frozen, amount) in [
-        (1, "bf3767dce0000000"),
-        (2, "bf4767dce0000000"),
-        (3, "bf518de5c0000000"),
-        (4, "bf5767dce0000000"),
-        (140, "bfa99999a0000000"),
-    ] {
-        let captured = format!("{start}01{snow}{amount}00");
-        assert_eq!(packet(frozen, false), hex(&captured), "{frozen}");
-    }
-    assert_eq!(packet(0, false), hex(&format!("{start}00")));
-    let sprint = "136d696e6563726166743a737072696e74696e673fd333334000000002";
-    let captured = format!("{start}02{sprint}{snow}bf518de5c000000000");
-    assert_eq!(packet(3, true), hex(&captured), "sprinting in the snow");
+    assert_eq!(burning.tick_harm(&IN_SNOW, 1, false), Harmed::default());
 }

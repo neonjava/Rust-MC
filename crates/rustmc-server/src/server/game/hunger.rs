@@ -46,6 +46,7 @@
 //! `Set Health`).
 
 use super::Game;
+use super::attributes::{Attribute, Attributes, Operation};
 use super::harm::Hazard;
 use super::health::{Health, REGENERATION_FOOD, takes_damage};
 use crate::chunk_adapter::StateKind;
@@ -53,7 +54,7 @@ use crate::java_packets::play::clientbound;
 use crate::java_wire::read_varint;
 use crate::net::framing::Packet;
 use crate::server::connection::ConnectionId;
-use crate::storage::players::{FULL_FOOD, FULL_HEALTH};
+use crate::storage::players::FULL_FOOD;
 
 /// Upper bound on accumulated exhaustion (vanilla `40.0`).
 pub const MAX_EXHAUSTION: f32 = 40.0;
@@ -225,12 +226,12 @@ impl Health {
         }
 
         // 2. Regeneration and starvation.
-        let hurt = self.health > 0.0 && self.health < FULL_HEALTH;
+        let hurt = self.health > 0.0 && self.health < self.most;
         if self.food >= FULL_FOOD && self.saturation > 0.0 && hurt {
             self.food_tick_timer += 1;
             if self.food_tick_timer >= FAST_HEAL_TICKS {
                 let boost = self.saturation.min(MAX_FAST_HEAL_BOOST);
-                self.health = (self.health + boost / MAX_FAST_HEAL_BOOST).min(FULL_HEALTH);
+                self.health = (self.health + boost / MAX_FAST_HEAL_BOOST).min(self.most);
                 if can_take_damage {
                     self.add_exhaustion(boost);
                 }
@@ -239,7 +240,7 @@ impl Health {
         } else if self.food >= REGENERATION_FOOD && hurt {
             self.food_tick_timer += 1;
             if self.food_tick_timer >= SLOW_HEAL_TICKS {
-                self.health = (self.health + 1.0).min(FULL_HEALTH);
+                self.health = (self.health + 1.0).min(self.most);
                 if can_take_damage {
                     self.add_exhaustion(EXHAUSTION_SLOW_HEAL);
                 }
@@ -268,8 +269,8 @@ impl Health {
         // `tick_count % 10 == 0` for food), so advance the counter every tick.
         self.peaceful_tick = self.peaceful_tick.wrapping_add(1);
         if difficulty == Difficulty::Peaceful {
-            if self.peaceful_tick.is_multiple_of(20) && self.health < FULL_HEALTH {
-                self.health = (self.health + 1.0).min(FULL_HEALTH);
+            if self.peaceful_tick.is_multiple_of(20) && self.health < self.most {
+                self.health = (self.health + 1.0).min(self.most);
             }
             if self.peaceful_tick.is_multiple_of(10) && self.food < FULL_FOOD {
                 self.food += 1;
@@ -285,6 +286,21 @@ impl Health {
             starve_damage,
         }
     }
+}
+
+/// How much faster a sprinting player is, as a share of the speed.
+const SPRINT_BONUS: f32 = 0.3;
+
+/// Makes a player faster while they are `sprinting`. The client knows its own
+/// sprint, but an update of the speed replaces all it knows about it.
+pub(super) fn speed_up(attributes: &mut Attributes, sprinting: bool) {
+    attributes.set_while(
+        sprinting,
+        Attribute::MovementSpeed,
+        "minecraft:sprinting",
+        f64::from(SPRINT_BONUS),
+        Operation::Multiply,
+    );
 }
 
 impl Game {

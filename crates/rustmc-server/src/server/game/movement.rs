@@ -22,6 +22,7 @@ mod walls;
 
 pub(super) use walls::{STEP, Shapes as WallShapes};
 
+use super::effects::EffectKind;
 use super::explosion::shapes::Cuboid;
 use super::fluids::FluidKind;
 use super::harm::{Body, body_that_fits, fluid_in};
@@ -215,7 +216,8 @@ impl Game {
         let mut hovering = Vec::new();
         for (id, player) in &mut self.players {
             let may_fly = player.game_mode.ability_flags() & ability::ALLOW_FLYING != 0;
-            let exempt = may_fly || player.health.dead;
+            let lifted = player.effects.has(EffectKind::Levitation);
+            let exempt = may_fly || player.health.dead || lifted;
             if player.pace.server_tick(player.position, exempt) {
                 hovering.push(*id);
             }

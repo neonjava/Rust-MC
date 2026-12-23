@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Status effects work: poison, regeneration, speed, haste, resistance, fire resistance, absorption, invisibility and the rest are given, run out, stack and are saved as on the official server. Golden apples, pufferfish, rotten flesh, spider eyes and other food give theirs, milk and honey take them away. Potions and the effects of mobs come later.
+- `/effect` and `/attribute` for players.
+- Pickaxes and shovels hit as hard as their material says; before, all pickaxes were equally strong, and so were all shovels. The client is told how fast each weapon is, how well armor protects, and that Creative players reach farther.
 - Plants grow: crops, melons and pumpkins, berries, cocoa, nether wart, sugar cane, cactus, bamboo, kelp, hanging and twisting vines, and saplings of every kind, each as fast as on the official server and only with enough light. Farmland needs water and turns to dirt without a crop or when somebody falls on it. Grass, mycelium and mushrooms spread, and leaves without a trunk vanish.
 - Bone meal, hoes and shovels work on what they work on in the official game.
 - Bows work: the longer they are drawn the harder they shoot, up to a critical hit, and arrows can be collected again. Arrows of players and skeletons fly, hit, stick, bounce off and fall as on the official server, also hurt animals and other monsters, and stay in the world after a restart.

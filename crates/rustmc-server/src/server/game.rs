@@ -14,6 +14,7 @@ mod about;
 mod animals;
 mod appearance;
 mod arrows;
+pub mod attributes;
 mod blocks;
 mod chat;
 mod chests;
@@ -29,6 +30,7 @@ mod drops;
 #[cfg(test)]
 pub(crate) use drops::CREATIVE_DROP_COST;
 mod eating;
+pub mod effects;
 mod entity_files;
 mod explosion;
 mod falling;
@@ -161,8 +163,10 @@ struct Player {
     pose: u8,
     /// Entity data as last sent to this player and their viewers.
     synced: appearance::PlayerEntityData,
-    /// The walking speed the client was last told.
-    walking_speed: harm::WalkingSpeed,
+    effects: effects::Effects,
+    attributes: attributes::Attributes,
+    /// The items whose modifiers are in `attributes`.
+    gear: attributes::Gear,
     /// Last broadcast visible equipment `[main, off, feet, legs, chest, head]`.
     last_equipment: [Option<crate::item::ItemStack>; appearance::EQUIPMENT_SLOTS],
     /// Sprinting now, as reported via `Player Command` (cleared at food <= 6).
@@ -596,7 +600,9 @@ impl Game {
                 main_hand: join.settings.main_hand,
                 pose: appearance::POSE_STANDING,
                 synced: appearance::PlayerEntityData::DEFAULTS,
-                walking_speed: harm::WalkingSpeed::default(),
+                effects: effects::Effects::restored(&data.other),
+                attributes: attributes::Attributes::restored(&data.other),
+                gear: attributes::Gear::default(),
                 last_equipment: appearance::visible_equipment(&data.inventory),
                 sprinting: false,
                 health: health::Health::restored(&data, position[1]),
@@ -626,6 +632,9 @@ impl Game {
                 cooldowns: BTreeMap::new(),
             },
         );
+        if let Some(player) = self.players.get_mut(&id) {
+            player.refresh_effects();
+        }
         self.online.store(self.players.len(), Ordering::Relaxed);
         self.announce(id);
         self.send_permission_level(id);
@@ -633,6 +642,7 @@ impl Game {
         if let Some(player) = self.players.get_mut(&id) {
             player.synced = appearance::PlayerEntityData::of(player);
         }
+        self.send_effects(id);
         self.send_inventory(id);
         self.send_health(id);
         self.send_experience(id);
@@ -794,8 +804,10 @@ impl Game {
         self.tick_later();
         self.tick_furnaces();
         self.tick_open_windows();
+        self.tick_effects();
         self.tick_health();
         self.tick_harm();
+        self.tick_attributes();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {
             self.save_all();
         }

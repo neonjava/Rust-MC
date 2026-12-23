@@ -599,6 +599,18 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:update_mob_effect",
+            play::clientbound::UPDATE_MOB_EFFECT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:remove_mob_effect",
+            play::clientbound::REMOVE_MOB_EFFECT,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:commands",
             play::clientbound::COMMANDS,
         ),

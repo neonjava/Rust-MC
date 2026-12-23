@@ -38,8 +38,8 @@
 //! Creative `can_destroy_blocks_in_creative` check, and all 1,280 blocks'
 //! measured hardness and tool-requirement rules.
 //!
-//! TODO: Haste / Mining Fatigue status-effect modifiers (no status effects
-//! system yet), `minecraft:block_break_speed` /
+//! Haste, conduit power and mining fatigue count.
+//! TODO: `minecraft:block_break_speed` /
 //! `minecraft:submerged_mining_speed` attribute overrides,
 //! `minecraft:dragon_egg` Survival left-click teleport, and delayed-destroy
 //! queuing when `FinishedDigging` arrives below `0.7`.
@@ -55,6 +55,7 @@ mod hardness;
 use std::sync::Arc;
 
 use super::Game;
+use super::effects::{EffectKind, Effects};
 use super::reach::eye_height;
 use crate::chunk_adapter::StateKind;
 use crate::discovery_java::actions::{PlayerAction, PlayerActionStatus};
@@ -126,6 +127,27 @@ pub fn can_harvest_block(
         .is_some_and(|tool| tool.is_correct_for_drops(block, tags))
 }
 
+/// What about a player changes how fast they dig, besides the tool.
+pub struct Digger<'a> {
+    pub on_ground: bool,
+    pub eyes_in_water: bool,
+    pub aqua_affinity: bool,
+    pub effects: &'a Effects,
+}
+
+/// How much faster or slower effects make digging.
+fn effect_speed(effects: &Effects) -> f32 {
+    const FASTER_PER_LEVEL: f32 = 0.2;
+    /// What each level of mining fatigue leaves of the speed.
+    const FATIGUED: f32 = 0.3;
+    // Of haste and conduit power only the stronger one counts.
+    let haste = effects
+        .level(EffectKind::Haste)
+        .max(effects.level(EffectKind::ConduitPower));
+    let fatigue = FATIGUED.powi(effects.level(EffectKind::MiningFatigue) as i32);
+    (1.0 + FASTER_PER_LEVEL * haste as f32) * fatigue
+}
+
 /// Mining speed multiplier for `held` on `block` including Efficiency,
 /// underwater submersion, and airborne penalties.
 pub fn mining_speed(
@@ -133,9 +155,7 @@ pub fn mining_speed(
     held: Option<&ItemStack>,
     items: &ItemTable,
     tags: &BlockTags,
-    on_ground: bool,
-    eyes_in_water: bool,
-    has_aqua_affinity: bool,
+    digger: &Digger,
 ) -> f32 {
     let mut speed = held
         .and_then(|stack| items.tool(stack.item()))
@@ -154,10 +174,11 @@ pub fn mining_speed(
             speed += lvl * lvl + 1.0;
         }
     }
-    if eyes_in_water && !has_aqua_affinity {
+    speed *= effect_speed(digger.effects);
+    if digger.eyes_in_water && !digger.aqua_affinity {
         speed /= ENVIRONMENT_PENALTY;
     }
-    if !on_ground {
+    if !digger.on_ground {
         speed /= ENVIRONMENT_PENALTY;
     }
     speed
@@ -169,9 +190,7 @@ pub fn destroy_progress_per_tick(
     held: Option<&ItemStack>,
     items: &ItemTable,
     tags: &BlockTags,
-    on_ground: bool,
-    eyes_in_water: bool,
-    has_aqua_affinity: bool,
+    digger: &Digger,
 ) -> f32 {
     let hardness = block_hardness(block);
     if hardness < 0.0 {
@@ -180,15 +199,7 @@ pub fn destroy_progress_per_tick(
     if hardness == 0.0 {
         return 1.0;
     }
-    let speed = mining_speed(
-        block,
-        held,
-        items,
-        tags,
-        on_ground,
-        eyes_in_water,
-        has_aqua_affinity,
-    );
+    let speed = mining_speed(block, held, items, tags, digger);
     let divisor = if can_harvest_block(block, held, items, tags) {
         HARVEST_DIVISOR
     } else {
@@ -365,15 +376,21 @@ impl Game {
             let base = base_block_name(state_name);
             let eyes_in_water = self.player_eyes_in_water(position, sneaking);
             let aqua_affinity = self.player_has_aqua_affinity(id);
-            let held = self.players.get(&id).and_then(|p| p.inventory.held_item());
+            let Some(player) = self.players.get(&id) else {
+                continue;
+            };
+            let held = player.inventory.held_item();
             let delta = destroy_progress_per_tick(
                 base,
                 held,
                 &self.items,
                 &self.block_tags,
-                on_ground,
-                eyes_in_water,
-                aqua_affinity,
+                &Digger {
+                    on_ground,
+                    eyes_in_water,
+                    aqua_affinity,
+                    effects: &player.effects,
+                },
             );
             if delta <= 0.0 {
                 continue;
@@ -464,15 +481,21 @@ impl Game {
                 };
                 let eyes_in_water = self.player_eyes_in_water(position, sneaking);
                 let aqua_affinity = self.player_has_aqua_affinity(id);
-                let held = self.players.get(&id).and_then(|p| p.inventory.held_item());
+                let Some(player) = self.players.get(&id) else {
+                    return;
+                };
+                let held = player.inventory.held_item();
                 let delta = destroy_progress_per_tick(
                     &base,
                     held,
                     &self.items,
                     &self.block_tags,
-                    on_ground,
-                    eyes_in_water,
-                    aqua_affinity,
+                    &Digger {
+                        on_ground,
+                        eyes_in_water,
+                        aqua_affinity,
+                        effects: &player.effects,
+                    },
                 );
                 if delta >= 1.0 {
                     // Instant break (hardness == 0.0 or delta >= 1.0).
@@ -526,15 +549,21 @@ impl Game {
                 };
                 let eyes_in_water = self.player_eyes_in_water(position, sneaking);
                 let aqua_affinity = self.player_has_aqua_affinity(id);
-                let held = self.players.get(&id).and_then(|p| p.inventory.held_item());
+                let Some(player) = self.players.get(&id) else {
+                    return;
+                };
+                let held = player.inventory.held_item();
                 let delta = destroy_progress_per_tick(
                     &base,
                     held,
                     &self.items,
                     &self.block_tags,
-                    on_ground,
-                    eyes_in_water,
-                    aqua_affinity,
+                    &Digger {
+                        on_ground,
+                        eyes_in_water,
+                        aqua_affinity,
+                        effects: &player.effects,
+                    },
                 );
                 let progress = match dig {
                     Some(active) if active.pos == action.pos => {

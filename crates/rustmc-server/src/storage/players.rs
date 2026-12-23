@@ -3,10 +3,12 @@
 //! Why: players expect to come back as they left, and a world moved here
 //! from the official server must keep what its players own.
 //! Done: position, rotation, game mode, flying, an unfinished fall, health,
-//! food, saturation, experience, the selected slot, the inventory with armor and off
+//! absorption, food, saturation, experience, the selected slot, the inventory with armor and off
 //! hand. Every tag RustMC does not model is kept, and so is a stack it
 //! cannot read (see `items::Unread`).
-//! TODO: effects, the ender chest and other dimensions; their tags stay as the
+//! Effects and attributes are read and written by `game::effects` and
+//! `game::attributes`, among the other tags.
+//! TODO: the ender chest and other dimensions; their tags stay as the
 //! official server wrote them.
 //!
 //! Sources: files written by the official 26.3 server (docs/PROVENANCE.md,
@@ -30,6 +32,11 @@ use crate::world::inventory::{
 pub const MAX_SAVED_COORDINATE: f64 = 30_000_000.0;
 /// A player's full health and food, and the saturation they start with.
 pub const FULL_HEALTH: f32 = 20.0;
+/// The most health the `max_health` attribute allows.
+const MOST_HEALTH: f32 = 1024.0;
+/// The most the `max_absorption` attribute allows, and the tag it is in.
+const MOST_ABSORPTION: f32 = 2048.0;
+const ABSORPTION_TAG: &str = "AbsorptionAmount";
 pub const FULL_FOOD: u32 = 20;
 pub const START_SATURATION: f32 = 5.0;
 /// Air of a player who has not been under water, in ticks.
@@ -78,6 +85,8 @@ pub struct PlayerData {
     /// Blocks fallen so far when the player left in mid-air.
     pub fall_distance: f64,
     pub health: f32,
+    /// Extra health that takes damage first.
+    pub absorption: f32,
     /// Ticks of breath left.
     pub air: i32,
     /// Ticks left burning when above 0.
@@ -110,6 +119,7 @@ impl PlayerData {
             flying: game_mode == GameMode::Spectator,
             fall_distance: 0.0,
             health: FULL_HEALTH,
+            absorption: 0.0,
             air: FULL_AIR,
             fire: NOT_BURNING,
             frozen: 0,
@@ -196,7 +206,8 @@ impl WorldFiles {
         let mut data = PlayerData {
             yaw,
             pitch,
-            health: optional("Health", fresh.health)?.clamp(0.0, FULL_HEALTH),
+            health: optional("Health", fresh.health)?.clamp(0.0, MOST_HEALTH),
+            absorption: optional(ABSORPTION_TAG, fresh.absorption)?.clamp(0.0, MOST_ABSORPTION),
             air: short("Air", fresh.air)?.clamp(MIN_AIR, FULL_AIR),
             fire: short("Fire", fresh.fire)?.clamp(NOT_BURNING, i32::from(i16::MAX)),
             frozen: short(FROZEN_TAG, fresh.frozen)?.clamp(0, FULLY_FROZEN),
@@ -322,6 +333,7 @@ pub fn player_file(player: &PlayerData) -> Tag {
         ("abilities", Tag::Compound(abilities)),
         ("fall_distance", Tag::Double(player.fall_distance)),
         ("Health", Tag::Float(player.health)),
+        (ABSORPTION_TAG, Tag::Float(player.absorption)),
         ("Air", Tag::Short(player.air as i16)),
         ("Fire", Tag::Short(player.fire as i16)),
         ("foodLevel", Tag::Int(player.food as i32)),

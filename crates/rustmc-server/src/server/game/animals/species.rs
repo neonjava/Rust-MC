@@ -435,22 +435,3 @@ impl Animal {
         }
     }
 }
-
-/// Base melee attack damage of a held item (vanilla values).
-pub fn weapon_damage(item: Option<&str>) -> f32 {
-    match item {
-        Some("minecraft:wooden_sword" | "minecraft:golden_sword") => 4.0,
-        Some("minecraft:stone_sword") => 5.0,
-        Some("minecraft:iron_sword") => 6.0,
-        Some("minecraft:diamond_sword") => 7.0,
-        Some("minecraft:netherite_sword") => 8.0,
-        Some("minecraft:wooden_axe" | "minecraft:golden_axe") => 7.0,
-        Some("minecraft:stone_axe" | "minecraft:iron_axe" | "minecraft:diamond_axe") => 9.0,
-        Some("minecraft:netherite_axe") => 10.0,
-        Some("minecraft:trident") => 9.0,
-        Some("minecraft:mace") => 6.0,
-        Some(name) if name.ends_with("_pickaxe") => 4.0,
-        Some(name) if name.ends_with("_shovel") => 3.5,
-        _ => 1.0,
-    }
-}

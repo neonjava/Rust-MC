@@ -84,11 +84,8 @@ official 26.3 server:
     shared `food=6, saturation=0.0` `player.dat`: **47 / 47 matched (0
     differences)** on consume eligibility, duration (ticks), resulting
     `(food, saturation)`, and remainder item.
-  - Status-effect / teleport `on_consume_effects` (out of scope until status
-    effects exist) are documented in `server/game/eating.rs`: `chicken`,
-    `chorus_fruit`, `enchanted_golden_apple`, `golden_apple`, `honey_bottle`,
-    `milk_bucket`, `ominous_bottle`, `poisonous_potato`, `pufferfish`,
-    `rotten_flesh`, `spider_eye`, `suspicious_stew`, and `potion`.
+  - The effects of food are compared in [status effects](effects.md). The
+    teleport of `chorus_fruit` and the effects of `potion` are missing.
 
 ## Experience orbs and `Set Experience` (17 December 2026)
 

@@ -67,8 +67,9 @@ pub struct Harmed {
 
 impl Exposure {
     /// Moves air and the burning timer on by one tick. `flicker` is what a fire
-    /// adds to one who already burns: for players a random 1 or 2 ticks.
-    pub fn tick_harm(&mut self, at: &Surroundings, flicker: i32) -> Harmed {
+    /// adds to one who already burns: for players a random 1 or 2 ticks. One who
+    /// `breathes` needs no air under water.
+    pub fn tick_harm(&mut self, at: &Surroundings, flicker: i32, breathes: bool) -> Harmed {
         let mut harmed = Harmed::default();
         if at.powder_snow.is_some() && self.fire > 0 {
             harmed.melted = true;
@@ -88,7 +89,7 @@ impl Exposure {
         if at.in_wall {
             harmed.hits.push((BLOCK_DAMAGE, Hazard::Wall));
         }
-        if at.eyes_in_water {
+        if at.eyes_in_water && !breathes {
             self.air -= 1;
             if self.air <= MIN_AIR {
                 self.air = 0;

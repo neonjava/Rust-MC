@@ -21,13 +21,9 @@
 //! Sources: measurements on the official Java 26.3 server; its item tag
 //! `freeze_immune_wearables` (leather armor).
 
-use super::super::Player;
+use super::super::attributes::{Attribute, Attributes, Operation};
 use super::{Exposure, Hazard, Surroundings};
 use crate::item::ItemStack;
-use crate::java_packets::play::clientbound;
-use crate::java_wire::{put_string, put_varint};
-use crate::net::framing::Packet;
-use crate::protocol::ids::ProtocolIds;
 use crate::storage::players::FULLY_FROZEN;
 use crate::world::inventory::{CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT, PlayerInventory};
 
@@ -37,16 +33,8 @@ const THAW: i32 = 2;
 const FREEZE_INTERVAL: u64 = 40;
 const FREEZE_DAMAGE: f32 = 1.0;
 
-const MOVEMENT_SPEED: &str = "minecraft:movement_speed";
-/// What a player walks at, a 32-bit number sent as a 64-bit one.
-const WALKING_SPEED: f32 = 0.1;
 /// How much slower a player who is frozen through walks.
 const FROZEN_SLOWDOWN: f32 = -0.05;
-/// How much faster a sprinting player is, as a share of the speed.
-const SPRINT_BONUS: f32 = 0.3;
-/// Attribute modifier operations: add the amount, or multiply the total.
-const ADD: u32 = 0;
-const MULTIPLY_TOTAL: u32 = 2;
 
 /// Whether a player wears something that keeps the cold away.
 pub(super) fn is_dressed_warm(inventory: &PlayerInventory) -> bool {
@@ -86,61 +74,16 @@ impl Exposure {
     }
 }
 
-/// What makes a player walk slower or faster than usual.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct WalkingSpeed {
-    /// How frozen the player is, or 0 where that does not slow them down.
-    frozen: i32,
-    sprinting: bool,
-}
-
-impl WalkingSpeed {
-    pub fn of(player: &Player, over_block: bool) -> Self {
-        Self {
-            frozen: if over_block {
-                player.health.exposure.frozen
-            } else {
-                0
-            },
-            sprinting: player.sprinting,
-        }
-    }
-
-    /// `Update Attributes` with the walking speed. It replaces everything the
-    /// client knows about that speed, so sprinting has to be in it as well.
-    /// `None` where the game's data has no such attribute.
-    pub fn packet(self, entity_id: i32, ids: &ProtocolIds) -> Option<Packet> {
-        Some(self.speed_packet(entity_id, ids.attribute_id(MOVEMENT_SPEED)?))
-    }
-
-    fn speed_packet(self, entity_id: i32, attribute: u32) -> Packet {
-        let mut body = Vec::with_capacity(80);
-        put_varint(entity_id as u32, &mut body);
-        put_varint(1, &mut body);
-        put_varint(attribute, &mut body);
-        body.extend(f64::from(WALKING_SPEED).to_be_bytes());
-        let slowdown = FROZEN_SLOWDOWN * (self.frozen as f32 / FULLY_FROZEN as f32);
-        let modifiers = [
-            (
-                self.sprinting,
-                "minecraft:sprinting",
-                SPRINT_BONUS,
-                MULTIPLY_TOTAL,
-            ),
-            (self.frozen > 0, "minecraft:powder_snow", slowdown, ADD),
-        ];
-        let count = modifiers.iter().filter(|modifier| modifier.0).count();
-        put_varint(count as u32, &mut body);
-        for (_, name, amount, operation) in modifiers.into_iter().filter(|modifier| modifier.0) {
-            put_string(name, &mut body);
-            body.extend(f64::from(amount).to_be_bytes());
-            put_varint(operation, &mut body);
-        }
-        Packet {
-            id: clientbound::UPDATE_ATTRIBUTES,
-            body,
-        }
-    }
+/// Slows a player down who is `frozen` for that many ticks; at 0 they walk as
+/// usual.
+pub(in crate::server::game) fn slow_down(attributes: &mut Attributes, frozen: i32) {
+    attributes.set_while(
+        frozen > 0,
+        Attribute::MovementSpeed,
+        "minecraft:powder_snow",
+        f64::from(FROZEN_SLOWDOWN * (frozen as f32 / FULLY_FROZEN as f32)),
+        Operation::Add,
+    );
 }
 
 #[cfg(test)]

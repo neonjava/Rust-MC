@@ -247,7 +247,7 @@ impl Game {
             && within_reach(
                 player.position,
                 player.sneaking,
-                player.game_mode,
+                player.block_range(),
                 action.pos,
             )
         {
@@ -283,7 +283,7 @@ impl Game {
             && within_reach(
                 player.position,
                 player.sneaking,
-                player.game_mode,
+                player.block_range(),
                 action.pos,
             )
         {
@@ -320,7 +320,7 @@ impl Game {
             && within_reach(
                 player.position,
                 player.sneaking,
-                player.game_mode,
+                player.block_range(),
                 action.pos,
             );
         let fallback = held.as_deref().map_or_else(
@@ -456,7 +456,7 @@ impl Game {
     pub(super) fn player_reaches(&self, id: ConnectionId, pos: (i32, i32, i32)) -> bool {
         self.players
             .get(&id)
-            .is_some_and(|p| within_reach(p.position, p.sneaking, p.game_mode, pos))
+            .is_some_and(|p| within_reach(p.position, p.sneaking, p.block_range(), pos))
     }
 
     /// Whether the block at `pos` holds stacks RustMC cannot read. They
