@@ -11,7 +11,8 @@
 //!   sets the burning timer to 300 ticks; fire and soul fire deal 1 and 2.
 //! - In fire the timer climbs from -20 by one per tick; at 0 it becomes 160.
 //! - A burning player takes 1 damage whenever the timer is a multiple of 20.
-//!   Water puts the fire out at once.
+//!   Water and rain put the fire out at once, but do not send the timer of
+//!   someone who stands in fire back.
 //! - With the eyes under water, air drops by one per tick from 300; at -20 it
 //!   goes back to 0 and 2 damage are dealt. Out of water it gains 4 per tick.
 //! - A box 0.48 wide at eye height inside a full block suffocates.
@@ -23,9 +24,9 @@
 //!
 //! Done: everything above, and campfires, magma blocks and cactus.
 //! TODO: showing the forced crouch and crawl to other players; the same dangers
-//! for dropped items; sweet berry bushes and wither roses; rain putting out
-//! fire; Fire Resistance, Water Breathing, Respiration and fire protection; the
-//! game rules that switch kinds of damage off; wear on armor that takes a hit.
+//! for dropped items; sweet berry bushes and wither roses; Fire Resistance, Water
+//! Breathing, Respiration and fire protection; the game rules that switch kinds of
+//! damage off; wear on armor that takes a hit.
 //!
 //! Sources: measurements on the official Java 26.3 server; the damage type and
 //! tag files of its data report; minecraft.wiki `Damage` (sneaking on magma).
@@ -249,6 +250,7 @@ const STANDING: Shape = Shape {
 pub struct Surroundings {
     pub eyes_in_water: bool,
     pub in_water: bool,
+    pub in_rain: bool,
     pub in_lava: bool,
     /// Damage of the hottest fire touched.
     pub fire: Option<f32>,
@@ -491,7 +493,8 @@ impl Game {
                 let state = self.store.block(x, y, z)?;
                 self.source.tables.state_name(state)
             };
-            let at = surroundings(position, body.shape(), sneaking, &self.block_tags, state_at);
+            let mut at = surroundings(position, body.shape(), sneaking, &self.block_tags, state_at);
+            at.in_rain = self.rains_on(position, body.height());
             // Like the official server, the body gives way one tick later.
             let vulnerable = takes_damage(player.game_mode);
             let next_body = if player.asleep.is_some() {

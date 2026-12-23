@@ -39,6 +39,7 @@ fn spawn() -> Spawn {
         day_time: 1000,
         world_age: 5,
         compass: [0, 118, 0],
+        weather: None,
     }
 }
 
@@ -136,4 +137,26 @@ fn the_compass_target_reads_like_the_official_one() {
     expected.extend([0, 0, 0, 0, 0, 0, 0, 0x76]);
     expected.extend([0; 8]);
     assert_eq!(default_spawn([0, 118, 0]).body, expected);
+}
+
+#[test]
+fn a_player_who_joins_in_a_storm_is_told_before_the_chunks() {
+    let mut spawn = spawn();
+    spawn.weather = Some([1.0, 0.5]);
+    let packets = join_packets(&spawn, &manifest()).expect("join");
+    let events: Vec<_> = packets
+        .iter()
+        .filter(|packet| packet.id == clientbound::GAME_EVENT)
+        .map(|packet| (packet.body[0], packet.body[1..].to_vec()))
+        .collect();
+    let value = |value: f32| value.to_be_bytes().to_vec();
+    assert_eq!(
+        events,
+        [
+            (EVENT_RAIN_STARTS, value(0.0)),
+            (EVENT_RAIN_STRENGTH, value(1.0)),
+            (EVENT_THUNDER_STRENGTH, value(0.5)),
+            (GAME_EVENT_START_WAITING_FOR_CHUNKS, value(0.0)),
+        ]
+    );
 }

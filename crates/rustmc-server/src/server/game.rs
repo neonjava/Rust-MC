@@ -57,6 +57,7 @@ mod stride;
 mod ticks;
 mod use_block;
 mod using;
+mod weather;
 mod windows;
 mod world_spawn;
 mod xp;
@@ -292,6 +293,7 @@ pub struct Game {
     seed: i64,
     tick: u64,
     day_time: u64,
+    weather: weather::Weather,
     difficulty: hunger::Difficulty,
 }
 
@@ -346,6 +348,7 @@ impl Game {
         let difficulty = config.difficulty;
         let animal_types = animals::AnimalTypeIds::from_ids(&ids);
         let monster_types = monsters::MonsterTypeIds::from_ids(&ids);
+        let weather = weather::Weather::of_world(&source.files);
         let mut game = Self {
             player_entity_type,
             ops: rules.ops,
@@ -407,6 +410,7 @@ impl Game {
             seed: level.seed,
             tick: level.world_age,
             day_time: level.day_time,
+            weather,
         };
         game.adopt_old_animals();
         game
@@ -555,6 +559,7 @@ impl Game {
             day_time: self.day_time,
             world_age: self.tick,
             compass: self.compass_target(),
+            weather: self.weather.shown(),
         };
         let packets = match join_packets(&spawn, &self.manifest) {
             Ok(packets) => packets,
@@ -801,6 +806,7 @@ impl Game {
         self.tick_using();
         self.tick_scheduled();
         self.tick_growing();
+        self.tick_weather();
         self.tick_falling();
         self.tick_sign_writers();
         self.tick_drops();

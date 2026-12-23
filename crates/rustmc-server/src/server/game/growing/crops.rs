@@ -11,12 +11,11 @@
 //! - Crops need light of level 9 to grow and break below 8. Beetroot and
 //!   torchflowers skip every third chance.
 //! - Farmland gets wet with water at most four blocks away, on its level or
-//!   one above. Otherwise it dries, and becomes dirt once it is dry and
+//!   one above, and in rain. Otherwise it dries, and becomes dirt once it is dry and
 //!   nothing grows on it.
 //!
 //! Done: everything above, melons and pumpkins, pitcher plants, sweet
 //! berries, cocoa, nether wart.
-//! TODO: rain on farmland, once there is rain.
 
 use super::kinds::Grower;
 use super::{Pos, down, number, older, up};
@@ -215,7 +214,7 @@ impl Game {
             return;
         };
         let wet = |moisture: u8| super::changed(key, &[("moisture", &moisture.to_string())]);
-        if self.has_water_near(pos) {
+        if self.has_water_near(pos) || self.rains_at(up(pos)) {
             if moisture < WETTEST {
                 self.put(pos, &wet(WETTEST));
             }
@@ -238,7 +237,7 @@ impl Game {
     }
 
     /// Whether there is water at `pos`, also in a waterlogged block.
-    pub(super) fn has_water(&self, pos: Pos) -> bool {
+    pub(in crate::server::game) fn has_water(&self, pos: Pos) -> bool {
         self.key_at(pos)
             .and_then(fluid_in)
             .is_some_and(|(kind, _)| kind == FluidKind::Water)

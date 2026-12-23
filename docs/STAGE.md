@@ -30,7 +30,8 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [x] Day and night
 - [x] About 98% of blocks match worlds made by the official server ([how it is measured](PARITY.md))
 - [ ] Villages, mineshafts, strongholds and other structures
-- [ ] Rain, snow and thunder
+- [x] Rain, thunderstorms, snow and ice
+- [ ] Lightning
 - [ ] The Nether and the End
 
 ## Building

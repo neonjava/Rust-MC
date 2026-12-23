@@ -38,8 +38,10 @@ use crate::vanilla::feature::BlockTags;
 const PROTECTED_TICKS: u32 = 10;
 /// Ticks in which a mob that was struck flies instead of walking.
 const KNOCKED_TICKS: u32 = 6;
-/// The chance per tick that the sun sets an undead mob on fire.
-const SUN_CHANCE: f32 = 0.04;
+/// How bright it has to be before the sun sets an undead mob on fire, and the
+/// chance per tick for each bit above.
+const SUN_FROM: f32 = 0.4;
+const SUN_CHANCE: f32 = 2.0 / 30.0;
 /// How far ahead a mob looks where it is going.
 const LOOK_AHEAD: f64 = 0.5;
 /// Blocks a mob steps down without a thought.
@@ -239,6 +241,14 @@ fn leads_to_harm<'a>(
     true
 }
 
+/// The chance per tick that the sun sets an undead mob on fire under a sky of
+/// this light. Brightness falls faster than light does.
+fn sun_chance(light: u8) -> f32 {
+    let light = f32::from(light) / 15.0;
+    let brightness = light / (4.0 - 3.0 * light);
+    (brightness - SUN_FROM) * SUN_CHANCE
+}
+
 impl Game {
     /// Whether a mob should not go on along `way`.
     pub(in crate::server::game) fn is_risky_way(
@@ -280,13 +290,14 @@ impl Game {
                 position, shape, ..
             } = body;
             let state_at = |x, y, z| self.state_name_at((x, y, z));
-            let at = body.frailty.spared(surroundings(
+            let mut at = body.frailty.spared(surroundings(
                 position,
                 shape,
                 false,
                 &self.block_tags,
                 state_at,
             ));
+            at.in_rain = self.rains_on(position, shape.height);
             let mut exposure = body.exposure;
             let landing = mob_fall(
                 &mut exposure,
@@ -317,8 +328,9 @@ impl Game {
                 .extend(exposure.tick_freezing(&at, warm, self.tick));
             if body.frailty.burns_in_sunlight
                 && !at.in_water
+                && !at.in_rain
                 && at.powder_snow.is_none()
-                && self.random.next_float() < SUN_CHANCE
+                && self.random.next_float() < sun_chance(self.sky_light())
                 && self.is_in_sunlight(position)
             {
                 exposure.set_alight();

@@ -187,6 +187,26 @@ impl Column {
             })
     }
 
+    /// The height of the highest block at local `x`, `z` that `is_wanted`.
+    pub fn highest(&self, x: usize, z: usize, is_wanted: impl Fn(u32) -> bool) -> Option<i32> {
+        if x >= CHUNK_SIDE || z >= CHUNK_SIDE {
+            return None;
+        }
+        self.sections
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(section, blocks)| {
+                let row = match blocks {
+                    Section::Uniform(state) => is_wanted(*state).then_some(SECTION_HEIGHT - 1),
+                    Section::Mixed(cells) => (0..SECTION_HEIGHT)
+                        .rev()
+                        .find(|row| is_wanted(u32::from(cells[cell(x, *row, z)]))),
+                }?;
+                Some(OVERWORLD_MIN_Y + (section * SECTION_HEIGHT + row) as i32)
+            })
+    }
+
     /// Sets one block and returns the previous state, or `None` when the
     /// position is outside the column.
     pub fn set(&mut self, x: usize, y: i32, z: usize, state: u32) -> Option<u32> {

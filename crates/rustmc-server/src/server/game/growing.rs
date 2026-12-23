@@ -12,10 +12,11 @@
 //! farmland ([`crops`]); sugar cane, cactus, bamboo, kelp, hanging and
 //! twisting vines ([`tall`]); bone meal, hoes, shovels and trampling
 //! ([`tools`]); grass, mycelium, mushrooms and leaves
-//! ([`spread`]); saplings ([`trees`]); the light they need ([`light`]).
+//! ([`spread`]); saplings ([`trees`]); snow and ice that melt ([`melt`]); the
+//! light they need ([`light`]).
 //! TODO: plain vines, chorus,
 //! nylium, small and big dripleaves; copper that
-//! weathers, ice and snow that melt, amethyst, dripstone and turtle eggs; the
+//! weathers, amethyst, dripstone and turtle eggs; the
 //! `random_tick_speed` game rule.
 //!
 //! Sources: measurements on the official Java 26.3 server
@@ -24,6 +25,7 @@
 mod crops;
 mod kinds;
 mod light;
+mod melt;
 mod spread;
 mod tall;
 mod tools;
@@ -44,7 +46,7 @@ type Pos = (i32, i32, i32);
 /// `random_tick_speed`.
 const PICKS_PER_TICK: usize = 3;
 /// A chunk's turn comes every this many ticks, with as many times the picks.
-const TURNS: i32 = 4;
+pub(super) const TURNS: u32 = 4;
 const PICKS_PER_TURN: usize = PICKS_PER_TICK * TURNS as usize;
 /// How much lower than a full block farmland is, and a little more.
 const FARMLAND_DEPTH: f64 = 0.1;
@@ -63,6 +65,20 @@ struct Span {
 #[derive(Debug, Default)]
 pub(super) struct Growing {
     spans: Vec<Span>,
+}
+
+impl Growing {
+    /// The covered chunks whose turn it is in this tick.
+    pub(super) fn chunks_in_turn(&self, tick: u64) -> impl Iterator<Item = (i32, i32)> {
+        let turns = TURNS as i32;
+        let turn = (tick % u64::from(TURNS)) as i32;
+        self.spans.iter().flat_map(move |span| {
+            let first = span.from + (turn - span.from - span.z).rem_euclid(turns);
+            (first..=span.to)
+                .step_by(TURNS as usize)
+                .map(|x| (x, span.z))
+        })
+    }
 }
 
 /// Joins squares of chunks, each a centre and a radius, into rows in which no
@@ -94,7 +110,7 @@ fn value<'a>(key: &'a str, property: &str) -> Option<&'a str> {
 }
 
 /// The number in `property` of a state key.
-fn number(key: &str, property: &str) -> Option<u8> {
+pub(super) fn number(key: &str, property: &str) -> Option<u8> {
     value(key, property)?.parse().ok()
 }
 
@@ -128,19 +144,15 @@ impl Game {
                     .map(|player| (player.view.center(), i32::from(player.view.distance()))),
             );
         }
-        let turn = (self.tick % TURNS as u64) as i32;
         let mut picked = Vec::new();
-        for span in &self.growing.spans {
-            let first = span.from + (turn - span.from - span.z).rem_euclid(TURNS);
-            for x in (first..=span.to).step_by(TURNS as usize) {
-                self.store.pick_growing(
-                    (x, span.z),
-                    &self.growers,
-                    PICKS_PER_TURN,
-                    &mut self.random,
-                    &mut picked,
-                );
-            }
+        for chunk in self.growing.chunks_in_turn(self.tick) {
+            self.store.pick_growing(
+                chunk,
+                &self.growers,
+                PICKS_PER_TURN,
+                &mut self.random,
+                &mut picked,
+            );
         }
         for pos in picked {
             // An earlier one may have changed it.
@@ -191,11 +203,12 @@ impl Game {
             Grower::Turf => self.spread_turf(pos, &key),
             Grower::Mushroom => self.spread_mushroom(pos, &key),
             Grower::Leaves => self.rot_leaves(pos, state),
+            Grower::Snow | Grower::Ice => self.melt(pos, grower),
         }
     }
 
     /// The state key at `pos`, if its chunk is loaded.
-    fn key_at(&self, pos: Pos) -> Option<&str> {
+    pub(super) fn key_at(&self, pos: Pos) -> Option<&str> {
         let state = self.store.block(pos.0, pos.1, pos.2)?;
         self.source.tables.state_name(state)
     }
@@ -214,19 +227,19 @@ impl Game {
         }
     }
 
-    fn is_air_at(&self, pos: Pos) -> bool {
+    pub(super) fn is_air_at(&self, pos: Pos) -> bool {
         self.name_at(pos) == "minecraft:air"
     }
 
     /// Whether a source block of water is at `pos`, and nothing else.
-    fn is_still_water(&self, pos: Pos) -> bool {
+    pub(super) fn is_still_water(&self, pos: Pos) -> bool {
         self.key_at(pos).is_some_and(|key| {
             split_state(key).0 == "minecraft:water" && number(key, "level") == Some(0)
         })
     }
 
     /// Changes the block at `pos` to the state called `key`.
-    fn put(&mut self, pos: Pos, key: &str) -> bool {
+    pub(super) fn put(&mut self, pos: Pos, key: &str) -> bool {
         match self.source.tables.state(key) {
             Ok(entry) => self.set_block(pos, entry.id),
             Err(_) => false,

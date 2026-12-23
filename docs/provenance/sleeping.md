@@ -26,8 +26,8 @@ hotbar, and nothing after it happens.
 Half a bed does nothing. Neither does another free bed while the player sleeps. Sneaking
 with an item in the hand places the item.
 
-With rain players could sleep from 12002 to 23998, and in a thunderstorm at any time.
-RustMC has no weather yet.
+In rain players can sleep from 12002 to 23998, and in a thunderstorm at any time
+([weather](weather.md)).
 
 Zombies and endermen kept a player awake. Calm zombified piglins, cows, slimes, ghasts
 and wolves did not.

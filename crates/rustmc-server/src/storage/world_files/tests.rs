@@ -127,6 +127,30 @@ fn level_data_round_trips_and_a_missing_file_is_none() {
 }
 
 #[test]
+fn weather_round_trips_and_odd_values_are_harmless() {
+    let world = TempWorld::new();
+    let files = WorldFiles::new(&world.0);
+    assert_eq!(files.load_weather().expect("load"), None);
+    let weather = WeatherData {
+        clear_time: 0,
+        rain_time: 15_501,
+        thunder_time: 13_802,
+        raining: true,
+        thundering: false,
+    };
+    files.save_weather(&weather).expect("save");
+    assert_eq!(files.load_weather().expect("load"), Some(weather));
+
+    let path = world.0.join("data/minecraft/weather.dat");
+    let data = compound(&[("rain_time", Tag::Int(-5)), ("raining", Tag::Int(1))]);
+    write_gzip_nbt(&path, &compound(&[("data", data)])).expect("write");
+    let odd = files.load_weather().expect("load");
+    assert_eq!(odd, Some(WeatherData::default()));
+    std::fs::write(&path, b"no gzip").expect("write");
+    assert!(files.load_weather().is_err());
+}
+
+#[test]
 fn a_vanilla_save_supplies_its_seed_and_age_and_its_level_dat_is_kept() {
     let world = TempWorld::new();
     let files = WorldFiles::new(&world.0);

@@ -81,6 +81,22 @@ fn fire_takes_twenty_ticks_to_catch() {
 }
 
 #[test]
+fn rain_puts_a_fire_out_but_not_the_timer_back() {
+    let mut exposure = Exposure::default();
+    let fire = Surroundings {
+        fire: Some(1.0),
+        in_rain: true,
+        ..Surroundings::default()
+    };
+    run(&mut exposure, &fire, 19);
+    assert_eq!(exposure.fire, -1);
+    run(&mut exposure, &fire, 1);
+    assert_eq!(exposure.fire, 160);
+    run(&mut exposure, &fire, 1);
+    assert_eq!(exposure.fire, NOT_BURNING + 1);
+}
+
+#[test]
 fn water_puts_a_burning_player_out_once() {
     let mut exposure = Exposure::default();
     exposure.fire = 300;

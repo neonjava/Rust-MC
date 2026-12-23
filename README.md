@@ -23,6 +23,7 @@ Minecraft Java 26.3 client, no mods needed.
 | **Items** | The full inventory, crafting with the recipe book, chests, barrels and furnaces |
 | **Survival** | Tools that wear out, hunger and food, experience, armor slots, fall damage, lava, fire, drowning, suffocation and freezing, death and respawning, beds that skip the night |
 | **Mobs** | Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers. They walk, look, hunt and sound as on the official server and find their way around walls and dangers. Lava, fire, water, cold and falls hurt them too |
+| **Weather** | Rain, thunderstorms, snow that settles and water that freezes; rain waters farms and puts out fires on players and mobs |
 | **Farming** | Crops, trees, bamboo, kelp and other plants grow; bone meal, hoes and wet farmland work |
 | **Effects** | Poison, speed, regeneration and the other status effects, from food and commands; no potions yet |
 | **Fighting** | Swords and axes, bows whose arrows can be collected again, and shields that an axe knocks down |
@@ -32,7 +33,7 @@ Minecraft Java 26.3 client, no mods needed.
 [Where RustMC is now](docs/STAGE.md) says more, and what comes next.
 
 **Not there yet:** redstone, enchanting and brewing, villages and other
-structures, weather, the Nether and the End, and all other mobs. Bedrock Edition
+structures, lightning, the Nether and the End, and all other mobs. Bedrock Edition
 cannot join.
 
 ## Quick start

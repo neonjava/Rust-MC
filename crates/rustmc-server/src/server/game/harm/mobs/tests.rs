@@ -293,3 +293,13 @@ fn a_corner_is_not_cut_through_a_fire() {
     assert!(slanted([0.65, 0.0, 0.2]));
     assert!(!slanted([0.65, 0.0, 0.31]));
 }
+
+#[test]
+fn undead_mobs_burn_less_under_a_dark_sky() {
+    // Of 100 skeletons in 40 ticks, 84, 51 and 23 caught fire.
+    let caught = |light| 100.0 * (1.0 - (1.0 - sun_chance(light)).powi(40));
+    for (light, expected) in [(15, 84.0), (13, 51.0), (12, 23.0)] {
+        assert!((caught(light) - expected).abs() < 8.0, "{}", caught(light));
+    }
+    assert!(sun_chance(10) <= 0.0, "a thunderstorm at noon");
+}

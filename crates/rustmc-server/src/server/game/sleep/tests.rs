@@ -6,14 +6,16 @@ const BED: BlockPos = (300, -60, 299);
 
 #[test]
 fn players_sleep_from_dusk_to_dawn_on_every_day() {
-    for (time, dark) in [
-        (12_522, false),
-        (12_523, true),
-        (23_477, true),
-        (23_478, false),
-    ] {
-        assert_eq!(is_dark(time), dark, "{time}");
-        assert_eq!(is_dark(time + 7 * TICKS_PER_DAY), dark, "{time}");
+    for (rain, first, last) in [(false, 12_523, 23_477), (true, 12_002, 23_998)] {
+        for (time, dark) in [
+            (first - 1, false),
+            (first, true),
+            (last, true),
+            (last + 1, false),
+        ] {
+            assert_eq!(is_dark(time, rain), dark, "{time}");
+            assert_eq!(is_dark(time + 7 * TICKS_PER_DAY, rain), dark, "{time}");
+        }
     }
 }
 

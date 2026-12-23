@@ -6,8 +6,7 @@
 //! skipping the night once everybody has slept long enough, the place to stand up
 //! (in `stand`), beds as the place to come back to, beds of straw that fall apart,
 //! and sleepers in files of the official server.
-//! TODO: the game rule `players_sleeping_percentage`; rain and thunderstorms, in
-//! which players can sleep longer or by day; beds that explode in other
+//! TODO: the game rule `players_sleeping_percentage`; beds that explode in other
 //! dimensions; places set with `spawnpoint`, which are kept but not used; the eye
 //! height of somebody asleep (`reach`).
 //!
@@ -36,6 +35,8 @@ type BlockPos = (i32, i32, i32);
 const TICKS_PER_DAY: u64 = 24_000;
 /// The part of a day in which players can sleep under a clear sky.
 const DARK: std::ops::RangeInclusive<u64> = 12_523..=23_477;
+/// The same in rain. In a thunderstorm they can always sleep.
+const DARK_IN_RAIN: std::ops::RangeInclusive<u64> = 12_002..=23_998;
 /// How long players sleep before the night is skipped.
 const DEEP_SLEEP_TICKS: u32 = 100;
 /// The share of the players who have to sleep, in percent.
@@ -164,8 +165,9 @@ fn threatens([x, y, z]: [f64; 3], (half_width, height): (f64, f64), bed: &Bed) -
 }
 
 /// Whether players can sleep at this time.
-fn is_dark(day_time: u64) -> bool {
-    DARK.contains(&(day_time % TICKS_PER_DAY))
+fn is_dark(day_time: u64, is_raining: bool) -> bool {
+    let dark = if is_raining { DARK_IN_RAIN } else { DARK };
+    dark.contains(&(day_time % TICKS_PER_DAY))
 }
 
 /// How many of `players` have to sleep.
@@ -343,6 +345,11 @@ impl Game {
         }
     }
 
+    /// Whether players can sleep now.
+    fn is_dark_enough(&self) -> bool {
+        self.weather.is_thundering() || is_dark(self.day_time, self.weather.is_raining())
+    }
+
     fn lie_down(&mut self, id: ConnectionId, bed: &Bed) -> Result<(), Refusal> {
         let Some(player) = self.players.get(&id) else {
             return Ok(());
@@ -361,7 +368,7 @@ impl Game {
         if !bed.is_straw {
             self.choose_home(id, bed.head);
         }
-        if !is_dark(self.day_time) {
+        if !self.is_dark_enough() {
             return Err("block.minecraft.bed.no_sleep");
         }
         if !creative && self.is_in_danger(bed) {
@@ -540,7 +547,7 @@ impl Game {
         if self.players.values().all(|player| player.asleep.is_none()) {
             return;
         }
-        let dark = is_dark(self.day_time);
+        let dark = self.is_dark_enough();
         let mut waking = Vec::new();
         let mut deep = 0;
         for (&id, player) in &mut self.players {
@@ -555,6 +562,7 @@ impl Game {
         let (all, _) = self.sleepers();
         if deep >= needed(all) {
             self.day_time = (self.day_time / TICKS_PER_DAY + 1) * TICKS_PER_DAY;
+            self.weather.wake_up();
             if let Ok(packet) = set_time(self.tick, self.day_time, &self.manifest) {
                 self.broadcast(packet);
             }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Weather: rain and thunderstorms come and go as on the official server, and are saved with the world. Rain waters farmland, fills cauldrons, puts out burning players and mobs and keeps undead mobs from burning by day. Snow settles and water freezes in the cold, and both melt near lights. Storms are dark enough for monsters, and players can sleep through them.
+- `/weather clear`, `rain` and `thunder`.
+- Grass turns white under snow, and green again when it is gone.
 - Beds work: players sleep at night when no monster is near, and once everybody sleeps it becomes morning. The bed is where they come back after death, beside it at a free and safe place as on the official server. A straw bed lasts one night and is no place to come back to.
 - Status effects work: poison, regeneration, speed, haste, resistance, fire resistance, absorption, invisibility and the rest are given, run out, stack and are saved as on the official server. Golden apples, pufferfish, rotten flesh, spider eyes and other food give theirs, milk and honey take them away. Potions and the effects of mobs come later.
 - `/effect` and `/attribute` for players.

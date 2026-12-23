@@ -78,6 +78,17 @@ pub struct LevelData {
     pub spawn: Option<[i32; 3]>,
 }
 
+/// The clocks of the weather, in ticks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WeatherData {
+    /// How long the weather stays clear on command.
+    pub clear_time: u32,
+    pub rain_time: u32,
+    pub thunder_time: u32,
+    pub raining: bool,
+    pub thundering: bool,
+}
+
 /// A chunk read from the world's files.
 #[derive(Debug)]
 pub struct LoadedChunk {
@@ -418,6 +429,48 @@ impl WorldFiles {
             day_time: long("DayTime")?.max(0) as u64,
             spawn: read_spawn(data),
         }))
+    }
+
+    fn weather_path(&self) -> PathBuf {
+        self.root.join("data/minecraft/weather.dat")
+    }
+
+    /// The weather a world was saved with, in the official server's file; none
+    /// for a new world.
+    pub fn load_weather(&self) -> Result<Option<WeatherData>, StorageError> {
+        let path = self.weather_path();
+        let Some(tag) = read_gzip_nbt(&path)? else {
+            return Ok(None);
+        };
+        let data = tag
+            .get("data")
+            .ok_or(StorageError::Malformed(path, "data"))?;
+        let time = |key| match data.get(key) {
+            Some(Tag::Int(ticks)) => u32::try_from(*ticks).unwrap_or(0),
+            _ => 0,
+        };
+        let flag = |key| matches!(data.get(key), Some(Tag::Byte(value)) if *value != 0);
+        Ok(Some(WeatherData {
+            clear_time: time("clear_weather_time"),
+            rain_time: time("rain_time"),
+            thunder_time: time("thunder_time"),
+            raining: flag("raining"),
+            thundering: flag("thundering"),
+        }))
+    }
+
+    pub fn save_weather(&self, weather: &WeatherData) -> Result<(), StorageError> {
+        let time = |ticks: u32| Tag::Int(i32::try_from(ticks).unwrap_or(i32::MAX));
+        let flag = |is_on: bool| Tag::Byte(i8::from(is_on));
+        let data = compound(&[
+            ("clear_weather_time", time(weather.clear_time)),
+            ("rain_time", time(weather.rain_time)),
+            ("thunder_time", time(weather.thunder_time)),
+            ("raining", flag(weather.raining)),
+            ("thundering", flag(weather.thundering)),
+        ]);
+        let tag = compound(&[("data", data), ("DataVersion", Tag::Int(DATA_VERSION))]);
+        write_gzip_nbt(&self.weather_path(), &tag)
     }
 
     /// Saves the seed, clocks and spawn.

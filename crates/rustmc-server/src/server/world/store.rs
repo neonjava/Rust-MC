@@ -12,9 +12,9 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 
-use super::column::{Column, SavedTick};
+use super::column::{Column, MAX_Y, SavedTick};
 use super::workers::{ChunkWorkers, encode};
-use crate::chunk_adapter::RegistryTables;
+use crate::chunk_adapter::{OVERWORLD_MIN_Y, RegistryTables};
 use crate::java_packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
 use crate::net::framing::{Packet, Reused};
 use crate::server::game::Growers;
@@ -24,6 +24,7 @@ use crate::storage::signs::Sign;
 use crate::vanilla::random::RandomSource;
 use crate::worldgen::BlockTable;
 use crate::worldgen::chunk::CELLS;
+use crate::worldgen::decorate::Air;
 use crate::worldgen::decorate::planted::Planted;
 use crate::worldgen::encode::{EncodeScratch, encode as encode_lit};
 use crate::worldgen::light::{LightScratch, Shade, light_shades};
@@ -62,6 +63,8 @@ struct Stored {
     light_outdated: bool,
     /// One bit for each section that may hold blocks that grow, once looked.
     growing: Option<u32>,
+    /// The same for blocks that give light.
+    glowing: Option<u32>,
 }
 
 /// The eight positions around a chunk.
@@ -232,6 +235,7 @@ impl ChunkStore {
             edited: false,
             light_outdated: beside_edit,
             growing: None,
+            glowing: None,
         });
     }
 
@@ -315,9 +319,11 @@ impl ChunkStore {
             state,
         )?;
         if previous != state {
-            // It may be a plant now; one look too many does no harm.
-            if let (Some(growing), Some(section)) = (&mut stored.growing, Column::section_of(y)) {
-                *growing |= 1 << section;
+            // It may be a plant or a torch now; one look too many does no harm.
+            if let Some(section) = Column::section_of(y) {
+                for known in [&mut stored.growing, &mut stored.glowing] {
+                    *known = known.map(|sections| sections | 1 << section);
+                }
             }
             let name = |state| {
                 let key = self.tables.state_name(state)?;
@@ -350,7 +356,7 @@ impl ChunkStore {
     }
 
     /// Whether the eight chunks around `(x, z)` are loaded.
-    fn is_surrounded(&self, (x, z): (i32, i32)) -> bool {
+    pub fn is_surrounded(&self, (x, z): (i32, i32)) -> bool {
         (x - 1..=x + 1).all(|x| (z - 1..=z + 1).all(|z| self.columns.contains_key(&(x, z))))
     }
 
@@ -372,6 +378,13 @@ impl ChunkStore {
         let mut sections = *stored
             .growing
             .get_or_insert_with(|| column.sections_with(|state| growers.grows(state)));
+        if let Some(relight) = &self.relight {
+            stored.glowing.get_or_insert_with(|| {
+                column.sections_with(|state| {
+                    u16::try_from(state).is_ok_and(|state| relight.blocks.emission(state) > 0)
+                })
+            });
+        }
         if sections == 0 || !self.is_surrounded(position) {
             return;
         }
@@ -388,6 +401,24 @@ impl ChunkStore {
                 }
             }
         }
+    }
+
+    /// Whether there may be a block that gives light within `reach` of
+    /// `(x, y, z)`, along each axis. `true` also where nobody looked yet.
+    pub fn may_glow_near(&self, (x, y, z): (i32, i32, i32), reach: i32) -> bool {
+        let section = |y: i32| Column::section_of(y.clamp(OVERWORLD_MIN_Y, MAX_Y - 1));
+        let (Some(low), Some(high)) = (section(y - reach), section(y + reach)) else {
+            return true;
+        };
+        let wanted = (low..=high).fold(0, |bits, section| bits | 1 << section);
+        let chunks = |at: i32| (at - reach).div_euclid(16)..=(at + reach).div_euclid(16);
+        chunks(x).any(|chunk_x| {
+            chunks(z).any(|chunk_z| {
+                self.columns
+                    .get(&(chunk_x, chunk_z))
+                    .is_some_and(|stored| stored.glowing.is_none_or(|glow| glow & wanted != 0))
+            })
+        })
     }
 
     /// Trees and the like that can be placed by name; missing in the flat world
@@ -413,6 +444,25 @@ impl ChunkStore {
                     open,
                 )
             })
+    }
+
+    /// The height of the highest block of a column that `is_wanted`.
+    pub fn highest(&self, x: i32, z: i32, is_wanted: impl Fn(u32) -> bool) -> Option<i32> {
+        self.column((x.div_euclid(16), z.div_euclid(16)))?.highest(
+            x.rem_euclid(16) as usize,
+            z.rem_euclid(16) as usize,
+            is_wanted,
+        )
+    }
+
+    /// The air at a block.
+    pub fn climate(&self, pos: (i32, i32, i32)) -> Option<Air> {
+        let (x, y, z) = self.workers.biome_source(pos);
+        // The highest and lowest biomes go on above and below the world.
+        let biome = self
+            .column((x.div_euclid(16), z.div_euclid(16)))?
+            .biome_at(x, y.clamp(OVERWORLD_MIN_Y, MAX_Y - 1), z)?;
+        self.workers.air(biome, pos)
     }
 
     pub fn block(&self, x: i32, y: i32, z: i32) -> Option<u32> {

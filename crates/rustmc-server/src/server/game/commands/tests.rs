@@ -34,6 +34,7 @@ fn every_usage_line_parses_to_a_command_of_that_table_row() {
         "tp 1 2 3",
         "give Steve stone",
         "time set day",
+        "weather thunder 5d",
         "difficulty",
         "summon cow",
         "effect give Steve speed",
@@ -180,6 +181,22 @@ fn time_accepts_named_times_and_units() {
         parse("time query gametime"),
         Ok(Command::Time(TimeAction::Query(TimeQuery::GameTime)))
     );
+    assert_eq!(
+        parse("weather rain 2s"),
+        Ok(Command::Weather(WeatherKind::Rain, Some(40)))
+    );
+    assert_eq!(
+        parse("weather clear"),
+        Ok(Command::Weather(WeatherKind::Clear, None))
+    );
+    for wrong in [
+        "weather",
+        "weather snow",
+        "weather rain 0",
+        "weather rain 9999999999",
+    ] {
+        assert!(parse(wrong).is_err(), "{wrong}");
+    }
     assert!(parse("time add noon").is_err(), "named times only for set");
     assert!(parse("time set -5").is_err());
 }
@@ -218,6 +235,7 @@ fn every_command_has_the_level_listed_for_its_name() {
         "teleport 1 2 3",
         "give @s stone",
         "time query day",
+        "weather clear",
         "difficulty hard",
         "summon cow 1 64 2",
         "effect clear",

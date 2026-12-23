@@ -450,6 +450,7 @@ impl Game {
         self.drop_unsupported(pos);
         self.reshape_neighbours(pos);
         self.mend_plants(pos);
+        self.cover_ground(pos);
         self.react_lava_with_water(pos);
         self.react_concrete_powder_with_water(pos);
         for (dx, dy, dz) in NEIGHBORS {

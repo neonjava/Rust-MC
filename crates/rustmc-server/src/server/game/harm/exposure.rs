@@ -76,8 +76,8 @@ impl Exposure {
             harmed.extinguished = true;
             self.fire = self.unlit;
         }
-        if at.in_water {
-            harmed.extinguished |= self.fire > 0;
+        if (at.in_water || at.in_rain) && self.fire > 0 {
+            harmed.extinguished = true;
             self.fire = self.unlit;
         }
         if self.fire > 0 {

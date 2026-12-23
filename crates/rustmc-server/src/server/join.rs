@@ -21,6 +21,11 @@ use crate::registry_manifest::RegistryManifest;
 pub const OVERWORLD: &str = "minecraft:overworld";
 /// Game Event id "Start waiting for chunks", required after every Login (play) and Respawn.
 pub const GAME_EVENT_START_WAITING_FOR_CHUNKS: u8 = 13;
+/// The ones about the weather.
+pub const EVENT_RAIN_STARTS: u8 = 1;
+pub const EVENT_RAIN_ENDS: u8 = 2;
+pub const EVENT_RAIN_STRENGTH: u8 = 7;
+pub const EVENT_THUNDER_STRENGTH: u8 = 8;
 /// Default flying speed in Player Abilities ("0.05 by default").
 pub const DEFAULT_FLYING_SPEED: f32 = 0.05;
 /// A player's default movement speed attribute. Vanilla sends the same value
@@ -91,6 +96,8 @@ pub struct Spawn {
     pub world_age: u64,
     /// The block compasses point at.
     pub compass: [i32; 3],
+    /// The strengths of rain and thunder, while it rains.
+    pub weather: Option<[f32; 2]>,
 }
 
 /// Why the join packets could not be built.
@@ -251,15 +258,29 @@ pub fn chunk_cache_center(chunk_x: i32, chunk_z: i32) -> Packet {
     }
 }
 
-/// The game event that lets the client leave its loading screen once chunks
-/// arrive. Without it the client stays there, after a respawn as after a join.
-pub fn wait_for_chunks() -> Packet {
-    let mut body = vec![GAME_EVENT_START_WAITING_FOR_CHUNKS];
-    body.extend(0f32.to_be_bytes());
+/// Game Event: something about the whole world or the player's own game.
+pub fn game_event(event: u8, value: f32) -> Packet {
+    let mut body = vec![event];
+    body.extend(value.to_be_bytes());
     Packet {
         id: clientbound::GAME_EVENT,
         body,
     }
+}
+
+/// That it rains, and how strong rain and thunder are.
+pub fn weather_packets([rain, thunder]: [f32; 2]) -> [Packet; 3] {
+    [
+        game_event(EVENT_RAIN_STARTS, 0.0),
+        game_event(EVENT_RAIN_STRENGTH, rain),
+        game_event(EVENT_THUNDER_STRENGTH, thunder),
+    ]
+}
+
+/// The game event that lets the client leave its loading screen once chunks
+/// arrive. Without it the client stays there, after a respawn as after a join.
+pub fn wait_for_chunks() -> Packet {
+    game_event(GAME_EVENT_START_WAITING_FOR_CHUNKS, 0.0)
 }
 
 /// How one angle of a teleported player changes.
@@ -340,15 +361,22 @@ pub fn default_spawn(at: [i32; 3]) -> Packet {
 pub fn join_packets(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Vec<Packet>, JoinError> {
     let chunk_x = (spawn.position[0].floor() as i32).div_euclid(16);
     let chunk_z = (spawn.position[2].floor() as i32).div_euclid(16);
-    Ok(vec![
+    let mut packets = vec![
         login(spawn, manifest)?,
         abilities(spawn.game_mode, spawn.flying),
         time(spawn, manifest)?,
         default_spawn(spawn.compass),
         chunk_cache_center(chunk_x, chunk_z),
-        wait_for_chunks(),
-        teleport(spawn.teleport_id, spawn.position, spawn.yaw, spawn.pitch),
-    ])
+    ];
+    packets.extend(spawn.weather.into_iter().flat_map(weather_packets));
+    packets.push(wait_for_chunks());
+    packets.push(teleport(
+        spawn.teleport_id,
+        spawn.position,
+        spawn.yaw,
+        spawn.pitch,
+    ));
+    Ok(packets)
 }
 
 #[cfg(test)]

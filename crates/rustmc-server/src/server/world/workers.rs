@@ -33,6 +33,7 @@ use crate::storage::nbt::Tag;
 use crate::storage::world_files::StorageError;
 use crate::storage::world_files::WorldFiles;
 use crate::worldgen::BlockTable;
+use crate::worldgen::decorate::Air;
 use crate::worldgen::decorate::planted::Planted;
 use crate::worldgen::engine::{Engine, Lookup, Made, Saved, Settings};
 
@@ -222,6 +223,25 @@ impl ChunkWorkers {
             #[cfg(test)]
             Self::Flat(_) => None,
             Self::Vanilla(engine) => Some(engine.search_spawn()),
+        }
+    }
+
+    /// The block whose biome counts for the one at `pos`: near borders, biomes
+    /// are blurred.
+    pub fn biome_source(&self, pos: (i32, i32, i32)) -> (i32, i32, i32) {
+        match self {
+            #[cfg(test)]
+            Self::Flat(_) => pos,
+            Self::Vanilla(engine) => engine.biome_source(pos),
+        }
+    }
+
+    /// The air at a block of a biome, by its network id.
+    pub fn air(&self, biome: u32, pos: (i32, i32, i32)) -> Option<Air> {
+        match self {
+            #[cfg(test)]
+            Self::Flat(_) => flat::air(pos),
+            Self::Vanilla(engine) => engine.air(biome, pos),
         }
     }
 

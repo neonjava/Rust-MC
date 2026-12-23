@@ -12,8 +12,8 @@ use std::thread;
 
 use super::blocks::{BlockTable, State};
 use super::chunk::{MIN_Y, TerrainChunk, column, without_sky};
-use super::decorate::Decorator;
 use super::decorate::planted::Planted;
+use super::decorate::{Air, Decorator};
 use super::encode::{EncodeScratch, encode};
 use super::light::{LightScratch, Shade, light_shades};
 use super::region::{Decoration, REGION_CHUNKS, Region, merge};
@@ -131,6 +131,9 @@ impl Finished {
     }
 }
 
+/// Blocks along one side of the cells in which biomes are stored.
+const BIOME_CELL: i32 = 4;
+
 #[derive(Clone)]
 enum Piece {
     Terrain(Arc<TerrainChunk>),
@@ -149,6 +152,8 @@ struct Shared {
     planted: Planted,
     seed: i64,
     biome_ids: Vec<u16>,
+    /// The place in the data of each biome, by the id clients know.
+    biome_numbers: Vec<Option<usize>>,
     biome_count: usize,
     lookup: Box<dyn Fn(i32, i32) -> Lookup + Send + Sync>,
     deliver: Box<dyn Fn(Made) + Send + Sync>,
@@ -182,7 +187,7 @@ impl Engine {
         blocks.number_block_entities(settings.block_entity_id)?;
         let blocks = Arc::new(blocks);
         let terrain = Terrain::load(settings.data, blocks, settings.seed)?;
-        let biome_ids = terrain
+        let biome_ids: Vec<u16> = terrain
             .biomes
             .names
             .iter()
@@ -202,6 +207,9 @@ impl Engine {
             decorator,
             planted,
             seed: settings.seed,
+            biome_numbers: (0..settings.biome_count)
+                .map(|id| biome_ids.iter().position(|known| usize::from(*known) == id))
+                .collect(),
             biome_ids,
             biome_count: settings.biome_count,
             lookup: Box::new(lookup),
@@ -227,6 +235,20 @@ impl Engine {
     /// The features that can be placed by name.
     pub fn planted(&self) -> &Planted {
         &self.shared.planted
+    }
+
+    /// The block whose biome counts for the one at `pos`, with the blur at
+    /// biome borders.
+    pub fn biome_source(&self, (x, y, z): (i32, i32, i32)) -> (i32, i32, i32) {
+        let (x, y, z) = self.shared.terrain.blur.cell(x, y, z);
+        (x * BIOME_CELL, y * BIOME_CELL, z * BIOME_CELL)
+    }
+
+    /// The air at a block of the biome that clients know as `biome`.
+    pub fn air(&self, biome: u32, pos: (i32, i32, i32)) -> Option<Air> {
+        let number = *self.shared.biome_numbers.get(biome as usize)?;
+        let sea_level = self.sea_level();
+        self.shared.decorator.air(number?, sea_level, pos)
     }
 
     pub fn blocks(&self) -> &Arc<BlockTable> {

@@ -57,6 +57,21 @@ struct Entry {
     biomes: Vec<bool>,
 }
 
+/// What the air is like at a block.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Air {
+    pub temperature: f32,
+    /// Whether rain or snow ever falls there.
+    pub precipitation: bool,
+}
+
+impl Air {
+    /// Whether it snows there instead of raining, and water freezes.
+    pub fn is_freezing(&self) -> bool {
+        self.temperature < frost::FREEZING
+    }
+}
+
 /// The decoration of one dimension, shared by every generating thread.
 #[derive(Debug)]
 pub struct Decorator {
@@ -71,6 +86,15 @@ pub struct Decorator {
 }
 
 impl Decorator {
+    /// The air at a block of the biome with this number.
+    pub fn air(&self, biome: usize, sea_level: i32, pos: (i32, i32, i32)) -> Option<Air> {
+        let climate = *self.climates.get(biome)?;
+        Some(Air {
+            temperature: frost::temperature(climate, sea_level, pos),
+            precipitation: climate.precipitation,
+        })
+    }
+
     /// Compiles the features of the named biomes. The order of the names is
     /// the order of the dimension's biome source, and a name's position is
     /// the biome number chunks store.

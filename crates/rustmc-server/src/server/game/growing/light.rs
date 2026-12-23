@@ -7,7 +7,8 @@
 //!
 //! The search goes backwards along the ways light takes, with the same losses
 //! per block and the same closed faces of slabs, stairs and farmland as the
-//! light that players get. The time of day does not matter for plants.
+//! light that players get. The time of day does not matter for plants. Snow and
+//! ice ask the same about the light of blocks alone.
 //!
 //! Done: light from the sky and from blocks.
 //! Sources: `worldgen::light`; measurements on the official Java 26.3 server
@@ -51,17 +52,27 @@ impl Game {
     /// Whether the light at `pos` is at least `level`. A block that is not
     /// loaded gives none.
     pub(super) fn is_lit(&self, pos: Pos, level: u8) -> bool {
-        let Some(blocks) = self.store.light_blocks() else {
-            // Only the flat world of the tests has no light.
-            return true;
-        };
+        // Only the flat world of the tests has no light.
+        self.store.light_blocks().is_none_or(|blocks| {
+            self.is_lit_from_above(blocks, pos, level) || self.finds_light(blocks, pos, level, true)
+        })
+    }
+
+    /// Whether torches and other blocks alone light `pos` to at least `level`.
+    pub(in crate::server::game) fn is_lit_by_blocks(&self, pos: Pos, level: u8) -> bool {
+        let furthest = i32::from(FULL.saturating_sub(level));
+        self.store.light_blocks().is_some_and(|blocks| {
+            // Most snow lies far from any torch.
+            self.store.may_glow_near(pos, furthest) && self.finds_light(blocks, pos, level, false)
+        })
+    }
+
+    /// Searches around `pos` for light that reaches it with `level`.
+    fn finds_light(&self, blocks: &BlockTable, pos: Pos, level: u8, with_sky: bool) -> bool {
         let state = |(x, y, z): Pos| {
             let state = self.store.block(x, y, z)?;
             u16::try_from(state).ok()
         };
-        if self.is_lit_from_above(blocks, pos, level) {
-            return true;
-        }
         // How strong the light in each block near by must be.
         let mut needed = [UNKNOWN; WIDTH * WIDTH * WIDTH];
         let mut waiting: Vec<(Pos, u8)> = vec![(pos, level)];
@@ -74,7 +85,7 @@ impl Game {
                     continue;
                 }
                 let Some(here) = state(at) else { continue };
-                if blocks.emission(here) >= now || self.sees_sky(blocks, at) {
+                if blocks.emission(here) >= now || (with_sky && self.sees_sky(blocks, at)) {
                     return true;
                 }
                 let wanted = now + blocks.opacity(here).max(1);

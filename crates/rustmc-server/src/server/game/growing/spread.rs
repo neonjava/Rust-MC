@@ -63,6 +63,31 @@ impl Game {
             })
     }
 
+    /// Whether `pos` holds what turns the grass below it white.
+    fn is_snow_at(&self, pos: Pos) -> bool {
+        matches!(
+            self.name_at(pos),
+            "minecraft:snow" | "minecraft:snow_block" | "minecraft:powder_snow"
+        )
+    }
+
+    /// Whitens the grass below the changed block at `pos`, or greens it again.
+    pub(in crate::server::game) fn cover_ground(&mut self, pos: Pos) {
+        let ground = down(pos);
+        let Some(key) = self.key_at(ground) else {
+            return;
+        };
+        let snowy = if self.is_snow_at(pos) {
+            "true"
+        } else {
+            "false"
+        };
+        if value(key, "snowy").is_some_and(|before| before != snowy) {
+            let key = super::changed(key, &[("snowy", snowy)]);
+            self.put(ground, &key);
+        }
+    }
+
     pub(super) fn spread_turf(&mut self, pos: Pos, key: &str) {
         if !self.turf_lives(pos) {
             // Next to an unloaded chunk nothing is known.
@@ -88,10 +113,7 @@ impl Game {
             if !*is_lit.get_or_insert_with(|| self.is_lit(up(pos), GROWTH_LIGHT)) {
                 return;
             }
-            let snowy = matches!(
-                self.name_at(up(at)),
-                "minecraft:snow" | "minecraft:snow_block" | "minecraft:powder_snow"
-            );
+            let snowy = self.is_snow_at(up(at));
             self.put(at, &format!("{name}[snowy={snowy}]"));
         }
     }

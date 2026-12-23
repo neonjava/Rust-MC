@@ -177,7 +177,7 @@ impl Game {
         Ok(())
     }
 
-    /// Saves the seed, clocks and spawn; `false` if that failed.
+    /// Saves the seed, clocks, spawn and weather; `false` if that failed.
     pub(super) fn save_level(&self) -> bool {
         let level = LevelData {
             seed: self.seed,
@@ -188,6 +188,14 @@ impl Game {
         let saved = self.source.files.save_level(&level);
         if let Err(error) = &saved {
             log::event("save_failed", &[("what", &"level"), ("error", error)]);
+        }
+        saved.is_ok() && self.save_weather()
+    }
+
+    fn save_weather(&self) -> bool {
+        let saved = self.source.files.save_weather(&self.weather.saved());
+        if let Err(error) = &saved {
+            log::event("save_failed", &[("what", &"weather"), ("error", error)]);
         }
         saved.is_ok()
     }

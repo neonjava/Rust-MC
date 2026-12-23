@@ -10,6 +10,7 @@ use super::*;
 const IN_SNOW: Surroundings = Surroundings {
     eyes_in_water: false,
     in_water: false,
+    in_rain: false,
     in_lava: false,
     fire: None,
     campfire: None,

@@ -41,6 +41,30 @@ pub enum Look {
     },
 }
 
+/// The weather the `weather` command sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WeatherKind {
+    Clear,
+    Rain,
+    Thunder,
+}
+
+impl WeatherKind {
+    const ALL: [Self; 3] = [Self::Clear, Self::Rain, Self::Thunder];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Clear => "clear",
+            Self::Rain => "rain",
+            Self::Thunder => "thunder",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.name() == text)
+    }
+}
+
 /// What `/time query` reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimeQuery {
@@ -122,6 +146,8 @@ pub enum Command {
     },
     Time(TimeAction),
     Difficulty(Option<Difficulty>),
+    /// For this many ticks, or a random time.
+    Weather(WeatherKind, Option<u32>),
     Summon {
         entity: String,
         position: Option<Coordinates3>,
@@ -174,6 +200,7 @@ impl Command {
             Self::Teleport { .. } => "tp",
             Self::Give { .. } => "give",
             Self::Time(_) => "time",
+            Self::Weather(..) => "weather",
             Self::Difficulty(_) => "difficulty",
             Self::Summon { .. } => "summon",
             Self::Effect(_) => "effect",
@@ -194,7 +221,7 @@ impl Command {
 
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
-pub const COMMANDS: [(&str, u8, &str); 22] = [
+pub const COMMANDS: [(&str, u8, &str); 23] = [
     ("help", 0, "/help"),
     ("version", 0, "/version"),
     ("list", 0, "/list"),
@@ -211,6 +238,7 @@ pub const COMMANDS: [(&str, u8, &str); 22] = [
         2,
         "/time set|add <time> | /time query daytime|gametime|day",
     ),
+    ("weather", 2, "/weather clear|rain|thunder [<duration>]"),
     ("difficulty", 2, "/difficulty [<peaceful|easy|normal|hard>]"),
     ("summon", 2, "/summon <entity> [<x> <y> <z>]"),
     (
@@ -332,6 +360,11 @@ pub fn parse(input: &str) -> Result<Command, String> {
             "day" => TimeQuery::Day,
             _ => return Err(usage()),
         })),
+        ("weather", [kind]) => Command::Weather(WeatherKind::parse(kind).ok_or_else(usage)?, None),
+        ("weather", [kind, time]) => {
+            let kind = WeatherKind::parse(kind).ok_or_else(usage)?;
+            Command::Weather(kind, Some(duration(time)?))
+        }
         ("difficulty", []) => Command::Difficulty(None),
         ("difficulty", [value]) => {
             Command::Difficulty(Some(Difficulty::parse(value).ok_or_else(usage)?))
@@ -613,6 +646,19 @@ fn time_value(text: &str, named: bool) -> Result<u64, String> {
         .parse::<u64>()
         .ok()
         .and_then(|value| value.checked_mul(scale))
+        .ok_or_else(|| format!("Invalid time: {text}"))
+}
+
+/// How long something lasts: a time of at least one tick.
+fn duration(text: &str) -> Result<u32, String> {
+    let ticks = time_value(text, false)?;
+    if ticks == 0 {
+        return Err("The tick count must not be less than 1: found 0".to_owned());
+    }
+    // Clients and saved files count ticks in signed 32-bit numbers.
+    u32::try_from(ticks)
+        .ok()
+        .filter(|ticks| i32::try_from(*ticks).is_ok())
         .ok_or_else(|| format!("Invalid time: {text}"))
 }
 

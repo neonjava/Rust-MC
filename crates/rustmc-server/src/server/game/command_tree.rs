@@ -42,7 +42,8 @@ enum Parser {
     Item,
     Message,
     GameMode,
-    Time,
+    /// Ticks, at least this many.
+    Time(i32),
     Bool,
     Double,
     /// A name with or without a namespace.
@@ -68,7 +69,7 @@ impl Parser {
             Self::Item => 14,
             Self::Message => 20,
             Self::GameMode => 42,
-            Self::Time => 43,
+            Self::Time(_) => 43,
             Self::Bool => 0,
             Self::Double => 2,
             Self::Id => 36,
@@ -87,8 +88,7 @@ impl Parser {
             // Without limits.
             Self::Double => body.push(0),
             Self::Entry(registry) => put_string(registry, body),
-            // The least number of ticks.
-            Self::Time => body.extend(0i32.to_be_bytes()),
+            Self::Time(least) => body.extend(least.to_be_bytes()),
             Self::Profile
             | Self::Location
             | Self::Rotation
@@ -214,7 +214,7 @@ fn all() -> Vec<Node> {
     let time_of_day = ["day", "noon", "night", "midnight"].map(|name| word(name, vec![]));
     let questions = ["daytime", "gametime", "day"].map(|name| word(name, vec![]));
     let mut set: Vec<Node> = time_of_day.into();
-    set.push(argument("time", Time, vec![]));
+    set.push(argument("time", Time(0), vec![]));
     let count = Parser::Integer {
         min: 1,
         max: MAX_GIVE_COUNT as i32,
@@ -244,9 +244,15 @@ fn all() -> Vec<Node> {
             "time",
             vec![
                 word("set", set),
-                word("add", vec![argument("time", Time, vec![])]),
+                word("add", vec![argument("time", Time(0), vec![])]),
                 word("query", questions.into()),
             ],
+        ),
+        word(
+            "weather",
+            ["clear", "rain", "thunder"]
+                .map(|kind| word(kind, vec![argument("duration", Time(1), vec![])]).or_end())
+                .into(),
         ),
         word(
             "difficulty",
@@ -418,7 +424,7 @@ mod tests {
             Some(Parser::Item) => "stone",
             Some(Parser::Message) => "some words",
             Some(Parser::GameMode) => "creative",
-            Some(Parser::Time) => "5d",
+            Some(Parser::Time(_)) => "5d",
             Some(Parser::Rotation) => "~ -30.5",
             Some(Parser::Anchor) => "eyes",
             Some(Parser::Bool) => "true",

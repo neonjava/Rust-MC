@@ -113,6 +113,5 @@ difference or an error.
 
 ## What is missing
 
-Plain vines, chorus, nylium, dripleaves that grow by themselves, copper that weathers, ice
-and snow that melt, amethyst, dripstone, turtle eggs, rain on farmland and the game rule
-`random_tick_speed`.
+Plain vines, chorus, nylium, dripleaves that grow by themselves, copper that weathers,
+amethyst, dripstone, turtle eggs and the game rule `random_tick_speed`.

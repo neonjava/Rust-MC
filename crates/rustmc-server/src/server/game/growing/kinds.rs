@@ -38,6 +38,9 @@ pub(in crate::server::game) enum Grower {
     Mushroom,
     /// Leaves too far from a trunk.
     Leaves,
+    /// Layers of snow, which melt.
+    Snow,
+    Ice,
 }
 
 /// Distance at which leaves have no trunk any more.
@@ -57,6 +60,8 @@ impl Grower {
             "cocoa" if younger(2) => Self::Cocoa,
             "sweet_berry_bush" if younger(3) => Self::Berries,
             "farmland" => Self::Farmland,
+            "snow" => Self::Snow,
+            "ice" => Self::Ice,
             "sugar_cane" => Self::Cane,
             "cactus" => Self::Cactus,
             "bamboo_sapling" => Self::BambooShoot,

@@ -31,7 +31,7 @@ use crate::protocol::entity_spawn::RemoveEntitiesPacket;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::{
     GameMode, abilities, chunk_cache_center, default_spawn, respawn, set_time, teleport,
-    wait_for_chunks,
+    wait_for_chunks, weather_packets,
 };
 use crate::server::world::view::{View, chunk_of};
 use crate::storage::players::{FULL_FOOD, FULL_HEALTH, PlayerData, START_SATURATION};
@@ -348,6 +348,7 @@ impl Game {
         let tick = self.tick;
         let day_time = self.day_time;
         let sea_level = self.store.sea_level();
+        let weather = self.weather.shown();
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
@@ -385,6 +386,7 @@ impl Game {
         }
         packets.push(default_spawn(compass));
         packets.push(chunk_cache_center(center.0, center.1));
+        packets.extend(weather.into_iter().flat_map(weather_packets));
         packets.push(wait_for_chunks());
         packets.push(teleport(teleport_id, spawn, player.yaw, player.pitch));
         for packet in packets {

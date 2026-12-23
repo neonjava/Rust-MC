@@ -8,6 +8,7 @@
 
 use super::column::Column;
 use crate::chunk_adapter::{CHUNK_SIDE, OVERWORLD_MIN_Y, RegistryError, RegistryTables};
+use crate::worldgen::decorate::Air;
 
 /// Sea level clients are told.
 pub const SEA_LEVEL: i32 = 63;
@@ -65,6 +66,17 @@ pub fn state_ids() -> serde_json::Map<String, serde_json::Value> {
 /// The biomes of a test registry, as in its JSON file.
 pub fn biome_ids() -> serde_json::Map<String, serde_json::Value> {
     std::iter::once(("minecraft:plains".to_owned(), 0.into())).collect()
+}
+
+/// From this height up it is cold in the tests.
+pub const COLD_FROM: i32 = 200;
+
+/// The air in the tests: that of plains, with snow on high mountains.
+pub fn air((_, y, _): (i32, i32, i32)) -> Option<Air> {
+    Some(Air {
+        temperature: if y < COLD_FROM { 0.8 } else { 0.0 },
+        precipitation: true,
+    })
 }
 
 /// The flat ground in the ids of one registry.

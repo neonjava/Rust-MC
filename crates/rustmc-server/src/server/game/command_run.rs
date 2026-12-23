@@ -87,6 +87,7 @@ impl Game {
                 count,
             } => self.give(sender, &targets, &item, count),
             Command::Time(action) => Ok(self.time(action)),
+            Command::Weather(kind, ticks) => Ok(self.set_weather(kind, ticks)),
             Command::Difficulty(None) => {
                 Ok(format!("The difficulty is {}", self.difficulty.title()))
             }

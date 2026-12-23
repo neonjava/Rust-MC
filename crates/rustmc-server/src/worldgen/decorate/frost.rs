@@ -27,7 +27,7 @@ use crate::worldgen::chunk::{MAX_Y, MIN_Y};
 use crate::worldgen::{Region, State};
 
 /// Below this temperature it snows and water freezes.
-const FREEZING: f32 = 0.15;
+pub(super) const FREEZING: f32 = 0.15;
 /// The air gets colder from this many blocks above the sea level.
 const COLD_AIR_ABOVE_SEA: i32 = 17;
 
@@ -48,7 +48,7 @@ impl Climate {
 }
 
 /// The temperature at a block position.
-fn temperature(climate: Climate, sea_level: i32, (x, y, z): Pos) -> f32 {
+pub(super) fn temperature(climate: Climate, sea_level: i32, (x, y, z): Pos) -> f32 {
     let mut base = climate.temperature;
     let at = |scale: f64| (f64::from(x) * scale, f64::from(z) * scale);
     if climate.frozen {

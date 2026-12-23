@@ -43,7 +43,6 @@ use packets::{
 pub use species::MonsterKind;
 pub(super) use species::{Monster, MonsterTypeIds};
 
-use super::Game;
 use super::animals::{
     ATTACK_REACH, BODY_TURN, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, PUNCH, is_passable_block,
 };
@@ -57,6 +56,7 @@ use super::mobs::{
     Gaze, Look, Mind, STEP_VOLUME, Told, knocked, pitch, show, turned, wander_off, yaw_along,
 };
 use super::stride::{Legs, Stance, made_no_way};
+use super::{Game, TICKS_PER_DAY};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -97,11 +97,12 @@ const HOSTILE_XP_REWARD: u32 = 5;
 const NATURAL_HOSTILE_CAP: usize = 24;
 const NATURAL_HOSTILE_INTERVAL: u64 = 100;
 
-/// Whether `day_time` falls in Overworld night (`13000..23000`).
-pub fn is_night_time(day_time: u64) -> bool {
-    let t = day_time % 24_000;
-    (13_000..23_000).contains(&t)
-}
+/// The part of a day in which the sun does not burn monsters.
+const SUNLESS: std::ops::Range<u64> = 12_542..23_460;
+/// The most light of the sky in which monsters come.
+const SPAWN_LIGHT: u8 = 7;
+/// Spiders leave players alone in more light than this.
+const SPIDER_LIGHT: u8 = 11;
 
 impl Game {
     /// Spawns a hostile monster at `position`. Blocked on `Difficulty::Peaceful`.
@@ -341,7 +342,7 @@ impl Game {
             .filter(|(_, p)| !p.health.dead && takes_damage(p.game_mode))
             .map(|(id, p)| (*id, p.position))
             .collect();
-        let night = is_night_time(self.day_time);
+        let night = self.sky_light() <= SPIDER_LIGHT;
         let difficulty = self.difficulty;
 
         let ids: Vec<i32> = self.monsters.keys().copied().collect();
@@ -642,7 +643,7 @@ impl Game {
 
     /// Whether the sun shines on a mob at `pos`.
     pub(super) fn is_in_sunlight(&self, pos: [f64; 3]) -> bool {
-        if is_night_time(self.day_time) {
+        if SUNLESS.contains(&(self.day_time % TICKS_PER_DAY)) {
             return false;
         }
         let x = pos[0].floor() as i32;
@@ -659,7 +660,7 @@ impl Game {
     fn maybe_spawn_natural_monster(&mut self) {
         if self.tick == 0
             || !self.tick.is_multiple_of(NATURAL_HOSTILE_INTERVAL)
-            || !is_night_time(self.day_time)
+            || !(self.weather.is_thundering() || self.sky_light() <= SPAWN_LIGHT)
             || self.monsters.len() >= NATURAL_HOSTILE_CAP
             || self.players.is_empty()
         {
