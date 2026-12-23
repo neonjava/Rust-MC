@@ -25,7 +25,7 @@ mod tests;
 use super::Game;
 use super::falling::split_state;
 use super::game_rules::GameRule;
-use super::growing::number;
+use super::growing::{changed, number};
 use super::hunger::Difficulty;
 use super::ticks::{NEIGHBORS, NORMAL_PRIORITY};
 use crate::server::placement::Face;
@@ -212,9 +212,13 @@ impl Game {
             return;
         }
         if older != age
-            && let Some(key) = self.fire_at(pos, older)
+            && let Some(key) = self.key_at(pos)
         {
-            self.put(pos, &key);
+            // The official server does not tell clients: all ages look alike.
+            let key = changed(key, &[("age", &older.to_string())]);
+            if let Ok(entry) = self.source.tables.state(&key) {
+                self.write_block(pos, entry.id);
+            }
         }
         let damp = self.store.climate(pos).is_some_and(|air| air.is_damp);
         for step in NEIGHBORS {

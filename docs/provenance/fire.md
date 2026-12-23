@@ -15,6 +15,7 @@ Measured with 1,024 fires in dry weather and as many in rain.
 
 - A fire has its turn every 30 to 39 ticks. In one of three turns its `age` goes up by one,
   to 15 at most.
+- Clients are not told when it gets older, only when it appears, goes out or changes its shape.
 - Without anything that burns beside it, it goes out in the first turn with an age above 3.
   All 512 fires on stone went out at age 4.
 - On netherrack and magma (`#infiniburn_overworld`) it never goes out, also not in rain.
