@@ -228,7 +228,10 @@ fn a_file_with_the_most_waiting_effects_can_be_read_again() {
     let mut all = Effects::default();
     // Each is weaker than the one before and lasts longer.
     for strength in (0..=200).rev() {
-        all.add(EffectKind::Speed, effect(1_000 - u32::from(strength), strength));
+        all.add(
+            EffectKind::Speed,
+            effect(1_000 - u32::from(strength), strength),
+        );
     }
     assert_eq!(all.active[0].chain.len(), LONGEST_CHAIN);
     let mut tags = BTreeMap::new();
