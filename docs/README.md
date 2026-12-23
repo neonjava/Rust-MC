@@ -26,6 +26,7 @@ Questions are welcome on [Discord](https://discord.gg/8h6gsAFHTP).
 | Page | What it answers |
 | --- | --- |
 | [Contributing](../CONTRIBUTING.md) | How do I send a change? |
+| [Plans](plans/README.md) | What is built next, and how? |
 | [Development](DEVELOPMENT.md) | How do I build and run everything? |
 | [Testing](TESTING.md) | What has to be tested, and how? |
 | [Architecture](ARCHITECTURE.md) | How is it meant to fit together? |

@@ -8,7 +8,8 @@ to know the whole project to start.
 - **Report a problem.** [Open an issue](https://github.com/RustMC/RustMC/issues/new/choose)
   and say what you did, what happened and what the official server does.
 - **Test.** Join with the normal client and compare with the official server.
-- **Write code.** Pick an [open issue](https://github.com/RustMC/RustMC/issues),
+- **Write code.** Pick an [open issue](https://github.com/RustMC/RustMC/issues)
+  or a step of a [plan](docs/plans/README.md),
   or open one first for anything larger than a small fix, so nobody does the
   same work twice. Comment on the issue when you start.
 

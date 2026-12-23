@@ -1,0 +1,52 @@
+name: Vanilla behaviour
+description: For contributors - one piece of the official game that RustMC does not do, or does differently.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write it so that somebody who has not worked on this part can start. One issue is one pull request.
+        If you only want to report a problem, use "Something is wrong".
+        The [plans](https://github.com/RustMC/RustMC/tree/dev/26.3/docs/plans) say what belongs together.
+  - type: textarea
+    id: now
+    attributes:
+      label: Now
+      description: What RustMC does, with the file and function.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+      description: What the official server does, with numbers (ticks, blocks, chances, packets). Say for each whether it was measured, or is from the official data files or the wiki. No decompiled code.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: See it yourself
+      description: Commands and steps that show the difference on both servers.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Files to change, new modules, how data flows, what is saved, which packets are sent, and what has a limit.
+  - type: textarea
+    id: edges
+    attributes:
+      label: Edge cases and tests
+      description: What could go wrong, and how it will be tested.
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: How it is checked against the official server, and what is left for another issue.
+    validations:
+      required: true
+  - type: input
+    id: depends
+    attributes:
+      label: Depends on, part of
+      placeholder: "#315"
