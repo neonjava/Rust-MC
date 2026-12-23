@@ -40,6 +40,7 @@ mod inventory;
 mod later;
 mod monsters;
 mod movement;
+mod paths;
 mod players;
 mod reach;
 mod recipe_book;
@@ -225,6 +226,10 @@ pub struct Game {
     wall_shapes: movement::WallShapes,
     /// The same for animals and monsters.
     mob_walls: movement::WallShapes,
+    /// What blocks mean to mobs that look for a way.
+    grounds: paths::Grounds,
+    /// How much more way mobs may look for in this tick.
+    planner: paths::Planner,
     /// Set by `/stop`; the loop then shuts the server down.
     stop_requested: bool,
     tick_stats: stats::TickStats,
@@ -331,6 +336,8 @@ impl Game {
             block_tags: rules.block_tags,
             wall_shapes: movement::WallShapes::of_players(),
             mob_walls: movement::WallShapes::of_mobs(),
+            grounds: paths::Grounds::default(),
+            planner: paths::Planner::default(),
             stop_requested: false,
             tick_stats: stats::TickStats::default(),
             recent_ticks: about::RecentTicks::default(),

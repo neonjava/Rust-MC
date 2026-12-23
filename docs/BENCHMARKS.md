@@ -477,3 +477,15 @@ One player alone has the whole view after 0.40 s, as before (three new worlds ea
 
 What this does not show: the test players do not fight, build or look into chests, and
 there were few animals and monsters around.
+
+## Mobs that look for their way (23 December 2026)
+
+Mean time of a tick over 30 seconds with many mobs in rooms of 17 by 11 blocks, on the
+same computer. The zombies want to get to a player who is walled in, the worst case:
+they never find a way and look again and again.
+
+| Mobs | Without ways | With ways |
+| --- | --- | --- |
+| 300 cows that wander | 0.8 ms | 1.1 ms |
+| 200 zombies around a walled-in player | 0.6 ms | 1.5 ms |
+| Both | 1.3 ms | 2.6 ms, longest 6.5 ms |

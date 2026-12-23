@@ -15,7 +15,8 @@ use std::collections::BTreeMap;
 
 use crate::server::ProtocolIds;
 use crate::server::game::entity_files::ChunkPos;
-use crate::server::game::harm::{Exposure, Frailty, MobBody, Protection, Shape};
+use crate::server::game::harm::{EASY_DROP, Exposure, Frailty, MobBody, Protection, Shape};
+use crate::server::game::paths::{Dares, Route, Traveller, Walker};
 use crate::storage::nbt::Tag;
 
 /// Supported passive animal species.
@@ -230,6 +231,8 @@ pub(in crate::server::game) struct Animal {
     pub panic_dir: [f64; 2],
     pub dying_ticks: Option<u32>,
     pub wander_target: Option<[f64; 2]>,
+    /// The way it is on.
+    pub route: Option<Route>,
     pub idle_ticks: u32,
     pub ambient_ticks: u32,
     /// Sheep wool color (`0..=15`) and sheared flag.
@@ -251,6 +254,29 @@ pub(in crate::server::game) struct Animal {
 impl Animal {
     pub fn is_baby(&self) -> bool {
         self.age < 0
+    }
+
+    /// It on its way somewhere at `speed`.
+    pub(super) fn traveller(&self, speed: f64) -> Traveller {
+        /// How far animals look for a way.
+        const RANGE: f64 = 16.0;
+        let (half_width, height) = self.bounds();
+        Traveller {
+            position: self.position,
+            on_ground: self.on_ground,
+            walker: Walker {
+                half_width,
+                height,
+                deepest: EASY_DROP,
+                dares: Dares {
+                    fire: false,
+                    water: self.kind == AnimalKind::Chicken,
+                },
+            },
+            range: RANGE,
+            speed,
+            climbs: false,
+        }
     }
 
     pub fn is_alive(&self) -> bool {
@@ -332,6 +358,7 @@ impl Animal {
             panic_dir: [1.0, 0.0],
             dying_ticks: None,
             wander_target: None,
+            route: None,
             idle_ticks: 0,
             ambient_ticks: 200,
             wool_color,

@@ -13,8 +13,8 @@
 //! - In the sun zombies and skeletons catch fire with a chance of about 1 in 25
 //!   per tick, for 160 ticks, which go on in the shade.
 //!
-//! Own choice: how mobs keep clear of danger. They look half a block ahead,
-//! since they do not plan their ways yet.
+//! Own choice: how mobs keep clear of danger when they flee or go straight at
+//! something. They look half a block ahead; other ways are planned (`paths`).
 //! Done: everything above.
 //! TODO: burning animals that run to water, zombies that become drowned and
 //! skeletons that become strays, helmets against the sun, and weaker sun in the

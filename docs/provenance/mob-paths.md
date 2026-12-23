@@ -1,0 +1,81 @@
+# How mobs find their way
+
+What animals and monsters do on the official Java 26.3 server when something is
+between them and where they want to go, and what RustMC does (23 December 2026).
+
+## What blocks cost
+
+The costs come from minecraft.wiki `Mob AI`, revision 3929102, `Pathfinding
+penalties`. A mob adds them to the length of its way, so it takes a detour that is
+shorter than the cost.
+
+| Place | Cost |
+| --- | --- |
+| Lava, cactus, berry bush, powder snow | nobody goes there |
+| Fire, lit campfire, on magma | 16; animals do not go there |
+| Beside lava, fire, magma, cactus or berry bush | 8 |
+| Water, or beside water | 8; nothing for chickens |
+| On honey | 8 |
+
+## How it was compared
+
+18 rooms of 17 by 11 blocks were built on the official server with `/fill`. In each
+one a mob stood 12 blocks from a player who did not move, on Easy. The player's own
+client recorded where the mob was. RustMC then ran on a copy of the same world. Cows
+followed a player with wheat and began 9 blocks away.
+
+A run counts as the same if the mob gets to the player on both servers or on neither
+(cows and creepers stop a little before).
+
+| Room | Zombie on the official server | Zombie on RustMC |
+| --- | --- | --- |
+| Open | there after 10.5 blocks | 10.3 |
+| Wall, gap at the side | 13.4 | 13.3 |
+| Trap with its opening behind the mob | 14.5 | 14.6 |
+| Fence, gap at the side | 13.4 | 13.3 |
+| Ditch 6 deep with a bridge | 14.3 | 15.4 |
+| Ditch 2 deep, no bridge | stays in the ditch | stays in the ditch |
+| Lava with a bridge | 14.3 | 15.4 |
+| Water 1 deep | 10.4, through the water | 10.4, through the water |
+| Water 2 deep | sinks and stays | 10.4, swims |
+| Steps to a platform 3 high | 13.6 | 13.6 |
+| Tunnel through a wall, away from the straight way | 19.1 | 19.2 |
+| Player walled in | waits at the wall | waits at the wall |
+| 3 down | 10.4 | 10.4 |
+| 5 down, steps at the side | jumps, 1 hit | jumps, 1 hit |
+| Magma with a bridge | 14.3, over the bridge | 14.4, over the bridge |
+| Cactus with gaps | 14.5, around them | 14.4, around them |
+| Maze of three walls | 29.0 | 30.2 |
+| Slabs and carpet | 10.5 | 10.3 |
+
+| Mob | Same end | Before mobs looked for ways |
+| --- | --- | --- |
+| Zombie | 17 of 18 | 8 of 18 |
+| Cow | 15 of 18 | 10 of 18 |
+| Spider | 16 of 18 | not measured |
+| Creeper | 15 of 18 | not measured |
+
+One run each; the official zombies ran twice, with the second run shown.
+
+## What differs, and why
+
+- Zombies and skeletons sink on the official server and swim in RustMC.
+- How far a mob sees (`follow_range`) limits how much of its surroundings it looks
+  through. Official zombies with a range of 16 instead of 35 stayed in the trap and
+  ran over the magma; with 20 they got out of the trap; with 25 they also took the
+  bridge. RustMC's limit grows with the range too, but its search needs fewer places,
+  so cows and creepers get out of the trap and through the tunnel where official ones
+  stay.
+- Official spiders and creepers did not jump 5 blocks down. A cow up there is too far
+  from the wheat and comes only if it happens to wander closer, on both servers.
+- Official mobs begin to walk up to a second after they see somebody.
+
+## Our own choices
+
+The way is searched with A* among the places a body of that size really fits into, by
+the shapes in [explosions.md](explosions.md). One search looks at no more than 8 places
+for each block of range, all mobs together at about 1,500 in one tick, and a mob waits
+at least half a second between two searches. Before it goes to the next place it looks
+whether that is still safe, since players dig and pour lava. The tests in
+`crates/rustmc-server/src/server/game/paths/tests.rs` walk through the same kinds of
+rooms.

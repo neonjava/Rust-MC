@@ -54,7 +54,7 @@ use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, drop_dared};
 use super::health::{Cause, takes_damage};
-use super::stride::{Legs, Stance};
+use super::stride::{Legs, Stance, made_no_way};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -77,6 +77,8 @@ const CREEPER_FUSE_TICKS: u32 = 30;
 const CREEPER_IGNITE_RANGE: f64 = 3.0;
 const CREEPER_CANCEL_RANGE: f64 = 7.0;
 const CREEPER_EXPLOSION_RADIUS: f32 = 3.0;
+/// How far a monster without a target looks for a way.
+const WANDER_RANGE: f64 = 16.0;
 const HOSTILE_XP_REWARD: u32 = 5;
 
 const NATURAL_HOSTILE_CAP: usize = 24;
@@ -145,6 +147,7 @@ impl Game {
             provoked_ticks: 0,
             left_alone_ticks: 0,
             wander_target: None,
+            route: None,
             idle_ticks: 20 + self.random.next_int() % 60,
             ambient_ticks: 160 + self.random.next_int() % 180,
             moved: true,
@@ -360,6 +363,13 @@ impl Game {
                 .flatten();
 
             let mut desired_vel = [0.0f64; 2];
+            // Whether the way it goes was already checked for dangers.
+            let mut is_checked = false;
+            let deepest = if nearest.is_some() {
+                drop_dared(mob.health, mob.kind.max_health())
+            } else {
+                EASY_DROP
+            };
             if let Some((tid, target_pos, dist)) = nearest {
                 let dx = target_pos[0] - mob.position[0];
                 let dy = (target_pos[1] + 1.2) - (mob.position[1] + mob.kind.bounds().1 * 0.8);
@@ -369,12 +379,11 @@ impl Game {
                 mob.pitch = (-dy).atan2(horiz).to_degrees() as f32;
                 mob.wander_target = None;
 
+                let speed = mob.kind.move_speed();
+                let mut comes = false;
                 match mob.kind {
                     MonsterKind::Zombie | MonsterKind::Spider => {
-                        let speed = mob.kind.move_speed();
-                        if dist > 1.3 {
-                            desired_vel = [dx / horiz * speed, dz / horiz * speed];
-                        }
+                        comes = dist > 1.3;
                         if dist <= 2.1 && mob.attack_cooldown == 0 {
                             mob.attack_cooldown = MELEE_COOLDOWN_TICKS;
                             melee_hits.push((
@@ -387,16 +396,13 @@ impl Game {
                         }
                     }
                     MonsterKind::Skeleton => {
-                        let speed = mob.kind.move_speed();
-                        if dist > 10.0 {
-                            desired_vel = [dx / horiz * speed, dz / horiz * speed];
-                        } else if dist < 4.5 {
+                        comes = dist > 10.0;
+                        if dist < 4.5 {
                             desired_vel = [-dx / horiz * speed * 0.7, -dz / horiz * speed * 0.7];
                         }
                         shots.extend(self.aim_bow(&mut mob, tid, dist));
                     }
                     MonsterKind::Creeper => {
-                        let speed = mob.kind.move_speed();
                         if !mob.swelling && dist <= CREEPER_IGNITE_RANGE {
                             mob.swelling = true;
                             mob.swell_changed = true;
@@ -416,9 +422,14 @@ impl Game {
                             }
                         } else {
                             mob.fuse_ticks = mob.fuse_ticks.saturating_sub(1);
-                            desired_vel = [dx / horiz * speed, dz / horiz * speed];
+                            comes = true;
                         }
                     }
+                }
+                if comes {
+                    let who = mob.traveller(speed, deepest, mob.kind.chase_range());
+                    let step = self.step_towards(&mut mob.route, &who, target_pos);
+                    (desired_vel, is_checked) = (step.by, step.is_checked);
                 }
             } else {
                 mob.lower_bow();
@@ -438,9 +449,14 @@ impl Game {
                         mob.wander_target = None;
                         mob.idle_ticks = 40 + self.random.next_int() % 80;
                     } else {
-                        let speed = mob.kind.move_speed() * 0.75;
-                        mob.yaw = ((-dx).atan2(dz).to_degrees()) as f32;
-                        desired_vel = [dx / dist * speed, dz / dist * speed];
+                        let goal = [target[0], mob.position[1], target[1]];
+                        let who =
+                            mob.traveller(mob.kind.move_speed() * 0.75, deepest, WANDER_RANGE);
+                        let step = self.step_towards(&mut mob.route, &who, goal);
+                        (desired_vel, is_checked) = (step.by, step.is_checked);
+                        if step.is_stuck {
+                            mob.wander_target = None;
+                        }
                     }
                 } else if mob.idle_ticks > 0 {
                     mob.idle_ticks -= 1;
@@ -454,12 +470,14 @@ impl Game {
                 }
             }
 
-            let deepest = if nearest.is_some() {
-                drop_dared(mob.health, mob.kind.max_health())
-            } else {
-                EASY_DROP
-            };
+            if let [dx, dz] = desired_vel
+                && dx.hypot(dz) > 0.0
+                && mob.bow_ticks.is_none()
+            {
+                mob.yaw = (-dx).atan2(dz).to_degrees() as f32;
+            }
             if mob.on_ground
+                && !is_checked
                 && self.is_risky_way(mob.position, desired_vel, mob.body().shape, deepest)
             {
                 desired_vel = [0.0; 2];
@@ -550,8 +568,13 @@ impl Game {
             on_ground: mob.on_ground,
         };
         let knocked = mob.protection.is_knocked();
-        if self.stride_in_world(&mut stance, legs, way, knocked) {
+        if self.stride_in_world(&mut stance, legs, way, knocked)
+            && made_no_way(before, &stance, way)
+        {
             mob.wander_target = None;
+            if let Some(route) = &mut mob.route {
+                route.give_up();
+            }
         }
         Stance {
             position: mob.position,

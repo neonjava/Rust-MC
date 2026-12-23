@@ -45,7 +45,7 @@ use super::Game;
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source};
-use super::stride::{Legs, Stance};
+use super::stride::{Legs, Stance, made_no_way};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -171,6 +171,7 @@ impl Game {
             panic_dir: [1.0, 0.0],
             dying_ticks: None,
             wander_target: None,
+            route: None,
             idle_ticks: 20 + self.random.next_int() % 60,
             ambient_ticks: 160 + self.random.next_int() % 160,
             wool_color: 0,
@@ -564,6 +565,8 @@ impl Game {
 
             // Steering goal priority: panic > breeding > food tempt > wander.
             let mut desired_vel = [0.0f64; 2];
+            // Where it wants to go, and how fast.
+            let mut goal: Option<([f64; 3], f64)> = None;
             if animal.panic_ticks > 0 {
                 desired_vel = [
                     animal.panic_dir[0] * PANIC_SPEED,
@@ -582,7 +585,7 @@ impl Game {
                 animal.yaw = yaw_toward(dx, dz);
                 animal.pitch = 0.0;
                 if dist > BREED_MATE_RANGE {
-                    desired_vel = [dx / dist * WALK_SPEED, dz / dist * WALK_SPEED];
+                    goal = Some((mate_pos, WALK_SPEED));
                 } else {
                     animal.mate_ticks += 1;
                     if animal.mate_ticks >= MATE_COMPLETE_TICKS && eid < mate_id {
@@ -610,7 +613,7 @@ impl Game {
                 animal.pitch = (-dy).atan2(horiz.max(0.01)).to_degrees() as f32;
                 animal.wander_target = None;
                 if horiz > TEMPT_STOP_RANGE {
-                    desired_vel = [dx / horiz * TEMPT_SPEED, dz / horiz * TEMPT_SPEED];
+                    goal = Some((holder, TEMPT_SPEED));
                 }
             } else {
                 animal.pitch = 0.0;
@@ -622,8 +625,7 @@ impl Game {
                         animal.wander_target = None;
                         animal.idle_ticks = 40 + self.random.next_int() % 80;
                     } else {
-                        animal.yaw = yaw_toward(dx, dz);
-                        desired_vel = [dx / dist * WALK_SPEED, dz / dist * WALK_SPEED];
+                        goal = Some(([target[0], animal.position[1], target[1]], WALK_SPEED));
                     }
                 } else if animal.idle_ticks > 0 {
                     animal.idle_ticks -= 1;
@@ -637,7 +639,20 @@ impl Game {
                 }
             }
 
+            // Whether the way it goes was already checked for dangers.
+            let mut is_checked = false;
+            if let Some((goal, speed)) = goal {
+                let who = animal.traveller(speed);
+                let step = self.step_towards(&mut animal.route, &who, goal);
+                (desired_vel, is_checked) = (step.by, step.is_checked);
+                if step.is_stuck {
+                    animal.wander_target = None;
+                } else if desired_vel != [0.0; 2] {
+                    animal.yaw = yaw_toward(desired_vel[0], desired_vel[1]);
+                }
+            }
             if animal.on_ground
+                && !is_checked
                 && self.is_risky_way(animal.position, desired_vel, animal.body().shape, EASY_DROP)
             {
                 desired_vel = [0.0; 2];
@@ -724,8 +739,13 @@ impl Game {
             on_ground: animal.on_ground,
         };
         let knocked = animal.protection.is_knocked();
-        if self.stride_in_world(&mut stance, legs, way, knocked) {
+        if self.stride_in_world(&mut stance, legs, way, knocked)
+            && made_no_way(before, &stance, way)
+        {
             animal.wander_target = None;
+            if let Some(route) = &mut animal.route {
+                route.give_up();
+            }
             animal.panic_dir = animal.panic_dir.map(|part| -part);
         }
         Stance {

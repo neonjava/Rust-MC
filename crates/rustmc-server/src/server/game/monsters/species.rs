@@ -17,6 +17,7 @@ use crate::server::ProtocolIds;
 use crate::server::game::combat::Difficulty;
 use crate::server::game::entity_files::ChunkPos;
 use crate::server::game::harm::{Exposure, Frailty, MobBody, Protection, Shape};
+use crate::server::game::paths::{Dares, Route, Traveller, Walker};
 use crate::storage::nbt::Tag;
 
 /// Supported Overworld hostile monster species.
@@ -236,6 +237,8 @@ pub(in crate::server::game) struct Monster {
     /// Ticks since a player was near or hurt it.
     pub left_alone_ticks: u32,
     pub wander_target: Option<[f64; 2]>,
+    /// The way it is on.
+    pub route: Option<Route>,
     pub idle_ticks: u32,
     pub ambient_ticks: u32,
     pub moved: bool,
@@ -247,6 +250,28 @@ pub(in crate::server::game) struct Monster {
 }
 
 impl Monster {
+    /// It on its way somewhere at `speed`, down drops of up to `deepest`
+    /// blocks. It looks no farther than `range`.
+    pub(super) fn traveller(&self, speed: f64, deepest: i32, range: f64) -> Traveller {
+        let (half_width, height) = self.kind.bounds();
+        Traveller {
+            position: self.position,
+            on_ground: self.on_ground,
+            walker: Walker {
+                half_width,
+                height,
+                deepest,
+                dares: Dares {
+                    fire: true,
+                    water: false,
+                },
+            },
+            range,
+            speed,
+            climbs: self.kind == MonsterKind::Spider,
+        }
+    }
+
     pub fn is_alive(&self) -> bool {
         self.dying_ticks.is_none() && self.health > 0.0
     }
@@ -300,6 +325,7 @@ impl Monster {
             provoked_ticks: 0,
             left_alone_ticks: 0,
             wander_target: None,
+            route: None,
             idle_ticks: 0,
             ambient_ticks: 200,
             moved: false,

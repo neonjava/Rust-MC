@@ -63,6 +63,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Harmful blocks and fluids](provenance/harmful-blocks.md) | Lava, fire, drowning, suffocation, magma, cactus, campfires, powder snow and falls |
 | [Hunger, eating and experience](provenance/hunger-and-experience.md) | Survival hunger, healing and starving; Eating and drinking; Experience orbs and `Set Experience` |
 | [Animals and monsters](provenance/animals-and-monsters.md) | Cow animal behavior and protocol packets; Pig, sheep, and chicken packets and behavior; Hostile monsters, equipment, motion, and explosions |
+| [Mob paths](provenance/mob-paths.md) | How mobs get around walls, dangers and drops, and what each block costs them |
 | [Explosions](provenance/explosions.md) | Blast resistance of every block; which blocks break and what they drop |
 | **Bedrock Edition** | |
 | [Bedrock Edition](provenance/bedrock.md) | Bedrock session packets; Bedrock batch framing; Bedrock chunk packets |

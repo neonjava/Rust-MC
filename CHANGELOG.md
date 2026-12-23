@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Animals and monsters find their way: around walls and fences, out of traps, over bridges and up steps, with detours around water, fire and lava, as on the official server. Before, they walked straight ahead and stood still at the first wall.
 - Clicking a block no longer disconnects a player whose client rounded the place of the click to just outside the block.
 - A new world starts players on land, at the place the official server chooses for the same seed, and no longer in the middle of an ocean. The place is saved with the world. Worlds from 0.3.0 and earlier keep theirs, and a world of the official server uses its own.
 - New players, and players who died, appear spread over the 21 by 21 blocks around it, as on the official server, instead of all on one block. Compasses point at it.

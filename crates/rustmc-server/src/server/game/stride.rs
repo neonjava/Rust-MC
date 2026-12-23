@@ -139,12 +139,29 @@ pub(super) fn stride(
         stance.on_ground = false;
     } else if jumps {
         speed = JUMP;
+        stance.on_ground = false;
     }
     stance.velocity[1] = speed;
     blocked && !jumps && grounded
 }
 
+/// Whether a mob got nowhere from `before` though it wanted to go along `way`.
+/// One that slides along a wall still gets on.
+pub(super) fn made_no_way(before: [f64; 3], stance: &Stance, way: [f64; 2]) -> bool {
+    /// The least share of its speed that counts as getting on.
+    const SHARE: f64 = 0.2;
+    let moved = (stance.position[0] - before[0]).hypot(stance.position[2] - before[2]);
+    moved < way[0].hypot(way[1]) * SHARE
+}
+
 impl Game {
+    /// Whether a place is in water or lava.
+    pub(super) fn is_fluid_at(&self, position: [f64; 3]) -> bool {
+        let [x, y, z] = position.map(|place| place.floor() as i32);
+        let state = self.store.block(x, y, z);
+        state.and_then(|state| self.source.tables.kind(state)) == Some(StateKind::Fluid)
+    }
+
     /// Moves a mob on by one tick among the blocks of the world.
     pub(super) fn stride_in_world(
         &mut self,
@@ -153,12 +170,7 @@ impl Game {
         way: [f64; 2],
         knocked: bool,
     ) -> bool {
-        let [x, y, z] = stance.position.map(|place| place.floor() as i32);
-        let in_fluid = self
-            .store
-            .block(x, y, z)
-            .and_then(|state| self.source.tables.kind(state))
-            == Some(StateKind::Fluid);
+        let in_fluid = self.is_fluid_at(stance.position);
         let mut blocks = WorldBlocks {
             store: &self.store,
             tables: &self.source.tables,
