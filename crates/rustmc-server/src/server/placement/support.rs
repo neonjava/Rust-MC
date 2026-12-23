@@ -5,10 +5,11 @@
 //! could not stay.
 //! Done: torches, ladders, buttons, levers, lanterns, pressure plates,
 //! rails, redstone parts, carpets, snow, signs, banners, doors, two-block
-//! plants, and the plants whose ground the official block tags name.
-//! TODO: vines and other growths on several faces, hanging plants, dripstone,
-//! chorus, scaffolding, mushrooms, sugar cane, cactus, bamboo, bells and water
-//! plants stay in place for now.
+//! plants, the plants whose ground the official block tags name, and those that
+//! stand or hang on more of themselves.
+//! TODO: vines and other growths on several faces, spore blossoms, dripstone,
+//! chorus, scaffolding, mushrooms, bells, sea grass and pickles stay in place
+//! for now.
 //! Sources: the official 26.3 block tags; measurements on the official server
 //! (docs/provenance/block-support.md).
 
@@ -120,6 +121,40 @@ pub fn stays(
                 .is_none_or(|key| tags.contains("minecraft:supports_cocoa", parse_state_key(key).0))
         });
     }
+    if name == "mangrove_propagule" {
+        return if is("hanging", "true") {
+            at(Face::Up).is_none_or(|key| {
+                tags.contains(
+                    "minecraft:supports_hanging_mangrove_propagule",
+                    parse_state_key(key).0,
+                )
+            })
+        } else {
+            ground("minecraft:supports_mangrove_propagule")
+        };
+    }
+    if let Some(holds) = holds_climber(name, &at, tags) {
+        // Sugar cane needs water beside its ground, and a cactus room.
+        let ground = Face::Down.step(pos);
+        return holds
+            && match name {
+                "sugar_cane" if !below().is_some_and(|key| parse_state_key(key).0 == block) => {
+                    SIDES.iter().any(|side| {
+                        block_at(side.step(ground)).is_none_or(|id| {
+                            tables
+                                .state_name(id)
+                                .is_some_and(|key| waters_cane(key, tags))
+                        })
+                    })
+                }
+                "cactus" => SIDES.iter().all(|side| {
+                    at(*side).is_none_or(|key| {
+                        !is_solid(key, tags) && parse_state_key(key).0 != "minecraft:lava"
+                    })
+                }),
+                _ => true,
+            };
+    }
     if is("half", "upper") {
         return below().is_none_or(|key| parse_state_key(key).0 == block);
     }
@@ -129,14 +164,53 @@ pub fn stays(
     }
 }
 
+const SIDES: [Face; 4] = [Face::North, Face::South, Face::West, Face::East];
+
+/// Whether a block beside its ground lets sugar cane grow.
+fn waters_cane(key: &str, tags: &BlockTags) -> bool {
+    let (block, props) = parse_state_key(key);
+    block == "minecraft:water"
+        || props.get("waterlogged") == Some(&"true")
+        || tags.contains("minecraft:supports_sugar_cane_adjacently", block)
+}
+
+/// Whether a plant that stands or hangs on more of itself has a hold; `None`
+/// for all other blocks. `at` gives the state next to it, if it is known.
+fn holds_climber<'a>(
+    name: &str,
+    at: &impl Fn(Face) -> Option<&'a str>,
+    tags: &BlockTags,
+) -> Option<bool> {
+    let next = |face: Face, itself: &str, or: &dyn Fn(&str) -> bool| {
+        at(face).is_none_or(|key| {
+            let block = parse_state_key(key).0;
+            block.strip_prefix("minecraft:").unwrap_or(block) == itself || or(key)
+        })
+    };
+    let tagged = |tag: &'static str| move |key: &str| tags.contains(tag, parse_state_key(key).0);
+    let whole = |face: Face| move |key: &str| holds(key, face, Grip::Whole, tags);
+    let (down, up) = (Face::Down, Face::Up);
+    Some(match name {
+        "sugar_cane" => next(down, name, &tagged("minecraft:supports_sugar_cane")),
+        "cactus" => next(down, name, &tagged("minecraft:supports_cactus")),
+        "cactus_flower" => next(down, "cactus", &|key| holds(key, up, Grip::Middle, tags)),
+        "bamboo" | "bamboo_sapling" => next(down, "bamboo", &tagged("minecraft:supports_bamboo")),
+        "kelp" | "kelp_plant" => next(down, "kelp_plant", &whole(up)),
+        "twisting_vines" | "twisting_vines_plant" => next(down, "twisting_vines_plant", &whole(up)),
+        "weeping_vines" | "weeping_vines_plant" => next(up, "weeping_vines_plant", &whole(down)),
+        "cave_vines" | "cave_vines_plant" => next(up, "cave_vines_plant", &whole(down)),
+        _ => return None,
+    })
+}
+
 /// The tag naming the ground a plant may stand on.
 fn plant_ground(block: &str, name: &str, tags: &BlockTags) -> Option<&'static str> {
     Some(match name {
         "wheat" | "carrots" | "potatoes" | "beetroots" | "torchflower_crop" | "pitcher_crop" => {
             "minecraft:supports_crops"
         }
-        "melon_stem" => "minecraft:supports_melon_stem",
-        "pumpkin_stem" => "minecraft:supports_pumpkin_stem",
+        "melon_stem" | "attached_melon_stem" => "minecraft:supports_melon_stem",
+        "pumpkin_stem" | "attached_pumpkin_stem" => "minecraft:supports_pumpkin_stem",
         "nether_wart" => "minecraft:supports_nether_wart",
         "azalea" | "flowering_azalea" => "minecraft:supports_azalea",
         "wither_rose" => "minecraft:supports_wither_rose",

@@ -26,6 +26,8 @@ use crate::world::Direction;
 use crate::worldgen::State;
 use crate::worldgen::blocks::StateSet;
 
+/// Ages a hanging propagule can have.
+const HANGING_AGES: i32 = 5;
 /// Vines below the first one of a hanging vine.
 const VINE_LENGTH: i32 = 4;
 /// Cocoa grows on this many of a trunk's lowest logs.
@@ -471,10 +473,23 @@ fn attach_to_leaves(
         }
         let open = (1..=empty).all(|n| growth.is_air(moved(leaf, dx * n, dy * n, dz * n)));
         if open && let Some(state) = growth.sample(block, at) {
+            let state = if dy < 0 { hung(growth, state) } else { state };
             growth.set(at, state);
             placed.push(at);
         }
     }
+}
+
+/// A mangrove propagule below leaves hangs there at any age, though the data
+/// names only its default state (seen on trees that the official server placed).
+/// Other blocks stay as they are.
+fn hung(growth: &mut Growth<'_, '_>, state: State) -> State {
+    let blocks = growth.region.blocks;
+    if blocks.property(state, "hanging").is_none() || blocks.property(state, "age").is_none() {
+        return state;
+    }
+    let age = growth.random.next_int_bounded(HANGING_AGES).to_string();
+    blocks.with(blocks.with(state, "hanging", "true"), "age", &age)
 }
 
 /// Leaf litter on the ground around the trunk.

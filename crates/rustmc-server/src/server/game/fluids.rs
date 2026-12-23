@@ -285,6 +285,14 @@ fn property<'a>(props: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
+/// Plants that always stand in still water.
+const WATER_PLANTS: [&str; 4] = [
+    "minecraft:kelp",
+    "minecraft:kelp_plant",
+    "minecraft:seagrass",
+    "minecraft:tall_seagrass",
+];
+
 /// Returns the fluid state represented by a block-state key, if any.
 pub fn fluid_state_of_name(key: &str) -> Option<FluidState> {
     let (base, props) = split_state(key);
@@ -292,7 +300,8 @@ pub fn fluid_state_of_name(key: &str) -> Option<FluidState> {
         "minecraft:water" => FluidKind::Water,
         "minecraft:lava" => FluidKind::Lava,
         _ => {
-            return (property(props, "waterlogged") == Some("true"))
+            let holds_water = property(props, "waterlogged") == Some("true");
+            return (holds_water || WATER_PLANTS.contains(&base))
                 .then(|| FluidState::source(FluidKind::Water));
         }
     };

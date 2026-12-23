@@ -1,7 +1,7 @@
 name: release
 # Tag pushes (v*) build portable release binaries and attach them to a DRAFT
-# GitHub Release. Nothing is published to end users until the owner reviews
-# and publishes the draft manually, per the project's release policy.
+# GitHub Release. Nothing is published to end users until the
+# draft was checked and is published by hand.
 on:
   push:
     tags: ['v*']

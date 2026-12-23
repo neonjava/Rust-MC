@@ -230,6 +230,12 @@ impl Game {
             MAIN_HAND => player.inventory.held_slot(),
             _ => OFF_HAND_SLOT,
         };
+        if self.tend(id, &action, slot, face) {
+            return Ok(());
+        }
+        let Some(player) = self.players.get(&id) else {
+            return Ok(());
+        };
         let held = player
             .inventory
             .get_slot(slot)
@@ -371,6 +377,7 @@ impl Game {
             if let Some(&(pos, _)) = edits.as_deref().and_then(<[_]>::first) {
                 // Does nothing unless it is a sign.
                 self.open_sign_editor(id, pos, true);
+                self.start_tip(pos);
             }
         }
         if placed

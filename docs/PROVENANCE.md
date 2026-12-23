@@ -4,7 +4,7 @@ RustMC core design and code are developed independently. Do not copy competing s
 
 | Item | Origin | Use and review |
 | --- | --- | --- |
-| RustMC architecture and M0 scaffold | Project requirements and independent design | Proposed; owner review pending |
+| RustMC architecture and M0 scaffold | Project requirements and independent design | In use |
 | Rust toolchain/Cargo | Rust project documentation | Build behavior; toolchain pinned |
 | `toml` crate and transitive dependencies | crates.io packages in `Cargo.lock` | Configuration parsing; locked license metadata reviewed below; advisory review pending |
 | `rustc-hash` 2.1.4 | [crate source](https://crates.io/crates/rustc-hash/2.1.4) | Faster hashing of internal, bounded world-coordinate caches only. Declares `Apache-2.0 OR MIT`; no protocol, identity, or unbounded user-input map uses it. |

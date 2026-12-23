@@ -9,7 +9,7 @@
 //! per-tick work limit (65,536 per queue), loaded-chunk guard, chunk NBT
 //! save/load/unload synchronization, neighbor scheduling from `set_block`,
 //! fluid tick execution, and falling-block tick execution.
-//! TODO: redstone, crops and other blocks that act on scheduled ticks.
+//! TODO: redstone and other blocks that act on scheduled ticks.
 //!
 //! Sources: minecraft.wiki `Tick#Scheduled tick` (ordering by trigger tick,
 //! priority and insertion order; 65,536 ticks per game tick limit; separate
@@ -38,6 +38,9 @@ pub const LAVA_OVERWORLD_TICK_DELAY: u64 = 30;
 pub const FALLING_BLOCK_DELAY: u64 = 2;
 /// Delay in game ticks before a dragon egg checks whether to fall (measured on 26.3).
 pub const DRAGON_EGG_DELAY: u64 = 5;
+
+/// Delay in game ticks before leaves measure how far they are from a trunk.
+pub const LEAVES_DELAY: u64 = 1;
 
 /// Six orthogonal neighbor offsets in vanilla's `NeighborUpdater.UPDATE_ORDER`
 /// (west, east, down, up, north, south).
@@ -325,8 +328,8 @@ pub fn fluid_tick_for_state(state_name: &str) -> Option<(&'static str, u64)> {
     }
 }
 
-/// Returns the block tick target and delay for a gravity-affected block-state
-/// key, if any.
+/// Returns the block tick target and delay for a block-state key that falls or
+/// measures its way to a trunk, if any.
 pub fn block_tick_for_state(state_name: &str) -> Option<(&str, u64)> {
     let base = state_name
         .split_once('[')
@@ -339,6 +342,9 @@ pub fn block_tick_for_state(state_name: &str) -> Option<(&str, u64)> {
         | "minecraft:chipped_anvil"
         | "minecraft:damaged_anvil" => Some((base, FALLING_BLOCK_DELAY)),
         "minecraft:dragon_egg" => Some((base, DRAGON_EGG_DELAY)),
+        _ if state_name.contains("distance=") && base != "minecraft:scaffolding" => {
+            Some((base, LEAVES_DELAY))
+        }
         _ if base.ends_with("_concrete_powder") => Some((base, FALLING_BLOCK_DELAY)),
         _ => None,
     }
@@ -443,6 +449,7 @@ impl Game {
     ) {
         self.drop_unsupported(pos);
         self.reshape_neighbours(pos);
+        self.mend_plants(pos);
         self.react_lava_with_water(pos);
         self.react_concrete_powder_with_water(pos);
         for (dx, dy, dz) in NEIGHBORS {
@@ -498,7 +505,14 @@ impl Game {
     }
 
     fn run_block_tick(&mut self, scheduled: ScheduledTick) {
-        self.tick_falling_block(scheduled.pos, &scheduled.target);
+        if self
+            .block_tags
+            .contains("minecraft:leaves", &scheduled.target)
+        {
+            self.measure_leaves(scheduled.pos);
+        } else {
+            self.tick_falling_block(scheduled.pos, &scheduled.target);
+        }
     }
 
     fn run_fluid_tick(&mut self, scheduled: ScheduledTick) {

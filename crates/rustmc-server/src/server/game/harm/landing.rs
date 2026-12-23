@@ -30,6 +30,7 @@ use super::{
     Exposure, GROUND_DEPTH, Hazard, STANDING, Shape, away_squared, cells, fluid_in, short,
 };
 use crate::server::connection::ConnectionId;
+use crate::server::join::GameMode;
 use crate::vanilla::feature::BlockTags;
 
 /// Blocks a player can fall without damage.
@@ -165,8 +166,14 @@ fn new_start<'a>(
     }
 }
 
-/// Follows the fall of a mob that moved `from` one place `to` another; the hit
-/// when it ends.
+/// How a fall ended.
+pub(super) struct Landing {
+    pub distance: f64,
+    pub hit: Option<(f32, Hazard)>,
+}
+
+/// Follows the fall of a mob that moved `from` one place `to` another, until
+/// it ends.
 pub(super) fn mob_fall<'a>(
     exposure: &mut Exposure,
     (from, to): ([f64; 3], [f64; 3]),
@@ -174,7 +181,7 @@ pub(super) fn mob_fall<'a>(
     shape: Shape,
     tags: &BlockTags,
     state_at: impl Fn(i32, i32, i32) -> Option<&'a str>,
-) -> Option<(f32, Hazard)> {
+) -> Option<Landing> {
     if from[1] <= to[1] && exposure.fall_distance(to[1]) <= 0.0 {
         exposure.reset_fall();
         return None;
@@ -184,7 +191,8 @@ pub(super) fn mob_fall<'a>(
         exposure.reset_fall();
     }
     let distance = exposure.moved(start.unwrap_or(from[1]), to[1], on_ground, true)?;
-    ground(to, shape.half_width, tags, state_at).damage(distance)
+    let hit = ground(to, shape.half_width, tags, state_at).damage(distance);
+    Some(Landing { distance, hit })
 }
 
 impl Game {
@@ -223,9 +231,13 @@ impl Game {
             new_start.unwrap_or(from[1]),
             to[1],
             on_ground,
-            takes_damage(player.game_mode),
+            player.game_mode != GameMode::Spectator && !player.flying,
         );
-        if let Some((damage, hazard)) = distance.and_then(|distance| ground.damage(distance)) {
+        let hurts = takes_damage(player.game_mode);
+        if let Some(distance) = distance {
+            self.trample(to, distance, None);
+        }
+        if hurts && let Some((damage, hazard)) = distance.and_then(|d| ground.damage(d)) {
             self.hurt_by_world(id, damage, hazard);
         }
     }

@@ -20,6 +20,7 @@ mod multiface;
 mod ore;
 mod patch;
 pub mod placement;
+pub mod planted;
 pub mod plants;
 pub mod predicate;
 pub mod provider;

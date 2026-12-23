@@ -288,15 +288,21 @@ impl Game {
                 state_at,
             ));
             let mut exposure = body.exposure;
-            let fall = mob_fall(
+            let landing = mob_fall(
                 &mut exposure,
                 (from, position),
                 body.on_ground,
                 shape,
                 &self.block_tags,
                 state_at,
-            )
-            .filter(|_| body.frailty.falls);
+            );
+            if let Some(landing) = &landing {
+                let room = 4.0 * shape.half_width * shape.half_width * shape.height;
+                self.trample(position, landing.distance, Some(room));
+            }
+            let fall = landing
+                .and_then(|landing| landing.hit)
+                .filter(|_| body.frailty.falls);
             if at.in_lava {
                 exposure.slow_fall(position[1]);
             }

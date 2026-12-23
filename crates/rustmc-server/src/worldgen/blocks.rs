@@ -661,7 +661,7 @@ const NON_FULL_ENDINGS: [&str; 24] = [
 ];
 
 /// Solid blocks that are not full opaque cubes, by exact name.
-const NON_FULL: [&str; 46] = [
+const NON_FULL: [&str; 48] = [
     "ice",
     "frosted_ice",
     "cobweb",
@@ -708,6 +708,8 @@ const NON_FULL: [&str; 46] = [
     "vault",
     "mangrove_roots",
     "decorated_pot",
+    "barrier",
+    "scaffolding",
 ];
 
 fn is_full_opaque(name: &str, key: &str) -> bool {

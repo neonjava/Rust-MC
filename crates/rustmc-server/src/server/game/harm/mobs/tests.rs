@@ -149,7 +149,9 @@ fn fall(height: f64, blocks: &[Cell]) -> f32 {
             |x, y, z| cells.get(&(x, y, z)).copied(),
         );
         if next == 0.0 {
-            return hit.map_or(0.0, |(damage, _)| damage);
+            return hit
+                .and_then(|landing| landing.hit)
+                .map_or(0.0, |(damage, _)| damage);
         }
         y = next;
     }

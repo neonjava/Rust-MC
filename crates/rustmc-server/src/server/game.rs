@@ -34,6 +34,7 @@ mod explosion;
 mod falling;
 mod fluids;
 mod furnaces;
+mod growing;
 mod harm;
 mod health;
 mod hunger;
@@ -57,6 +58,7 @@ mod world_spawn;
 mod xp;
 
 pub use chat::Sender;
+pub(in crate::server) use growing::{Growers, tree_names};
 pub use hunger::Difficulty;
 pub use players::PLAYER_ENTITY_TYPE;
 mod persist;
@@ -249,6 +251,9 @@ pub struct Game {
     animals: HashMap<i32, animals::Animal>,
     falling: BTreeMap<i32, falling::FallingBlock>,
     resting_heights: falling::heights::RestingHeights,
+    /// Which blocks grow as time passes, and which chunks do now.
+    growers: growing::Growers,
+    growing: growing::Growing,
     block_shapes: explosion::shapes::Shapes,
     ticks: ticks::ScheduledTicks,
     monsters: HashMap<i32, monsters::Monster>,
@@ -356,6 +361,8 @@ impl Game {
             animals: HashMap::new(),
             falling: BTreeMap::new(),
             resting_heights: Default::default(),
+            growers: growing::Growers::new(&source.tables),
+            growing: Default::default(),
             block_shapes: Default::default(),
             ticks: ticks::ScheduledTicks::default(),
             monsters: HashMap::new(),
@@ -774,6 +781,7 @@ impl Game {
         self.tick_digging();
         self.tick_using();
         self.tick_scheduled();
+        self.tick_growing();
         self.tick_falling();
         self.tick_sign_writers();
         self.tick_drops();

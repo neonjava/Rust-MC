@@ -131,6 +131,62 @@ impl Column {
         })
     }
 
+    /// The section that holds the height `y`, if it is in the world.
+    pub fn section_of(y: i32) -> Option<usize> {
+        Self::locate(y).map(|(section, _)| section)
+    }
+
+    /// One bit for each section that holds a state for which `wanted` holds.
+    pub fn sections_with(&self, wanted: impl Fn(u32) -> bool) -> u32 {
+        self.sections
+            .iter()
+            .enumerate()
+            .filter(|(_, section)| match section {
+                Section::Uniform(state) => wanted(*state),
+                Section::Mixed(cells) => cells.iter().any(|state| wanted(u32::from(*state))),
+            })
+            .fold(0, |bits, (section, _)| bits | 1 << section)
+    }
+
+    /// The block with this number in a section, which must exist, and where in
+    /// the world it is. Numbers past the last block start again.
+    pub fn cell_at(&self, section: usize, number: usize) -> ((i32, i32, i32), u32) {
+        let number = number % SECTION_CELLS;
+        let layer = CHUNK_SIDE * CHUNK_SIDE;
+        let at = (
+            self.x * CHUNK_SIDE as i32 + (number % CHUNK_SIDE) as i32,
+            OVERWORLD_MIN_Y + (section * SECTION_HEIGHT + number / layer) as i32,
+            self.z * CHUNK_SIDE as i32 + (number % layer / CHUNK_SIDE) as i32,
+        );
+        let state = match &self.sections[section] {
+            Section::Uniform(state) => *state,
+            Section::Mixed(cells) => u32::from(cells[number]),
+        };
+        (at, state)
+    }
+
+    /// Whether every block from local `x`, `z` and absolute `y` up is `open`.
+    pub fn is_open_above(&self, x: usize, y: i32, z: usize, open: impl Fn(u32) -> bool) -> bool {
+        let Some((first, row)) = Self::locate(y) else {
+            return y >= MAX_Y;
+        };
+        if x >= CHUNK_SIDE || z >= CHUNK_SIDE {
+            return false;
+        }
+        self.sections[first..]
+            .iter()
+            .enumerate()
+            .all(|(n, section)| {
+                let row = if n == 0 { row } else { 0 };
+                match section {
+                    Section::Uniform(state) => open(*state),
+                    Section::Mixed(cells) => {
+                        (row..SECTION_HEIGHT).all(|row| open(u32::from(cells[cell(x, row, z)])))
+                    }
+                }
+            })
+    }
+
     /// Sets one block and returns the previous state, or `None` when the
     /// position is outside the column.
     pub fn set(&mut self, x: usize, y: i32, z: usize, state: u32) -> Option<u32> {
@@ -182,6 +238,15 @@ impl Column {
             _ => Section::Mixed(cells.into()),
         };
         true
+    }
+
+    /// The biome at a block, by its network id.
+    pub fn biome_at(&self, x: i32, y: i32, z: i32) -> Option<u32> {
+        let layer = usize::try_from(y.checked_sub(crate::worldgen::MIN_Y)?).ok()? / 4;
+        let (x, z) = (x.rem_euclid(16) as usize / 4, z.rem_euclid(16) as usize / 4);
+        self.biomes
+            .get(crate::worldgen::chunk::biome_cell(x, layer, z))
+            .copied()
     }
 
     /// Every biome cell, in the chunk adapter's order.

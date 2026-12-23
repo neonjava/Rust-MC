@@ -90,8 +90,6 @@ const OPEN_FULL_BLOCKS: [&str; 2] = ["chorus_flower", "mangrove_roots"];
 const GROUND_DEPTH: f64 = 0.2;
 /// World Event: a block breaks, with its particles and sound.
 const EVENT_BLOCK_BREAKS: i32 = 2001;
-/// Water plants, which always hold water.
-const WATER_PLANTS: [&str; 4] = ["kelp", "kelp_plant", "seagrass", "tall_seagrass"];
 
 /// A way the world hurts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -268,9 +266,6 @@ fn suffocating_height(state: &str, tags: &BlockTags) -> Option<f64> {
 
 /// The kind of fluid in a cell and how far up the cell it stands.
 pub(super) fn fluid_in(state: &str) -> Option<(FluidKind, f64)> {
-    if WATER_PLANTS.contains(&short(state)) {
-        return Some((FluidKind::Water, 8.0 / FLUID_PARTS));
-    }
     // A bubble column is water that lets its swimmer breathe.
     let fluid = fluid_state_of_name(state)?;
     Some((fluid.kind, f64::from(fluid.amount) / FLUID_PARTS))

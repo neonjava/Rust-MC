@@ -17,6 +17,7 @@ fn start(workers: usize, deliver: impl Fn(Made) + Send + Sync + 'static) -> Engi
         workers,
         biome_id: &|_| Some(1),
         biome_count: 67,
+        planted: &[],
         block_entity_id: &|_| Some(1),
     };
     Engine::start(&settings, |_, _| Lookup::New, deliver).expect("engine")
@@ -99,6 +100,7 @@ fn official_worlds_have_the_same_blocks() {
             workers: 8,
             biome_id: &|_| Some(1),
             biome_count: 67,
+            planted: &[],
             block_entity_id: &|_| Some(1),
         };
         let engine = Engine::start(
@@ -198,6 +200,7 @@ fn new_worlds_spawn_where_the_official_server_puts_them() {
             workers: 1,
             biome_id: &|_| Some(1),
             biome_count: 67,
+            planted: &[],
             block_entity_id: &|_| Some(1),
         };
         let engine = Engine::start(&settings, |_, _| Lookup::New, |_| {}).expect("engine");

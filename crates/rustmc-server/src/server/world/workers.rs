@@ -33,6 +33,7 @@ use crate::storage::nbt::Tag;
 use crate::storage::world_files::StorageError;
 use crate::storage::world_files::WorldFiles;
 use crate::worldgen::BlockTable;
+use crate::worldgen::decorate::planted::Planted;
 use crate::worldgen::engine::{Engine, Lookup, Made, Saved, Settings};
 
 /// Requests that may wait for a worker before `request` reports the queue
@@ -147,6 +148,7 @@ impl ChunkWorkers {
                     .and_then(|id| u16::try_from(id).ok())
             },
             biome_count: tables.biome_count() as usize,
+            planted: &crate::server::game::tree_names(),
             block_entity_id: &|name| ids.block_entity_type_id(name),
         };
         let files = Arc::clone(&source);
@@ -184,6 +186,16 @@ impl ChunkWorkers {
             let _ = results.send(Event::ChunkReady(Box::new(ready)));
         };
         Engine::start(&settings, lookup, deliver).map(Self::Vanilla)
+    }
+
+    /// Trees and the like that can be placed by name, if the vanilla engine
+    /// runs.
+    pub fn planted(&self) -> Option<&Planted> {
+        match self {
+            #[cfg(test)]
+            Self::Flat(_) => None,
+            Self::Vanilla(engine) => Some(engine.planted()),
+        }
     }
 
     /// The block table of the vanilla engine, if that is what runs.

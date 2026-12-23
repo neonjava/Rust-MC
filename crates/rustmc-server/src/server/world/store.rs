@@ -15,11 +15,14 @@ use super::workers::{ChunkWorkers, encode};
 use crate::chunk_adapter::RegistryTables;
 use crate::java_packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
 use crate::net::framing::{Packet, Reused};
+use crate::server::game::Growers;
 use crate::server::world::view::chunk_of_block;
 use crate::storage::nbt::Tag;
 use crate::storage::signs::Sign;
+use crate::vanilla::random::RandomSource;
 use crate::worldgen::BlockTable;
 use crate::worldgen::chunk::CELLS;
+use crate::worldgen::decorate::planted::Planted;
 use crate::worldgen::encode::{EncodeScratch, encode as encode_lit};
 use crate::worldgen::light::{LightScratch, Shade, light_shades};
 
@@ -55,6 +58,8 @@ struct Stored {
     edited: bool,
     /// The packet's light is from before an edit in a chunk next to it.
     light_outdated: bool,
+    /// One bit for each section that may hold blocks that grow, once looked.
+    growing: Option<u32>,
 }
 
 /// The eight positions around a chunk.
@@ -92,6 +97,20 @@ impl Relight {
             solid: Shade::of(blocks, &vec![stone; CELLS]),
             blocks: Arc::clone(blocks),
         })
+    }
+
+    /// Whether two block states let through and give the same light, as the
+    /// ages of a crop do.
+    fn lights_the_same(&self, one: u32, other: u32) -> bool {
+        let light = |state: u32| {
+            let state = u16::try_from(state).ok()?;
+            Some((
+                self.blocks.opacity(state),
+                self.blocks.emission(state),
+                self.blocks.occlusion(state),
+            ))
+        };
+        light(one) == light(other)
     }
 
     fn packet(
@@ -208,6 +227,7 @@ impl ChunkStore {
             journal_only: false,
             edited: false,
             light_outdated: beside_edit,
+            growing: None,
         });
     }
 
@@ -291,6 +311,10 @@ impl ChunkStore {
             state,
         )?;
         if previous != state {
+            // It may be a plant now; one look too many does no harm.
+            if let (Some(growing), Some(section)) = (&mut stored.growing, Column::section_of(y)) {
+                *growing |= 1 << section;
+            }
             let name = |state| {
                 let key = self.tables.state_name(state)?;
                 Some(key.split('[').next().unwrap_or(key))
@@ -305,7 +329,12 @@ impl ChunkStore {
             } else {
                 stored.dirty = true;
             }
-            if self.relight.is_some() {
+            let lights_the_same = |relight: &Relight| relight.lights_the_same(previous, state);
+            if self
+                .relight
+                .as_ref()
+                .is_some_and(|relight| !lights_the_same(relight))
+            {
                 for near in around((x.div_euclid(16), z.div_euclid(16))) {
                     if let Some(stored) = self.columns.get_mut(&near) {
                         stored.light_outdated = true;
@@ -314,6 +343,60 @@ impl ChunkStore {
             }
         }
         Some(previous)
+    }
+
+    /// Picks `picks` random blocks in each section of a chunk and adds those
+    /// that grow to `picked`.
+    pub(in crate::server) fn pick_growing(
+        &mut self,
+        position: (i32, i32),
+        growers: &Growers,
+        picks: usize,
+        random: &mut RandomSource,
+        picked: &mut Vec<(i32, i32, i32)>,
+    ) {
+        let Some(stored) = self.columns.get_mut(&position) else {
+            return;
+        };
+        let column = &stored.column;
+        let mut sections = *stored
+            .growing
+            .get_or_insert_with(|| column.sections_with(|state| growers.grows(state)));
+        while sections != 0 {
+            let section = sections.trailing_zeros() as usize;
+            sections &= sections - 1;
+            for _ in 0..picks {
+                let (at, state) = column.cell_at(section, random.next_int() as usize);
+                if growers.grows(state) {
+                    picked.push(at);
+                }
+            }
+        }
+    }
+
+    /// Trees and the like that can be placed by name; missing in the flat world
+    /// of the tests.
+    pub fn planted(&self) -> Option<&Planted> {
+        self.workers.planted()
+    }
+
+    /// What blocks do to light; missing in the flat world of the tests.
+    pub fn light_blocks(&self) -> Option<&BlockTable> {
+        Some(&self.relight.as_ref()?.blocks)
+    }
+
+    /// Whether every block from `(x, y, z)` up to the top of the world is
+    /// `open`.
+    pub fn is_open_above(&self, x: i32, y: i32, z: i32, open: impl Fn(u32) -> bool) -> bool {
+        self.column((x.div_euclid(16), z.div_euclid(16)))
+            .is_some_and(|column| {
+                column.is_open_above(
+                    x.rem_euclid(16) as usize,
+                    y,
+                    z.rem_euclid(16) as usize,
+                    open,
+                )
+            })
     }
 
     pub fn block(&self, x: i32, y: i32, z: i32) -> Option<u32> {

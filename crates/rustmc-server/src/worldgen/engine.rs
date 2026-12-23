@@ -13,6 +13,7 @@ use std::thread;
 use super::blocks::{BlockTable, State};
 use super::chunk::{MIN_Y, TerrainChunk, column, without_sky};
 use super::decorate::Decorator;
+use super::decorate::planted::Planted;
 use super::encode::{EncodeScratch, encode};
 use super::light::{LightScratch, Shade, light_shades};
 use super::region::{Decoration, REGION_CHUNKS, Region, merge};
@@ -58,6 +59,8 @@ pub struct Settings<'a> {
     pub biome_id: &'a dyn Fn(&str) -> Option<u16>,
     pub biome_count: usize,
     /// Network numbers of block entity types by name.
+    /// Features to place by name later on, for trees that grow.
+    pub planted: &'a [&'static str],
     pub block_entity_id: &'a dyn Fn(&str) -> Option<u32>,
 }
 
@@ -143,6 +146,7 @@ struct Progress {
 struct Shared {
     terrain: Terrain,
     decorator: Decorator,
+    planted: Planted,
     seed: i64,
     biome_ids: Vec<u16>,
     biome_count: usize,
@@ -187,9 +191,16 @@ impl Engine {
             })
             .collect::<Result<_, _>>()?;
         let decorator = Decorator::load(settings.data, &terrain.blocks, &terrain.biomes.names)?;
+        let planted = Planted::load(
+            settings.data,
+            &terrain.blocks,
+            settings.planted,
+            terrain.biomes.names.iter().zip(&biome_ids),
+        )?;
         let shared = Arc::new(Shared {
             terrain,
             decorator,
+            planted,
             seed: settings.seed,
             biome_ids,
             biome_count: settings.biome_count,
@@ -211,6 +222,11 @@ impl Engine {
                 .map_err(|error| error.to_string())?;
         }
         Ok(engine)
+    }
+
+    /// The features that can be placed by name.
+    pub fn planted(&self) -> &Planted {
+        &self.shared.planted
     }
 
     pub fn blocks(&self) -> &Arc<BlockTable> {
