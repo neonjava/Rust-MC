@@ -610,7 +610,20 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
     send_held(&mut client, 2);
     // A blow in the same tick still counts as one with the item before.
     collect_for(&mut client, Duration::from_millis(100));
-    send_attack(&mut client, chicken_eid);
+    // The first chicken may have walked out of reach by now.
+    send_command(&mut client, &format!("summon chicken 2.0 {base_y} 0.5"));
+    let pkts = collect_until(&mut client, Duration::ZERO, |seen| {
+        has_described(seen, CHICKEN_TYPE, 1)
+    });
+    is_eating |= eats(&pkts, sheep_eid);
+    let new_chicken = pkts
+        .iter()
+        .filter(|p| p.id == play::clientbound::ADD_ENTITY)
+        .map(|p| parse_add_entity(&p.body))
+        .find(|(_, kind, _)| *kind == CHICKEN_TYPE)
+        .map(|(eid, _, _)| eid)
+        .expect("new chicken");
+    send_attack(&mut client, new_chicken);
     let pkts = collect_until(&mut client, Duration::from_millis(300), |seen| {
         !added_entities(seen, ITEM_TYPE).is_empty()
     });
