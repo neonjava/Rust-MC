@@ -201,7 +201,8 @@ fn views_that_overlap_tick_each_chunk_once() {
 #[test]
 fn a_chunk_at_the_edge_of_the_loaded_ones_waits() {
     let mut garden = Garden::new();
-    garden.lay(20, "minecraft:farmland[moisture=0]");
+    // As far as the chunk to the east, and no block outside the loaded ones.
+    garden.lay(16, "minecraft:farmland[moisture=0]");
     let mut picked_in = |chunk| {
         let mut picked = Vec::new();
         let game = &mut garden.game;
@@ -322,8 +323,10 @@ fn cane_and_cactus_stop_at_three_blocks() {
                 garden.tick((0, GROUND + y, 0));
             }
         }
+        // Not the flower on top of a cactus.
+        let block = format!("{name}[");
         let height = (1..6)
-            .take_while(|y| garden.at((0, GROUND + y, 0)).starts_with(name))
+            .take_while(|y| garden.at((0, GROUND + y, 0)).starts_with(&block))
             .count();
         assert!(height <= 3, "{name} is {height} high");
     }
