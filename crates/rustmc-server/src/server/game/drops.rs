@@ -292,6 +292,7 @@ impl Game {
             explosion,
             random: &mut self.random,
             neighbour: &neighbour,
+            death: None,
         })
     }
 

@@ -62,8 +62,10 @@ use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
+use crate::loot::{Context, Death, Loot};
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
+use crate::recipes::FurnaceKind;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
 use crate::server::world::column::MAX_Y;
@@ -76,6 +78,8 @@ const EXPLOSION_SEEN_WITHIN: f64 = 64.0;
 
 /// Ticks a monster stays angry at players after one hurt it.
 const PROVOKED_TICKS: u32 = 600;
+/// Ticks after a blow by a player in which its death counts as theirs.
+const REMEMBERED_TICKS: u32 = 100;
 /// How far monsters see who they look at.
 const LOOK_RANGE: f64 = 8.0;
 /// How near a place a monster is there.
@@ -240,11 +244,7 @@ impl Game {
             mob.velocity = knocked(mob.velocity, from, pos, force);
         }
         let source = Source::Creature { id: attacker, from };
-        let killed = self.hurt_monster(entity_id, damage, source) == Some(true);
-        if killed && by_player && self.game_rules.is_on(GameRule::MobDrops) {
-            let at = [pos[0], pos[1] + 0.5, pos[2]];
-            self.spawn_xp_orbs(at, HOSTILE_XP_REWARD);
-        }
+        self.hurt_monster(entity_id, damage, source);
         true
     }
 
@@ -279,6 +279,10 @@ impl Game {
         let killed = mob.health <= 0.0;
         let pos = mob.position;
         let kind = mob.kind;
+        let death = Death {
+            by_player: mob.provoked_ticks > PROVOKED_TICKS - REMEMBERED_TICKS,
+            burns: mob.exposure.is_burning(),
+        };
         if killed {
             mob.dying_ticks = Some(DEATH_REMOVE_TICKS);
             mob.swelling = false;
@@ -302,7 +306,7 @@ impl Game {
             let high = pitch(false, &mut self.random);
             self.play_monster_sound(pos, kind.death_sound(), 1.0, high);
             self.broadcast_monster_event(entity_id, ENTITY_EVENT_DEATH);
-            self.drop_monster_loot(kind, pos);
+            self.drop_monster_loot(kind, death, pos);
         } else if fresh {
             let high = pitch(false, &mut self.random);
             self.play_monster_sound(pos, kind.hurt_sound(), 1.0, high);
@@ -717,34 +721,50 @@ impl Game {
         }
     }
 
-    fn drop_monster_loot(&mut self, kind: MonsterKind, pos: [f64; 3]) {
+    /// What a monster leaves that died at `pos`.
+    fn drop_monster_loot(&mut self, kind: MonsterKind, death: Death, pos: [f64; 3]) {
         if !self.game_rules.is_on(GameRule::MobDrops) {
             return;
         }
-        let drop_pos = [pos[0], pos[1] + 0.5, pos[2]];
-        let items: &[(&str, u16)] = match kind {
-            MonsterKind::Zombie => &[(
-                "minecraft:rotten_flesh",
-                (self.random.next_int() % 3) as u16,
-            )],
-            MonsterKind::Skeleton => &[
-                ("minecraft:bone", (self.random.next_int() % 3) as u16),
-                ("minecraft:arrow", (self.random.next_int() % 3) as u16),
-            ],
-            MonsterKind::Spider => &[
-                ("minecraft:string", (self.random.next_int() % 3) as u16),
-                ("minecraft:spider_eye", (self.random.next_int() % 2) as u16),
-            ],
-            MonsterKind::Creeper => &[("minecraft:gunpowder", (self.random.next_int() % 3) as u16)],
+        let at = [pos[0], pos[1] + 0.5, pos[2]];
+        if death.by_player {
+            self.spawn_xp_orbs(at, HOSTILE_XP_REWARD);
+        }
+        let tables = self.loot.as_ref();
+        let Some(table) = tables.and_then(|tables| tables.entity(kind.entity_id_name())) else {
+            return;
         };
-        for &(item, count) in items {
-            if count == 0 {
-                continue;
+        for drop in table.roll_drops(&mut Context::of_death(death, &mut self.random)) {
+            if let Some(stack) = self.stack_of(drop) {
+                self.spawn_entity_drop(stack, at);
             }
-            let max_stack = self.items.max_stack(item).unwrap_or(64);
-            if let Ok(stack) = ItemStack::try_new(item, count, max_stack) {
-                self.spawn_entity_drop(stack, drop_pos);
+        }
+        if kind == MonsterKind::Skeleton
+            && death.by_player
+            && let Some(bow) = self.dropped_bow()
+        {
+            self.spawn_entity_drop(bow, at);
+        }
+    }
+
+    /// The item that `drop` stands for.
+    fn stack_of(&self, drop: Loot) -> Option<ItemStack> {
+        let smelted = self
+            .recipes
+            .as_ref()
+            .filter(|_| drop.is_smelted)
+            .and_then(|recipes| recipes.smelt(FurnaceKind::Furnace, &drop.item))
+            .map(|recipe| recipe.result_id.clone());
+        let item = smelted.unwrap_or(drop.item);
+        let max = self.items.max_stack(&item)?;
+        let count = u16::try_from(drop.count).ok()?.min(max);
+        let stack = ItemStack::try_new(item, count, max).ok()?;
+        match drop.potion {
+            Some(potion) => {
+                let components = stack.components().clone().with_potion(potion).ok()?;
+                stack.with_components(components).ok()
             }
+            None => Some(stack),
         }
     }
 
@@ -837,3 +857,6 @@ impl Game {
         self.play_sound(SoundSource::Hostile, pos, sound, volume, pitch);
     }
 }
+
+#[cfg(test)]
+mod tests;

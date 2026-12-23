@@ -161,16 +161,24 @@ pub fn run(
         .join("loot_table")
         .is_dir()
     {
-        Some(
-            crate::loot::LootTables::load(&config.loot_data)
-                .map_err(|error| ServerError::Registry(error.to_string()))?,
-        )
+        let tables = crate::loot::LootTables::load(&config.loot_data)
+            .map_err(|error| ServerError::Registry(error.to_string()))?;
+        if !tables.knows_mobs() {
+            log::event(
+                "mob_loot_tables_missing",
+                &[
+                    ("path", &config.loot_data.display()),
+                    ("effect", &"monsters drop nothing"),
+                ],
+            );
+        }
+        Some(tables)
     } else {
         log::event(
             "loot_tables_missing",
             &[
                 ("path", &config.loot_data.display()),
-                ("effect", &"blocks drop nothing"),
+                ("effect", &"blocks and monsters drop nothing"),
             ],
         );
         None

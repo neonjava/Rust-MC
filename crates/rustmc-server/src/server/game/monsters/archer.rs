@@ -3,11 +3,13 @@
 //! Why: the drawn bow is the only warning players get, and clients show it only
 //! when they are told.
 //! Done: when the bow goes up and down, the time between shots, who is seen,
-//! where the arrow is aimed, how far it strays and how much it hurts.
+//! where the arrow is aimed, how far it strays and how much it hurts; the worn
+//! bow it sometimes leaves.
 //! TODO: walking around the target while aiming, and tipped or enchanted
 //! arrows. Skeletons still notice players behind walls; they only do not shoot.
 //!
-//! Sources: 325 shots at three difficulties, and targets that hide, on the
+//! Sources: 325 shots at three difficulties, targets that hide, and the bows of
+//! 2,450 skeletons on the
 //! official Java 26.3 server (docs/provenance/animals-and-monsters.md).
 
 use super::Monster;
@@ -19,6 +21,7 @@ use crate::server::game::blocks::PLAYER_HEIGHT;
 use crate::server::game::combat::Difficulty;
 use crate::server::game::reach::eye_position;
 use crate::storage::arrows::{ARROW, Pickup};
+use crate::vanilla::random::RandomSource;
 
 /// Furthest distance in blocks at which the bow goes up.
 const RANGE: f64 = 15.0;
@@ -39,6 +42,11 @@ const DAMAGE: f64 = 2.0;
 const DAMAGE_PER_DIFFICULTY: f64 = 0.11;
 const DAMAGE_CHANCE: f64 = 0.574;
 
+/// The bow a skeleton holds.
+const BOW: &str = "minecraft:bow";
+/// The chance that a skeleton killed by a player leaves its bow.
+const BOW_CHANCE: f32 = 0.085;
+
 /// Ticks from a shot to raising the bow again.
 fn rest_ticks(difficulty: Difficulty) -> u32 {
     match difficulty {
@@ -50,6 +58,13 @@ fn rest_ticks(difficulty: Difficulty) -> u32 {
 /// How inaccurate skeletons are: 10 steps on Easy, 6 on Normal, 2 on Hard.
 fn inaccuracy(difficulty: Difficulty) -> f64 {
     14.0 - 4.0 * f64::from(difficulty.id())
+}
+
+/// How much is left of a dropped bow that lasts `most` uses: a random part of
+/// a random part, so most are nearly broken.
+fn left_of_bow(most: u32, random: &mut RandomSource) -> u32 {
+    let at_most = random.next_int_bounded(most.max(1));
+    random.next_int_bounded(at_most + 1)
 }
 
 impl Monster {
@@ -84,6 +99,18 @@ impl Monster {
 }
 
 impl Game {
+    /// The worn bow that a skeleton killed by a player sometimes leaves.
+    pub(super) fn dropped_bow(&mut self) -> Option<ItemStack> {
+        if self.random.next_float() >= BOW_CHANCE {
+            return None;
+        }
+        let most = self.items.max_damage(BOW)?;
+        let wear = most - left_of_bow(most, &mut self.random);
+        let bow = ItemStack::try_new(BOW, 1, self.items.max_stack(BOW)?).ok()?;
+        let worn = bow.components().clone().with_damage(wear);
+        bow.with_components(worn).ok()
+    }
+
     /// Lets a skeleton aim at a player `distance` blocks away. Returns its
     /// arrow when it shoots.
     pub(super) fn aim_bow(
@@ -202,5 +229,19 @@ mod tests {
         assert!((y / z - (0.6 - 1.64 + 1.6) / 8.0).abs() < 1e-12);
         assert!((y.hypot(z) - 1.0).abs() < 1e-12);
         assert_eq!(aim([1.0; 3], [1.0; 3]), [0.0; 3]);
+    }
+
+    #[test]
+    fn dropped_bows_are_mostly_worn_out() {
+        const USES: u32 = 384;
+        let mut random = RandomSource::from_world_seed(5);
+        let mut left: Vec<u32> = (0..10_000)
+            .map(|_| left_of_bow(USES, &mut random))
+            .collect();
+        left.sort_unstable();
+        // Half of 200 bows of the official server had 74 uses or fewer left.
+        assert!((60..85).contains(&left[5_000]), "{}", left[5_000]);
+        assert!(left[9_999] < USES && left[0] == 0);
+        assert_eq!(left_of_bow(0, &mut random), 0);
     }
 }

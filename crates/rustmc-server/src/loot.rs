@@ -1,5 +1,5 @@
-//! Block loot tables: what a broken block drops, from the official 26.3
-//! data.
+//! Loot tables: what a broken block or a dead mob drops, from the official
+//! 26.3 data.
 //!
 //! Why: drops differ per block, per tool (Silk Touch, shears, Fortune) and
 //! per block state; vanilla defines all of it in data, so RustMC evaluates
@@ -12,7 +12,11 @@
 //! `random_chance`, `inverted`, `any_of`, `all_of` and `entity_properties`
 //! conditions; `set_count`, `limit_count`, `apply_bonus` (all three
 //! formulas) and `explosion_decay` modifiers; constant, uniform and binomial
-//! numbers.
+//! numbers. For mobs also weighted entries, tables inside tables,
+//! `killed_by_player`, `random_chance_with_enchanted_bonus`, whether the mob
+//! burns, `furnace_smelt` and `set_potion`.
+//! TODO: what a mob rides, who killed it, its colour and size: such entries
+//! drop nothing. Looting adds nothing yet (`enchanted_count_increase`).
 //! TODO: `copy_components` and `copy_state` (block-entity data and states
 //! copied into the item) are skipped, so such drops are plain items; the
 //! `dynamic` entry (block-entity contents) drops nothing (though its conditions
@@ -20,7 +24,7 @@
 //! `server::game::digging` before rolling the table.
 //!
 //! Sources: minecraft.wiki `Loot table`, `Predicate` and `Item modifier`;
-//! the official data in `data/minecraft/loot_table/blocks`,
+//! the official data in `data/minecraft/loot_table/blocks` and `entities`,
 //! `data/minecraft/predicate` and `data/minecraft/tags/item`.
 
 mod load;
@@ -96,6 +100,12 @@ pub enum Condition {
     RandomChance(f32),
     /// An entity is breaking the block.
     EntityPresent,
+    /// A player hurt the mob shortly before it died.
+    KilledByPlayer,
+    /// The mob burns.
+    VictimBurns,
+    /// About something RustMC does not know of a mob yet: never true.
+    Unknown,
     Inverted(Box<Condition>),
     AnyOf(Vec<Condition>),
     AllOf(Vec<Condition>),
@@ -117,13 +127,17 @@ pub enum Modifier {
         formula: Bonus,
     },
     ExplosionDecay,
+    /// Turns the item into what a furnace makes of it.
+    Smelt,
+    /// Fills an arrow or a bottle with this potion.
+    SetPotion(String),
     /// A modifier with its own conditions.
     Conditional {
         conditions: Vec<Condition>,
         modifier: Box<Modifier>,
     },
     /// Copies data RustMC does not model yet (`copy_components`,
-    /// `copy_state`); the item is dropped without it.
+    /// `copy_state`), or needs Looting; the item is dropped without it.
     Skipped,
 }
 
@@ -152,6 +166,11 @@ pub enum Entry {
     /// conditions still gate whether `alternatives` falls through to a
     /// following child (as in `decorated_pot`).
     Dynamic { conditions: Vec<Condition> },
+    /// Another table.
+    Table {
+        table: Table,
+        conditions: Vec<Condition>,
+    },
 }
 
 /// A pool: some rolls, each choosing among entries.
@@ -159,10 +178,11 @@ pub enum Entry {
 pub struct Pool {
     pub rolls: Number,
     pub conditions: Vec<Condition>,
-    pub entries: Vec<Entry>,
+    /// Each with its weight.
+    pub entries: Vec<(u32, Entry)>,
 }
 
-/// A block's loot table.
+/// The loot table of a block or a mob.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Table {
     pub pools: Vec<Pool>,
@@ -172,6 +192,23 @@ pub struct Table {
 pub type BlockState = (String, BTreeMap<String, String>);
 /// Looks up the block at an offset from the broken one.
 pub type Neighbour<'a> = dyn Fn((i32, i32, i32)) -> Option<BlockState> + 'a;
+
+/// How a mob died.
+#[derive(Debug, Clone, Copy)]
+pub struct Death {
+    pub by_player: bool,
+    pub burns: bool,
+}
+
+/// Items that a table drops.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Loot {
+    pub item: String,
+    pub count: u32,
+    pub potion: Option<String>,
+    /// Whether it is what a furnace makes of `item`.
+    pub is_smelted: bool,
+}
 
 /// What a drop depends on.
 pub struct Context<'a> {
@@ -188,6 +225,27 @@ pub struct Context<'a> {
     pub random: &'a mut RandomSource,
     /// The name and state of the block at an offset from the broken one.
     pub neighbour: &'a Neighbour<'a>,
+    /// How the mob died, if this is not about a block.
+    pub death: Option<Death>,
+}
+
+/// No block has properties here.
+static NO_STATE: BTreeMap<String, String> = BTreeMap::new();
+
+impl<'a> Context<'a> {
+    /// For what a mob leaves.
+    pub fn of_death(death: Death, random: &'a mut RandomSource) -> Self {
+        Self {
+            block: "",
+            state: &NO_STATE,
+            tool: None,
+            by_entity: false,
+            explosion: None,
+            random,
+            neighbour: &|_| None,
+            death: Some(death),
+        }
+    }
 }
 
 impl Context<'_> {
@@ -210,6 +268,9 @@ impl Condition {
         match self {
             Self::SurvivesExplosion => context.survives_explosion(),
             Self::EntityPresent => context.by_entity,
+            Self::KilledByPlayer => context.death.is_some_and(|death| death.by_player),
+            Self::VictimBurns => context.death.is_some_and(|death| death.burns),
+            Self::Unknown => false,
             Self::MatchBlock { block, state } => {
                 block == context.block
                     && state
@@ -264,7 +325,8 @@ fn all_pass(conditions: &[Condition], context: &mut Context<'_>) -> bool {
 }
 
 impl Modifier {
-    fn apply(&self, count: i32, context: &mut Context<'_>) -> i32 {
+    /// Changes `drop`, whose count is `count` so far, and returns the new count.
+    fn apply(&self, count: i32, drop: &mut Loot, context: &mut Context<'_>) -> i32 {
         match self {
             Self::SetCount { count: number, add } => {
                 let value = number.roll_int(context.random);
@@ -305,7 +367,7 @@ impl Modifier {
                 modifier,
             } => {
                 if all_pass(conditions, context) {
-                    modifier.apply(count, context)
+                    modifier.apply(count, drop, context)
                 } else {
                     count
                 }
@@ -313,68 +375,112 @@ impl Modifier {
             Self::ExplosionDecay => (0..count)
                 .map(|_| i32::from(context.survives_explosion()))
                 .sum(),
+            Self::Smelt => {
+                drop.is_smelted = true;
+                count
+            }
+            Self::SetPotion(potion) => {
+                drop.potion = Some(potion.clone());
+                count
+            }
             Self::Skipped => count,
         }
     }
 }
 
 impl Entry {
-    /// Adds this entry's drops; `false` when its conditions failed, which
-    /// lets `alternatives` try the next child.
-    fn expand(&self, context: &mut Context<'_>, drops: &mut Vec<(String, u32)>) -> bool {
+    fn conditions(&self) -> &[Condition] {
+        match self {
+            Self::Item { conditions, .. }
+            | Self::Alternatives { conditions, .. }
+            | Self::Dynamic { conditions }
+            | Self::Table { conditions, .. } => conditions,
+        }
+    }
+
+    /// Adds the drops of an entry whose conditions passed. `false` if none of its
+    /// children pass, which lets `alternatives` around it try the next one.
+    fn expand(&self, context: &mut Context<'_>, drops: &mut Vec<Loot>) -> bool {
         match self {
             Self::Item {
-                name,
-                conditions,
-                modifiers,
+                name, modifiers, ..
             } => {
-                if !all_pass(conditions, context) {
-                    return false;
-                }
-                let count = modifiers
-                    .iter()
-                    .fold(1, |count, modifier| modifier.apply(count, context));
+                let mut drop = Loot {
+                    item: name.clone(),
+                    ..Loot::default()
+                };
+                let count = modifiers.iter().fold(1, |count, modifier| {
+                    modifier.apply(count, &mut drop, context)
+                });
                 if let Ok(count) = u32::try_from(count)
                     && count > 0
                 {
-                    drops.push((name.clone(), count));
+                    drops.push(Loot { count, ..drop });
                 }
                 true
             }
-            Self::Alternatives {
-                children,
-                conditions,
-            } => {
-                if !all_pass(conditions, context) {
-                    return false;
-                }
-                children.iter().any(|child| child.expand(context, drops))
+            Self::Alternatives { children, .. } => children
+                .iter()
+                .any(|child| all_pass(child.conditions(), context) && child.expand(context, drops)),
+            Self::Dynamic { .. } => true,
+            Self::Table { table, .. } => {
+                table.roll_into(context, drops);
+                true
             }
-            Self::Dynamic { conditions } => all_pass(conditions, context),
         }
+    }
+}
+
+impl Pool {
+    /// One of the entries whose conditions pass, by weight.
+    fn choose(&self, context: &mut Context<'_>) -> Option<&Entry> {
+        let mut passing = Vec::new();
+        for (weight, entry) in &self.entries {
+            if all_pass(entry.conditions(), context) {
+                passing.push((*weight, entry));
+            }
+        }
+        if let [(_, only)] = passing[..] {
+            return Some(only);
+        }
+        let all: u32 = passing.iter().map(|(weight, _)| weight).sum();
+        if all == 0 {
+            return None;
+        }
+        let mut left = context.random.next_int_bounded(all);
+        passing.into_iter().find_map(|(weight, entry)| {
+            let is_it = left < weight;
+            left = left.saturating_sub(weight);
+            is_it.then_some(entry)
+        })
     }
 }
 
 impl Table {
     /// The items (name and count) this table drops in `context`.
     pub fn roll(&self, context: &mut Context<'_>) -> Vec<(String, u32)> {
+        let drops = self.roll_drops(context).into_iter();
+        drops.map(|drop| (drop.item, drop.count)).collect()
+    }
+
+    /// The same with all that is known of the items.
+    pub fn roll_drops(&self, context: &mut Context<'_>) -> Vec<Loot> {
         let mut drops = Vec::new();
+        self.roll_into(context, &mut drops);
+        drops
+    }
+
+    fn roll_into(&self, context: &mut Context<'_>, drops: &mut Vec<Loot>) {
         for pool in &self.pools {
             if !all_pass(&pool.conditions, context) {
                 continue;
             }
             for _ in 0..pool.rolls.roll_int(context.random).max(0) {
-                // Every 26.3 block pool has exactly one entry and no
-                // weights (the loader refuses anything else), so vanilla's
-                // weighted choice among passing entries is that entry.
-                for entry in &pool.entries {
-                    if entry.expand(context, &mut drops) {
-                        break;
-                    }
+                if let Some(entry) = pool.choose(context) {
+                    entry.expand(context, drops);
                 }
             }
         }
-        drops
     }
 }
 

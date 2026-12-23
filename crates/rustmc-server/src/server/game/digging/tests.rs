@@ -372,6 +372,7 @@ fn compare_all_blocks_by_hand_drops() {
                     explosion: None,
                     random: &mut random,
                     neighbour: &|_| None,
+                    death: None,
                 };
                 let rolled = table.roll(&mut ctx);
                 if rolled.is_empty() {

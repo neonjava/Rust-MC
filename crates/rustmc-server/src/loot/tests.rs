@@ -1,4 +1,4 @@
-//! Unit tests for block loot tables.
+//! Unit tests for loot tables.
 //!
 //! Why: drops should follow the official tables, also with Silk Touch and
 //! Fortune.
@@ -48,6 +48,7 @@ fn roll(
         explosion: None,
         random: &mut random,
         neighbour: &|_| None,
+        death: None,
     };
     tables.block(block).expect("block").roll(&mut context)
 }
@@ -120,6 +121,7 @@ fn an_explosion_leaves_one_drop_in_as_many_as_its_power() {
                 explosion,
                 random: &mut random,
                 neighbour: &|_| None,
+                death: None,
             };
             let drops = tables.block(block).expect("block").roll(&mut context);
             total += drops.iter().map(|(_, count)| count).sum::<u32>();
@@ -151,31 +153,106 @@ fn snow_drops_only_when_somebody_breaks_it() {
                 explosion: None,
                 random: &mut RandomSource::from_world_seed(1),
                 neighbour: &|_| None,
+                death: None,
             });
         assert_eq!(!drops.is_empty(), by_entity);
     }
 }
 
+/// What a mob with this table leaves in 4,000 deaths.
+fn deaths(json: &str, death: Death) -> BTreeMap<(String, Option<String>, bool), u32> {
+    let tables = LootTables::from_json("minecraft:mob", json).expect("table");
+    let table = tables.entity("minecraft:mob").expect("mob");
+    let mut random = RandomSource::from_world_seed(11);
+    let mut all = BTreeMap::new();
+    for _ in 0..4_000 {
+        for drop in table.roll_drops(&mut Context::of_death(death, &mut random)) {
+            *all.entry((drop.item, drop.potion, drop.is_smelted))
+                .or_default() += drop.count;
+        }
+    }
+    all
+}
+
+#[test]
+fn rare_drops_of_mobs_need_a_player_and_fire_bakes_potatoes() {
+    let zombie = r##"{"pools":[
+      {"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:rotten_flesh","modifier":[
+        {"type":"minecraft:set_count","count":{"type":"minecraft:uniform","min":0,"max":2}},
+        {"type":"minecraft:enchanted_count_increase","enchantment":"minecraft:looting","count":1}]}]},
+      {"rolls":1,"condition":{"type":"minecraft:all_of","terms":[{"type":"minecraft:killed_by_player"},
+        {"type":"minecraft:random_chance_with_enchanted_bonus","enchantment":"minecraft:looting","unenchanted_chance":0.3}]},
+       "entries":[{"type":"minecraft:item","name":"minecraft:carrot","weight":2},
+        {"type":"minecraft:item","name":"minecraft:potato","modifier":{"type":"minecraft:furnace_smelt","condition":
+         {"type":"minecraft:any_of","terms":[
+          {"type":"minecraft:entity_properties","entity":"this","predicate":{"minecraft:flags":{"is_on_fire":true}}},
+          {"type":"minecraft:entity_properties","entity":"direct_attacker","predicate":{"minecraft:equipment":{}}}]}}}]},
+      {"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:mushroom","condition":
+        {"type":"minecraft:entity_properties","entity":"this","predicate":{"minecraft:vehicle":{}}}}]}]}"##;
+    for (by_player, burns) in [(false, false), (true, false), (true, true)] {
+        let drops = deaths(zombie, Death { by_player, burns });
+        let count = |item: &str, smelted| {
+            let key = (format!("minecraft:{item}"), None, smelted);
+            drops.get(&key).copied().unwrap_or(0)
+        };
+        assert!((3_800..4_200).contains(&count("rotten_flesh", false)));
+        assert_eq!(count("mushroom", false), 0);
+        let (carrots, potatoes) = (count("carrot", false), count("potato", burns));
+        if by_player {
+            assert!((700..900).contains(&carrots), "{carrots}");
+            assert!((330..470).contains(&potatoes), "{potatoes}");
+        } else {
+            assert_eq!(carrots + potatoes, 0);
+        }
+        assert_eq!(count("potato", !burns), 0);
+    }
+}
+
+#[test]
+fn arrows_of_mobs_keep_their_potion() {
+    let stray = r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:tipped_arrow",
+      "modifier":{"type":"minecraft:set_potion","id":"minecraft:slowness"}}]}]}"#;
+    let death = Death {
+        by_player: false,
+        burns: false,
+    };
+    let slowness = Some("minecraft:slowness".to_owned());
+    let key = ("minecraft:tipped_arrow".to_owned(), slowness, false);
+    assert_eq!(deaths(stray, death), BTreeMap::from([(key, 4_000)]));
+}
+
+#[test]
+fn alternatives_without_a_match_let_the_next_one_try() {
+    let table = r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:alternatives","children":[
+      {"type":"minecraft:alternatives","children":[{"type":"minecraft:item","name":"minecraft:a",
+        "condition":{"type":"minecraft:killed_by_player"}}]},
+      {"type":"minecraft:item","name":"minecraft:b"}]}]}]}"#;
+    for (by_player, item) in [(true, "minecraft:a"), (false, "minecraft:b")] {
+        let burns = false;
+        let key = (item.to_owned(), None, false);
+        let all = deaths(table, Death { by_player, burns });
+        assert_eq!(all, BTreeMap::from([(key, 4_000)]));
+    }
+}
+
 #[test]
 fn unsupported_shapes_are_load_errors() {
-    let weighted = r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:a","weight":2}]}]}"#;
-    assert!(LootTables::from_json("minecraft:a", weighted).is_err());
-    let two = r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:a"},{"type":"minecraft:item","name":"minecraft:b"}]}]}"#;
-    assert!(LootTables::from_json("minecraft:a", two).is_err());
+    let heavy = r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:a","weight":4000000000}]}]}"#;
+    assert!(LootTables::from_json("minecraft:a", heavy).is_err());
     let unknown = r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:a","condition":{"type":"minecraft:weather_check"}}]}]}"#;
     assert!(LootTables::from_json("minecraft:a", unknown).is_err());
 }
 
-/// Every vanilla block table loads, and common blocks drop what they do in
-/// vanilla when broken by hand.
+/// Every vanilla table loads, and common blocks drop what they do in vanilla
+/// when broken by hand.
 #[test]
 #[ignore = "needs RUSTMC_VANILLA_DATA, the directory holding data/minecraft"]
-fn every_vanilla_block_table_loads() {
+fn every_vanilla_table_loads() {
     let root = std::path::PathBuf::from(
         std::env::var_os("RUSTMC_VANILLA_DATA").expect("set RUSTMC_VANILLA_DATA"),
     );
     let tables = LootTables::load(&root.join("data")).expect("load");
-    assert_eq!(tables.len(), 1_201);
+    assert_eq!(tables.len(), 1_201 + 93, "blocks and mobs");
     let state = BTreeMap::new();
     let hand = |block: &str| {
         let mut random = RandomSource::from_world_seed(7);
@@ -187,6 +264,7 @@ fn every_vanilla_block_table_loads() {
             explosion: None,
             random: &mut random,
             neighbour: &|_| None,
+            death: None,
         };
         tables.block(block).expect(block).roll(&mut context)
     };

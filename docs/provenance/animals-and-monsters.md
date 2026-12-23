@@ -95,6 +95,33 @@ the official Java 26.3 server: 80 arrows on Easy, 130 on Normal and 115 on Hard.
 
 How skeletons walk around their target is in [How mobs behave](mob-behaviour.md).
 
+## What monsters leave (24 December 2026)
+
+RustMC rolls `data/minecraft/loot_table/entities/<kind>.json`. A script killed
+300 monsters of each kind with single blows of a player and let 300 fall 70
+blocks, on the official 26.3 server and on RustMC, on Easy. Items that lay on
+the ground at the end, official / RustMC:
+
+| Kind | By a player | By the fall |
+| --- | --- | --- |
+| Zombie | flesh 284 / 253, iron 1 / 5, carrots 3 / 0, potatoes 3 / 6 | flesh 216 / 231 |
+| Skeleton | arrows 294 / 297, bones 279 / 273, bows 21 / 21 | arrows 216 / 231, bones 196 / 211 |
+| Spider | string 263 / 207, eyes 75 / 75 | string 257 / 256 |
+| Creeper | gunpowder 302 / 252 | gunpowder 201 / 196 |
+
+The player may pick up some that fall near, so the counts are a little below what
+the tables give; a test rolls a table of the same shape 4,000 times.
+
+**Bows.** 2,450 skeletons killed by a player on the official server left 200
+bows; RustMC uses 8.5 %, the chance on minecraft.wiki `Drops`. Their
+wear had a median of 310 of 384 uses, a tenth had 151 or less and a tenth 375 or
+more. A random part of a random part of the uses gives 313, 161 and 377, and the
+largest gap between the two distributions is 0.061 (0.096 would be suspicious at
+200 bows).
+
+Not done: Looting, music discs of creepers shot by skeletons, and what depends
+on riders or on armour and tools that monsters wear.
+
 ## Monsters going away (22 December 2026)
 
 Zombies, skeletons, creepers, spiders and husks were summoned at set distances

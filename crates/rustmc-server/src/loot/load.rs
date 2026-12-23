@@ -1,12 +1,13 @@
-//! Reading block loot tables, the predicates they reference and the item
+//! Reading the loot tables of blocks and mobs, the predicates they reference and the item
 //! tags their tool tests name, from the official data directory.
 //!
 //! Why: mistakes in the data should stop the start with a file name, not show
 //! up as missing drops in play.
 //!
-//! Anything the evaluator would not handle exactly (an unknown entry,
-//! condition or modifier type, weighted or multi-entry pools) is a load
-//! error naming the file, never a silent approximation.
+//! Anything the evaluator would not handle exactly in a block table (an unknown
+//! entry, condition or modifier type) is a load error naming the file, never a
+//! silent approximation. In tables of mobs, conditions about what RustMC does
+//! not know of a mob yet are read as `Condition::Unknown`, which is never true.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
@@ -35,49 +36,45 @@ impl fmt::Display for LootError {
     }
 }
 
-/// Every block loot table, by block name.
+/// The loot tables of blocks and mobs, by name.
 #[derive(Debug, Default)]
 pub struct LootTables {
     blocks: HashMap<String, Table>,
+    entities: HashMap<String, Table>,
 }
 
+/// The most tables inside one another; the official data needs one.
+const DEEPEST: usize = 4;
+
 impl LootTables {
-    /// Loads `<data>/minecraft/loot_table/blocks/*.json`, resolving
-    /// predicate references and item tags beside them.
+    /// Loads `<data>/minecraft/loot_table/{blocks,entities}/*.json`, resolving
+    /// predicate references, item tags and other tables beside them. Without
+    /// the folder of mobs, they have no tables.
     pub fn load(data: &Path) -> Result<Self, LootError> {
-        let root = data.join("minecraft");
-        let blocks_dir = root.join("loot_table").join("blocks");
         let mut loader = Loader {
-            root,
+            root: data.join("minecraft"),
             file: PathBuf::new(),
+            of_mobs: false,
+            depth: 0,
         };
-        let mut blocks = HashMap::new();
-        let entries = std::fs::read_dir(&blocks_dir)
-            .map_err(|error| LootError::Io(blocks_dir.clone(), error))?;
-        for entry in entries {
-            let path = entry
-                .map_err(|error| LootError::Io(blocks_dir.clone(), error))?
-                .path();
-            let Some(name) = path
-                .extension()
-                .filter(|extension| *extension == "json")
-                .and(path.file_stem())
-                .and_then(|stem| stem.to_str())
-                .map(|stem| format!("minecraft:{stem}"))
-            else {
-                continue;
-            };
-            loader.file = path.clone();
-            let value = loader.read(&path)?;
-            blocks.insert(name, loader.table(&value)?);
-        }
-        if blocks.is_empty() {
-            return Err(LootError::Invalid(
-                blocks_dir,
-                "no block loot tables".to_owned(),
-            ));
-        }
-        Ok(Self { blocks })
+        Ok(Self {
+            blocks: loader.folder("blocks")?,
+            entities: if data.join("minecraft/loot_table/entities").is_dir() {
+                loader.folder("entities")?
+            } else {
+                HashMap::new()
+            },
+        })
+    }
+
+    /// Whether there are tables of mobs.
+    pub fn knows_mobs(&self) -> bool {
+        !self.entities.is_empty()
+    }
+
+    /// What the mob `kind` (a `minecraft:` name) leaves.
+    pub fn entity(&self, kind: &str) -> Option<&Table> {
+        self.entities.get(kind)
     }
 
     /// The table of `block` (a `minecraft:` name), if it has one.
@@ -101,24 +98,27 @@ impl LootTables {
 
     /// Number of loaded tables.
     pub fn len(&self) -> usize {
-        self.blocks.len()
+        self.blocks.len() + self.entities.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.blocks.is_empty()
+        self.len() == 0
     }
 
-    /// A table set from parsed JSON, for tests.
+    /// A set with one table for a block or mob, from its JSON, for tests.
     #[cfg(test)]
     pub fn from_json(block: &str, json: &str) -> Result<Self, LootError> {
         let mut loader = Loader {
             root: PathBuf::new(),
             file: PathBuf::from(block),
+            of_mobs: true,
+            depth: 0,
         };
         let value: Value = serde_json::from_str(json)
             .map_err(|error| LootError::Invalid(PathBuf::from(block), error.to_string()))?;
         let table = loader.table(&value)?;
         Ok(Self {
+            entities: HashMap::from([(block.to_owned(), table.clone())]),
             blocks: HashMap::from([(block.to_owned(), table)]),
         })
     }
@@ -128,9 +128,54 @@ struct Loader {
     root: PathBuf,
     /// The table being read, for error messages.
     file: PathBuf,
+    /// Whether it is about mobs, of which RustMC does not know everything yet.
+    of_mobs: bool,
+    /// How many tables it is inside.
+    depth: usize,
 }
 
 impl Loader {
+    /// All tables of a folder, by name.
+    fn folder(&mut self, name: &str) -> Result<HashMap<String, Table>, LootError> {
+        self.of_mobs = name == "entities";
+        let folder = self.root.join("loot_table").join(name);
+        let failed = |error| LootError::Io(folder.clone(), error);
+        let mut tables = HashMap::new();
+        for entry in std::fs::read_dir(&folder).map_err(failed)? {
+            let path = entry.map_err(failed)?.path();
+            let Some(name) = path
+                .extension()
+                .filter(|extension| *extension == "json")
+                .and(path.file_stem())
+                .and_then(|stem| stem.to_str())
+                .map(|stem| format!("minecraft:{stem}"))
+            else {
+                continue;
+            };
+            self.file.clone_from(&path);
+            let value = self.read(&path)?;
+            tables.insert(name, self.table(&value)?);
+        }
+        if tables.is_empty() {
+            return Err(LootError::Invalid(folder, "no loot tables".to_owned()));
+        }
+        Ok(tables)
+    }
+
+    /// The table that `name` stands for, such as `minecraft:entities/sheep/red`.
+    fn table_named(&mut self, name: &str) -> Result<Table, LootError> {
+        if self.depth >= DEEPEST {
+            return Err(self.invalid("too many tables inside one another"));
+        }
+        let path = name.strip_prefix("minecraft:").unwrap_or(name);
+        let file = self.root.join("loot_table").join(format!("{path}.json"));
+        let value = self.read(&file)?;
+        self.depth += 1;
+        let table = self.table(&value);
+        self.depth -= 1;
+        table
+    }
+
     fn invalid(&self, what: impl Into<String>) -> LootError {
         LootError::Invalid(self.file.clone(), what.into())
     }
@@ -162,8 +207,8 @@ impl Loader {
             .get("entries")
             .and_then(Value::as_array)
             .ok_or_else(|| self.invalid("pool without entries"))?;
-        if entries.len() != 1 {
-            return Err(self.invalid("pools with several entries are not supported"));
+        if entries.is_empty() {
+            return Err(self.invalid("pool without entries"));
         }
         Ok(Pool {
             rolls: self.number(
@@ -174,14 +219,27 @@ impl Loader {
             conditions: self.conditions(value)?,
             entries: entries
                 .iter()
-                .map(|entry| self.entry(entry))
+                .map(|entry| Ok((self.weight(entry)?, self.entry(entry)?)))
                 .collect::<Result<_, _>>()?,
         })
     }
 
+    fn weight(&self, entry: &Value) -> Result<u32, LootError> {
+        /// More than any table has; the sum of many still fits.
+        const MOST: u64 = 1_000_000;
+        let Some(weight) = entry.get("weight") else {
+            return Ok(1);
+        };
+        weight
+            .as_u64()
+            .filter(|weight| *weight <= MOST)
+            .and_then(|weight| u32::try_from(weight).ok())
+            .ok_or_else(|| self.invalid("a weight is no number or too great"))
+    }
+
     fn entry(&mut self, value: &Value) -> Result<Entry, LootError> {
-        if value.get("weight").is_some() || value.get("quality").is_some() {
-            return Err(self.invalid("weighted entries are not supported"));
+        if value.get("quality").is_some() {
+            return Err(self.invalid("quality is not supported"));
         }
         match type_of(value) {
             Some("minecraft:item") => Ok(Entry::Item {
@@ -204,6 +262,21 @@ impl Loader {
                 conditions: self.conditions(value)?,
             }),
             Some("minecraft:dynamic") => Ok(Entry::Dynamic {
+                conditions: self.conditions(value)?,
+            }),
+            Some("minecraft:empty") => Ok(Entry::Dynamic {
+                conditions: self.conditions(value)?,
+            }),
+            Some("minecraft:loot_table") => Ok(Entry::Table {
+                table: match value.get("value") {
+                    Some(Value::String(name)) => self.table_named(name)?,
+                    Some(table) => self.table(table)?,
+                    None => return Err(self.invalid("loot_table entry without a table")),
+                },
+                conditions: self.conditions(value)?,
+            }),
+            // TODO: the music discs of creepers that a skeleton shot.
+            Some("minecraft:tag") if self.of_mobs => Ok(Entry::Dynamic {
                 conditions: self.conditions(value)?,
             }),
             other => Err(self.invalid(format!("unsupported entry type {other:?}"))),
@@ -315,6 +388,25 @@ impl Loader {
             {
                 Condition::EntityPresent
             }
+            Some("minecraft:killed_by_player") => Condition::KilledByPlayer,
+            // TODO: a better chance with Looting.
+            Some("minecraft:random_chance_with_enchanted_bonus") => Condition::RandomChance(
+                value
+                    .get("unenchanted_chance")
+                    .and_then(Value::as_f64)
+                    .ok_or_else(|| self.invalid("no chance without the enchantment"))?
+                    as f32,
+            ),
+            Some("minecraft:entity_properties") if self.of_mobs => {
+                let burning = serde_json::json!({ "minecraft:flags": { "is_on_fire": true } });
+                let is_victim = value.get("entity").and_then(Value::as_str) == Some("this");
+                if is_victim && value.get("predicate") == Some(&burning) {
+                    Condition::VictimBurns
+                } else {
+                    Condition::Unknown
+                }
+            }
+            Some("minecraft:damage_source_properties") if self.of_mobs => Condition::Unknown,
             other => return Err(self.invalid(format!("unsupported condition {other:?}"))),
         })
     }
@@ -489,7 +581,20 @@ impl Loader {
                 formula: self.bonus(value)?,
             },
             Some("minecraft:explosion_decay") => Modifier::ExplosionDecay,
-            Some("minecraft:copy_components" | "minecraft:copy_state") => Modifier::Skipped,
+            Some(
+                "minecraft:copy_components"
+                | "minecraft:copy_state"
+                | "minecraft:enchanted_count_increase"
+                | "minecraft:set_ominous_bottle_amplifier",
+            ) => Modifier::Skipped,
+            Some("minecraft:furnace_smelt") => Modifier::Smelt,
+            Some("minecraft:set_potion") => Modifier::SetPotion(
+                value
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| self.invalid("set_potion without a potion"))?
+                    .to_owned(),
+            ),
             other => return Err(self.invalid(format!("unsupported modifier {other:?}"))),
         };
         let conditions = self.conditions(value)?;
