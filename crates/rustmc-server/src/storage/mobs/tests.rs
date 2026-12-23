@@ -31,7 +31,7 @@ fn mobs_rustmc_cannot_show_or_move_are_not_read() {
     };
     assert!(with("NoAI", Tag::Byte(0)).is_some());
     assert_eq!(with("NoAI", Tag::Byte(1)), None);
-    assert_eq!(with("IsBaby", Tag::Byte(1)), None);
+    assert!(with("IsBaby", Tag::Byte(1)).is_some());
     let rider = compound(&[("id", Tag::String("minecraft:skeleton".to_owned()))]);
     assert_eq!(with("Passengers", Tag::List(vec![rider])), None);
     let mut dead = cow();

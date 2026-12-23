@@ -17,6 +17,7 @@
 mod wet;
 
 use super::Game;
+use super::fluids::FluidKind;
 use super::movement::room::{Blocks, Room, walls_in};
 use super::movement::{STEP, WorldBlocks};
 pub(super) use wet::Wet;
@@ -207,6 +208,13 @@ impl Game {
     pub(super) fn is_fluid_at(&self, position: [f64; 3]) -> bool {
         let [x, y, z] = position.map(|place| place.floor() as i32);
         self.fluid_at((x, y, z)).is_some()
+    }
+
+    /// Whether there is water at `position`.
+    pub(super) fn is_wet_at(&self, position: [f64; 3]) -> bool {
+        let [x, y, z] = position.map(|place| place.floor() as i32);
+        let fluid = self.fluid_at((x, y, z));
+        fluid.is_some_and(|fluid| fluid.kind == FluidKind::Water)
     }
 
     /// Moves a mob on by one tick among the blocks of the world.

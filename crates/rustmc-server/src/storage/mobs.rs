@@ -4,8 +4,8 @@
 //! on the official server.
 //! Done: what every mob has: place, speed, look, health and identity; all its
 //! other tags are kept and written back unchanged.
-//! TODO: mobs that ride or carry others, monsters that are young and mobs
-//! without a will of their own (`NoAI`) are not read, and stay in their files.
+//! TODO: mobs that ride or carry others and mobs without a will of their own
+//! (`NoAI`) are not read, and stay in their files.
 //!
 //! Sources: the files the official 26.3 server wrote for eight kinds of mobs
 //! (docs/provenance/saved-files.md).
@@ -93,7 +93,7 @@ impl SavedMob {
                 .and_then(Tag::as_i32)
                 .is_some_and(|set| set != 0)
         };
-        if is_set("NoAI") || is_set("IsBaby") || tags.contains_key("Passengers") {
+        if is_set("NoAI") || tags.contains_key("Passengers") {
             return None;
         }
         let health = match tag.get("Health")? {

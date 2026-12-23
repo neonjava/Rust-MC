@@ -19,13 +19,16 @@ use crate::protocol::entity_spawn::{
 use crate::server::connection::Outgoing;
 use crate::server::game::Game;
 use crate::server::game::combat::entity_motion_packet;
+use crate::server::game::effects::{Particle, SOLID};
 use crate::storage::arrows::SavedArrow;
 
-/// Entity data of an arrow: a byte whose first bit is the critical trail, and
-/// whether it is stuck.
+/// Entity data of an arrow: a byte whose first bit is the critical trail,
+/// whether it is stuck, and the colour of the swirls behind it.
 const FLAGS: u8 = 8;
 const IS_STUCK: u8 = 10;
+const COLOR: u8 = 11;
 const TYPE_BYTE: u8 = 0;
+const TYPE_VARINT: u8 = 1;
 const TYPE_BOOLEAN: u8 = 8;
 /// `Entity Position Sync` with a straight way.
 const PATH_LINEAR: u32 = 0;
@@ -57,6 +60,12 @@ fn data_packet(arrow: &Arrow) -> Packet {
     put_varint(arrow.entity_id as u32, &mut body);
     body.extend([FLAGS, TYPE_BYTE, u8::from(arrow.is.is_critical)]);
     body.extend([IS_STUCK, TYPE_BOOLEAN, u8::from(arrow.is.is_stuck)]);
+    if let Some((effect, _)) = arrow.effect
+        && let Particle::Swirl(color) = effect.particle()
+    {
+        body.extend([COLOR, TYPE_VARINT]);
+        put_varint(SOLID | color, &mut body);
+    }
     body.push(METADATA_TERMINATOR);
     Packet {
         id: clientbound::SET_ENTITY_DATA,
@@ -144,7 +153,7 @@ impl Game {
                     continue;
                 };
                 viewer.handle.send(Outgoing::Packet(spawn));
-                if arrow.is.is_critical || arrow.is.is_stuck {
+                if arrow.is.is_critical || arrow.is.is_stuck || arrow.effect.is_some() {
                     viewer.handle.send(Outgoing::Packet(data_packet(arrow)));
                 }
                 viewer.seen.insert(id);

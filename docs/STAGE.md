@@ -12,7 +12,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 | 3 | Inventory, health and saving | Done |
 | 4 | Doors, chests, stairs, water and lava | **In progress**: water, lava, falling blocks, connected fences and walls, and blocks that fall without support done; redstone is missing |
 | 5 | Crafting, furnaces, tools and hunger | **In progress**: crafting, furnaces, tools, hunger and experience done; enchanting and brewing are missing |
-| 6 | Animals, then monsters and fighting | Started: four animals and four monsters, and fighting them |
+| 6 | Animals, then monsters and fighting | Started: four animals and eleven monsters, and fighting them |
 | 7 | Villages and other structures | Planned |
 | 8 | The Nether, then the End | Planned |
 
@@ -66,6 +66,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [x] Furnaces, smokers and blast furnaces that keep smelting while nobody looks
 - [x] Hunger, eating and experience
 - [x] Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers, and fighting them
+- [x] Husks, zombie villagers, drowned, strays, bogged, parched, cave spiders and young zombies
 - [x] Crops, farmland, saplings and other plants that grow, with bone meal and hoes
 - [x] Bows with arrows you can collect again, and shields that stop blows, arrows and explosions
 - [x] Status effects of players, from food and commands

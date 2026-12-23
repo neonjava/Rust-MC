@@ -5,8 +5,7 @@
 //! Done: when the bow goes up and down, the time between shots, who is seen,
 //! where the arrow is aimed, how far it strays and how much it hurts; the worn
 //! bow it sometimes leaves.
-//! TODO: walking around the target while aiming, and tipped or enchanted
-//! arrows. Skeletons still notice players behind walls; they only do not shoot.
+//! TODO: enchanted bows. Skeletons still notice players behind walls; they only do not shoot.
 //!
 //! Sources: 325 shots at three difficulties, targets that hide, and the bows of
 //! 2,450 skeletons on the
@@ -47,14 +46,6 @@ const BOW: &str = "minecraft:bow";
 /// The chance that a skeleton killed by a player leaves its bow.
 const BOW_CHANCE: f32 = 0.085;
 
-/// Ticks from a shot to raising the bow again.
-fn rest_ticks(difficulty: Difficulty) -> u32 {
-    match difficulty {
-        Difficulty::Hard => 20,
-        _ => 40,
-    }
-}
-
 /// How inaccurate skeletons are: 10 steps on Easy, 6 on Normal, 2 on Hard.
 fn inaccuracy(difficulty: Difficulty) -> f64 {
     14.0 - 4.0 * f64::from(difficulty.id())
@@ -86,7 +77,11 @@ impl Monster {
                 return false;
             }
             self.lower_bow();
-            self.attack_cooldown = rest_ticks(difficulty);
+            let (hard, usual) = self.kind.bow().map_or((0, 0), |bow| bow.rest);
+            self.attack_cooldown = match difficulty {
+                Difficulty::Hard => hard,
+                _ => usual,
+            };
             return true;
         }
         if in_range && self.attack_cooldown == 0 && sees() {
@@ -122,8 +117,8 @@ impl Game {
         let player = self.players.get(&target)?;
         let feet = player.position;
         let player_eyes = eye_position(feet, player.sneaking);
-        let [x, y, z] = mob.position;
-        let eyes = [x, y + mob.kind.eye_height(), z];
+        let eyes = mob.eyes();
+        let [x, _, z] = eyes;
         let difficulty = self.difficulty;
         let shoots = mob.aim(distance <= RANGE, difficulty, || {
             self.is_line_free(eyes, player_eyes)
@@ -143,13 +138,14 @@ impl Game {
             shooter: Shooter {
                 entity_id: mob.entity_id,
                 uuid: mob.uuid,
-                name: "Skeleton".to_owned(),
+                name: mob.kind.display_name().to_owned(),
                 is_player: false,
             },
             from,
             velocity,
             damage,
             is_critical: false,
+            effect: mob.kind.bow().and_then(|bow| bow.effect),
             stack: ItemStack::try_new(ARROW, 1, self.items.max_stack(ARROW)?).ok()?,
             pickup: Pickup::Nobody,
         })

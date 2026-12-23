@@ -212,12 +212,12 @@ impl Game {
             (Target::Animal(*id), body)
         });
         let monsters = self.monsters.iter().map(|(id, monster)| {
-            let (half_width, height) = monster.kind.bounds();
+            let (half_width, height) = monster.bounds();
             let body = Body {
                 feet: monster.position,
                 width: half_width * 2.0,
                 height,
-                eye_height: monster.kind.eye_height(),
+                eye_height: monster.eye_height(),
             };
             (Target::Monster(*id), body)
         });

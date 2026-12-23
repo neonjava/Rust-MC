@@ -478,14 +478,20 @@ impl ChunkStore {
         )
     }
 
-    /// The air at a block.
-    pub fn climate(&self, pos: (i32, i32, i32)) -> Option<Air> {
+    /// The biome that counts for a block, by its network id.
+    pub fn biome(&self, pos: (i32, i32, i32)) -> Option<u32> {
         let (x, y, z) = self.workers.biome_source(pos);
         // The highest and lowest biomes go on above and below the world.
-        let biome = self
-            .column((x.div_euclid(16), z.div_euclid(16)))?
-            .biome_at(x, y.clamp(OVERWORLD_MIN_Y, MAX_Y - 1), z)?;
-        self.workers.air(biome, pos)
+        self.column((x.div_euclid(16), z.div_euclid(16)))?.biome_at(
+            x,
+            y.clamp(OVERWORLD_MIN_Y, MAX_Y - 1),
+            z,
+        )
+    }
+
+    /// The air at a block.
+    pub fn climate(&self, pos: (i32, i32, i32)) -> Option<Air> {
+        self.workers.air(self.biome(pos)?, pos)
     }
 
     pub fn block(&self, x: i32, y: i32, z: i32) -> Option<u32> {

@@ -1,229 +1,21 @@
-//! Species definitions, stats, sound tables, and `Monster` state for hostile
-//! Overworld monsters (`zombie`, `skeleton`, `spider`, `creeper`).
+//! One monster in the world: what it does now and how it stands.
 //!
-//! Why: separating species metadata and state from the AI tick loop keeps both
-//! files focused and well under the line-count limit.
-//! Done: `MonsterKind`, `MonsterTypeIds`, and `Monster`.
-//! TODO: mob variants (husk, stray, cave spider) and baby zombies.
+//! Why: the tick, the packets and the files of monsters all need the same state.
+//! What its kind is like is in `kinds`.
 //!
-//! Sources: entity type IDs (`zombie=154`, `skeleton=118`, `spider=127`,
-//! `creeper=32`) and sound names from Official Java 26.3
-//! `reports/registries.json`; bounds and damage values from minecraft.wiki.
+//! Sources: minecraft.wiki `Zombie`, `Skeleton`, `Spider` and `Creeper`.
 
 use std::collections::BTreeMap;
 
 use super::hunt::Hunt;
-use crate::server::ProtocolIds;
-use crate::server::game::combat::Difficulty;
+use super::kinds::MonsterKind;
+use super::turning::Turning;
+use super::villager::Villager;
 use crate::server::game::entity_files::ChunkPos;
-use crate::server::game::harm::{Exposure, Frailty, MobBody, Protection, Shape};
-use crate::server::game::mobs::{Mind, Pose, speed};
+use crate::server::game::harm::{Exposure, MobBody, Protection, Shape};
+use crate::server::game::mobs::{Mind, Pose};
 use crate::server::game::paths::{Dares, Route, Traveller, Walker};
 use crate::storage::nbt::Tag;
-
-/// Supported Overworld hostile monster species.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MonsterKind {
-    Zombie,
-    Skeleton,
-    Spider,
-    Creeper,
-}
-
-impl MonsterKind {
-    pub const ALL: [Self; 4] = [Self::Zombie, Self::Skeleton, Self::Spider, Self::Creeper];
-
-    pub fn display_name(self) -> &'static str {
-        match self {
-            Self::Zombie => "Zombie",
-            Self::Skeleton => "Skeleton",
-            Self::Spider => "Spider",
-            Self::Creeper => "Creeper",
-        }
-    }
-
-    /// Its name in the entity-type registry.
-    pub fn entity_id_name(self) -> &'static str {
-        match self {
-            Self::Zombie => "minecraft:zombie",
-            Self::Skeleton => "minecraft:skeleton",
-            Self::Spider => "minecraft:spider",
-            Self::Creeper => "minecraft:creeper",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<Self> {
-        let short = name.strip_prefix("minecraft:").unwrap_or(name);
-        match short {
-            "zombie" => Some(Self::Zombie),
-            "skeleton" => Some(Self::Skeleton),
-            "spider" => Some(Self::Spider),
-            "creeper" => Some(Self::Creeper),
-            _ => None,
-        }
-    }
-
-    pub fn from_spawn_egg(item: &str) -> Option<Self> {
-        match item {
-            "minecraft:zombie_spawn_egg" => Some(Self::Zombie),
-            "minecraft:skeleton_spawn_egg" => Some(Self::Skeleton),
-            "minecraft:spider_spawn_egg" => Some(Self::Spider),
-            "minecraft:creeper_spawn_egg" => Some(Self::Creeper),
-            _ => None,
-        }
-    }
-
-    pub fn max_health(self) -> f32 {
-        match self {
-            Self::Spider => 16.0,
-            Self::Zombie | Self::Skeleton | Self::Creeper => 20.0,
-        }
-    }
-
-    /// Whether it stays up in water. Others sink.
-    pub fn floats(self) -> bool {
-        !matches!(self, Self::Zombie | Self::Skeleton)
-    }
-
-    pub fn bounds(self) -> (f64, f64) {
-        match self {
-            Self::Zombie => (0.3, 1.95),
-            Self::Skeleton => (0.3, 1.99),
-            Self::Spider => (0.7, 0.9),
-            Self::Creeper => (0.3, 1.7),
-        }
-    }
-
-    /// Height of the eyes above the feet.
-    pub(in crate::server::game) fn eye_height(self) -> f64 {
-        match self {
-            Self::Zombie | Self::Skeleton => 1.74,
-            Self::Spider => 0.65,
-            Self::Creeper => 1.445,
-        }
-    }
-
-    /// Armor points it has without wearing any.
-    pub(super) fn armor(self) -> f32 {
-        match self {
-            Self::Zombie => 2.0,
-            Self::Skeleton | Self::Spider | Self::Creeper => 0.0,
-        }
-    }
-
-    pub(super) fn chase_range(self) -> f64 {
-        match self {
-            Self::Zombie => 35.0,
-            Self::Skeleton | Self::Spider | Self::Creeper => 16.0,
-        }
-    }
-
-    /// Blocks a tick, when it `hunts` and when it only wanders.
-    pub(super) fn pace(self, hunts: bool) -> f64 {
-        let (attribute, idle) = match self {
-            Self::Zombie => (0.23, 1.0),
-            Self::Skeleton => (0.25, 1.0),
-            Self::Spider => (0.3, 0.8),
-            Self::Creeper => (0.25, 0.8),
-        };
-        speed(attribute, if hunts { 1.0 } else { idle })
-    }
-
-    pub(super) fn melee_damage(self, difficulty: Difficulty) -> f32 {
-        match (self, difficulty) {
-            (_, Difficulty::Peaceful) => 0.0,
-            (Self::Zombie, Difficulty::Easy) => 2.5,
-            (Self::Zombie, Difficulty::Normal) => 3.0,
-            (Self::Zombie, Difficulty::Hard) => 4.5,
-            (Self::Spider, Difficulty::Easy | Difficulty::Normal) => 2.0,
-            (Self::Spider, Difficulty::Hard) => 3.0,
-            _ => 2.0,
-        }
-    }
-
-    fn frailty(self) -> Frailty {
-        let undead = matches!(self, Self::Zombie | Self::Skeleton);
-        Frailty {
-            falls: true,
-            drowns: !undead,
-            freezes: self != Self::Skeleton,
-            burns_in_sunlight: undead,
-        }
-    }
-
-    pub(super) fn ambient_sound(self) -> Option<&'static str> {
-        match self {
-            Self::Zombie => Some("minecraft:entity.zombie.ambient"),
-            Self::Skeleton => Some("minecraft:entity.skeleton.ambient"),
-            Self::Spider => Some("minecraft:entity.spider.ambient"),
-            Self::Creeper => None,
-        }
-    }
-
-    /// How its feet sound. Those of creepers sound like the ground.
-    pub(super) fn step_sound(self) -> Option<&'static str> {
-        match self {
-            Self::Zombie => Some("minecraft:entity.zombie.step"),
-            Self::Skeleton => Some("minecraft:entity.skeleton.step"),
-            Self::Spider => Some("minecraft:entity.spider.step"),
-            Self::Creeper => None,
-        }
-    }
-
-    pub(super) fn hurt_sound(self) -> &'static str {
-        match self {
-            Self::Zombie => "minecraft:entity.zombie.hurt",
-            Self::Skeleton => "minecraft:entity.skeleton.hurt",
-            Self::Spider => "minecraft:entity.spider.hurt",
-            Self::Creeper => "minecraft:entity.creeper.hurt",
-        }
-    }
-
-    pub(super) fn death_sound(self) -> &'static str {
-        match self {
-            Self::Zombie => "minecraft:entity.zombie.death",
-            Self::Skeleton => "minecraft:entity.skeleton.death",
-            Self::Spider => "minecraft:entity.spider.death",
-            Self::Creeper => "minecraft:entity.creeper.death",
-        }
-    }
-}
-
-/// Protocol entity-type IDs for hostile monsters resolved from `registries.json`.
-#[derive(Debug, Clone, Copy, Default)]
-pub(in crate::server::game) struct MonsterTypeIds {
-    pub zombie: Option<u32>,
-    pub skeleton: Option<u32>,
-    pub spider: Option<u32>,
-    pub creeper: Option<u32>,
-}
-
-impl MonsterTypeIds {
-    pub fn from_ids(ids: &ProtocolIds) -> Self {
-        Self {
-            zombie: ids.entity_type_id("minecraft:zombie"),
-            skeleton: ids.entity_type_id("minecraft:skeleton"),
-            spider: ids.entity_type_id("minecraft:spider"),
-            creeper: ids.entity_type_id("minecraft:creeper"),
-        }
-    }
-
-    pub fn get(&self, kind: MonsterKind) -> Option<u32> {
-        match kind {
-            MonsterKind::Zombie => self.zombie,
-            MonsterKind::Skeleton => self.skeleton,
-            MonsterKind::Spider => self.spider,
-            MonsterKind::Creeper => self.creeper,
-        }
-    }
-
-    pub fn any_registered(&self) -> bool {
-        self.zombie.is_some()
-            || self.skeleton.is_some()
-            || self.spider.is_some()
-            || self.creeper.is_some()
-    }
-}
 
 /// One live hostile monster entity in the world.
 #[derive(Debug, Clone)]
@@ -251,6 +43,14 @@ pub(in crate::server::game) struct Monster {
     pub fuse_ticks: u32,
     /// Whether lightning struck this creeper.
     pub is_charged: bool,
+    /// Whether somebody took the mushrooms of this bogged.
+    pub is_sheared: bool,
+    /// Whether it is a young one, which stays so.
+    pub is_young: bool,
+    /// What a zombie villager was.
+    pub villager: Option<Villager>,
+    /// How far it is on its way to become another kind.
+    pub turning: Turning,
     pub provoked_ticks: u32,
     pub hunt: Hunt,
     /// Whether it looks angry: a zombie raises its arms.
@@ -270,10 +70,31 @@ pub(in crate::server::game) struct Monster {
 }
 
 impl Monster {
+    /// Half its width, its height, and the height of its eyes.
+    fn size(&self) -> (f64, f64, f64) {
+        self.kind.size(self.is_young)
+    }
+
+    /// Height of its eyes above its feet.
+    pub fn eye_height(&self) -> f64 {
+        self.size().2
+    }
+
+    /// Half its width, and its height.
+    pub fn bounds(&self) -> (f64, f64) {
+        let (half_width, height, _) = self.size();
+        (half_width, height)
+    }
+
+    /// Blocks a tick, when it `hunts` and when it only wanders.
+    pub(super) fn pace(&self, hunts: bool) -> f64 {
+        self.kind.pace(hunts, self.is_young)
+    }
+
     /// It on its way somewhere at `speed`, down drops of up to `deepest`
     /// blocks. It looks no farther than `range`.
     pub(super) fn traveller(&self, speed: f64, deepest: i32, range: f64) -> Traveller {
-        let (half_width, height) = self.kind.bounds();
+        let (half_width, height) = self.bounds();
         Traveller {
             position: self.position,
             on_ground: self.on_ground,
@@ -289,14 +110,14 @@ impl Monster {
             },
             range,
             speed,
-            climbs: self.kind == MonsterKind::Spider,
+            climbs: self.kind.climbs(),
         }
     }
 
     /// Where its eyes are.
     pub(super) fn eyes(&self) -> [f64; 3] {
         let [x, y, z] = self.position;
-        [x, y + self.kind.eye_height(), z]
+        [x, y + self.eye_height(), z]
     }
 
     /// How it stands now, for those who see it.
@@ -318,13 +139,13 @@ impl Monster {
 
     /// The monster as the world finds it.
     pub(in crate::server::game) fn body(&self) -> MobBody {
-        let (half_width, height) = self.kind.bounds();
+        let (half_width, height) = self.bounds();
         MobBody {
             position: self.position,
             shape: Shape {
                 half_width,
                 height,
-                eye_height: self.kind.eye_height(),
+                eye_height: self.eye_height(),
             },
             on_ground: self.on_ground,
             frailty: self.kind.frailty(),
@@ -333,7 +154,7 @@ impl Monster {
     }
 
     pub(super) fn distance_sq_to_eye(&self, eye: [f64; 3]) -> f64 {
-        let (hw, h) = self.kind.bounds();
+        let (hw, h) = self.bounds();
         let cx = eye[0].clamp(self.position[0] - hw, self.position[0] + hw);
         let cy = eye[1].clamp(self.position[1], self.position[1] + h);
         let cz = eye[2].clamp(self.position[2] - hw, self.position[2] + hw);
@@ -363,6 +184,10 @@ impl Monster {
             bow_changed: false,
             fuse_ticks: 0,
             is_charged: false,
+            is_sheared: false,
+            is_young: false,
+            villager: None,
+            turning: Turning::default(),
             provoked_ticks: 0,
             hunt: Hunt::default(),
             is_angry: false,

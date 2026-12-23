@@ -95,6 +95,63 @@ the official Java 26.3 server: 80 arrows on Easy, 130 on Normal and 115 on Hard.
 
 How skeletons walk around their target is in [How mobs behave](mob-behaviour.md).
 
+## Relatives of zombies, skeletons and spiders (24 December 2026)
+
+Measured on the official 26.3 server with `/attribute`, `/data get entity`, hits, and
+the packets a client got; then the same scenes ran on RustMC.
+
+**Values.** What is not listed equals the zombie, skeleton or spider.
+
+| Kind | Health | Size (wide, high, eyes) | Burns by day | Else |
+| --- | --- | --- | --- | --- |
+| Husk | 20 | 0.6, 1.95, 1.74 | no | hunger for 140 ticks on Normal, 280 on Hard, none on Easy |
+| Zombie villager | 20 | 0.6, 1.95, 1.74 | yes | clothes by biome, random trade |
+| Drowned | 20 | 0.6, 1.95, 1.74 | yes | by day it hunts only players in water |
+| Stray | 20 | 0.6, 1.99, 1.74 | yes | arrows: slowness for 600 ticks |
+| Bogged | 16 | 0.6, 1.99, 1.74 | yes | arrows: poison for 100 ticks |
+| Parched | 16 | 0.6, 1.99, 1.74 | no | arrows: weakness for 600 ticks |
+| Cave spider | 12 | 0.7, 0.5, 0.45 | no | poison for 140 ticks on Normal, 300 on Hard, none on Easy |
+| Young zombies | 20 | 0.49, 0.98, 0.775 | as the grown | 1.5 times the speed; eyes of husks at 0.825, of zombie villagers at 0.67 |
+
+Skeletons and strays shoot every 60 ticks (40 on Hard), bogged and parched every 90
+(70 on Hard). Of 2,000 new zombies of the four kinds, 95
+were young on the official server; RustMC takes 5 %, the share on minecraft.wiki `Zombie`. Hunger follows
+minecraft.wiki `Husk` (revision 3949627) and the regional difficulty of `Difficulty`
+(revision 3943436). RustMC does not count how long players lived in a chunk, so its
+places get dangerous only with the age of the world and the moon.
+
+**Turning.** A zombie or husk with its eyes under water counts to 600 ticks, shakes for
+300, and becomes a drowned or a zombie. A skeleton in powder snow counts to 140, shakes
+for 300, and becomes a stray. Outside, both clocks start again, also while it shakes. The
+new monster has full health, stays young, keeps its things, and gets a new number and
+UUID. Seen by a client in one scene, in ticks:
+
+| | Official | RustMC |
+| --- | --- | --- |
+| Skeleton shakes, turns | 142, 443 | 140, 440 |
+| Zombie and husk shake | 600 | 600 |
+| Husk turns | 900 | 900 |
+
+The official zombie left the view of the client in that scene; in an earlier one it
+turned after the same time. The level events are 1040 (drowned), 1041 (zombie) and 1048
+(stray).
+
+**Entity data.** Index 16: young (zombies), sheared (bogged), turning (skeletons). 18:
+turning (zombies). 20 and 21: clothes, trade and level of a zombie villager, and whether
+they are final. The official server does not send the trade of one that wears the clothes
+of the plains, so clients show a random one; RustMC sends it.
+
+**Clothes.** In all 67 biomes: desert in badlands and deserts; jungle, savanna, swamp and
+taiga in biomes of these names, taiga also in windswept hills and forests; snow in frozen
+oceans and rivers, groves, ice spikes, frozen and jagged peaks and snowy biomes; plains
+in all others.
+
+**Shearing.** A bogged leaves two mushrooms, each brown or red, once. The shears lose one
+use.
+
+Not done: swimming and tridents of drowned, riders, cures, what monsters wear, breaking
+doors, zombies that call others.
+
 ## What monsters leave (24 December 2026)
 
 RustMC rolls `data/minecraft/loot_table/entities/<kind>.json`. A script killed

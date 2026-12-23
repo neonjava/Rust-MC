@@ -247,6 +247,7 @@ impl Game {
         let survival = player.game_mode == GameMode::Survival;
 
         let Some(animal) = self.animals.get(&packet.entity_id) else {
+            self.use_on_monster(id, slot, packet.entity_id);
             return Ok(());
         };
         if !animal.is_alive() || animal.distance_sq_to_eye(eye) > INTERACT_REACH * INTERACT_REACH {
@@ -821,7 +822,7 @@ impl Game {
         }
     }
 
-    fn drop_item_stack(&mut self, item: &str, count: u16, pos: [f64; 3]) {
+    pub(super) fn drop_item_stack(&mut self, item: &str, count: u16, pos: [f64; 3]) {
         if count == 0 {
             return;
         }

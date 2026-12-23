@@ -34,7 +34,7 @@ within the limits given.
 | Breaking, placing and using blocks | Tested, partial | No redstone; see PARITY.md for each kind of block |
 | Inventory, crafting, furnaces, chests | Tested, partial | No enchanting, brewing, anvils, grindstones, smithing or stonecutting |
 | Survival: health, hunger, tools, experience | Tested, partial | See PARITY.md |
-| Animals and monsters | Tested, partial | Eight kinds |
+| Animals and monsters | Tested, partial | Fifteen kinds |
 | Commands and chat | Tested, partial | [COMMANDS.md](COMMANDS.md) lists the commands; chat is not signed |
 | World files | Tested, partial | Overworld chunks, players, chests and furnaces in the official formats |
 

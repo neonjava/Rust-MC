@@ -12,9 +12,12 @@
 //! server, read as bytes; argument type ids from the official registries
 //! report.
 
+use super::animals::AnimalKind;
 use super::attributes::Operation;
 use super::commands::{MAX_EFFECT_SECONDS, required_level};
 use super::game_rules::{self, Kind};
+use super::lightning::LIGHTNING_BOLT;
+use super::monsters::MonsterKind;
 use crate::commands::MAX_GIVE_COUNT;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_string, put_varint};
@@ -113,6 +116,16 @@ struct Node {
 }
 
 /// A fixed word.
+/// Everything `/summon` knows, with and without `minecraft:`.
+fn summonable() -> Vec<Node> {
+    let animals = AnimalKind::ALL.map(AnimalKind::entity_id_name);
+    let monsters = MonsterKind::ALL.map(MonsterKind::entity_id_name);
+    let ids = animals.into_iter().chain(monsters).chain([LIGHTNING_BOLT]);
+    ids.flat_map(|id| [id.strip_prefix("minecraft:").unwrap_or(id), id])
+        .map(|name| word(name, vec![argument("pos", Parser::Location, vec![])]).or_end())
+        .collect()
+}
+
 fn word(name: &'static str, next: Vec<Node>) -> Node {
     Node {
         name,
@@ -223,7 +236,7 @@ fn game_rule() -> Node {
 
 /// Every command, in the order `help` lists them.
 fn all() -> Vec<Node> {
-    use Parser::{GameMode, Item, Location, Message, OnePlayer, Players, Profile, Time, Word};
+    use Parser::{GameMode, Item, Message, OnePlayer, Players, Profile, Time, Word};
     let time_of_day = ["day", "noon", "night", "midnight"].map(|name| word(name, vec![]));
     let questions = ["daytime", "gametime", "day"].map(|name| word(name, vec![]));
     let mut set: Vec<Node> = time_of_day.into();
@@ -278,37 +291,7 @@ fn all() -> Vec<Node> {
             ],
         )
         .or_end(),
-        word(
-            "summon",
-            vec![
-                word("cow", vec![argument("pos", Location, vec![])]).or_end(),
-                word("minecraft:cow", vec![argument("pos", Location, vec![])]).or_end(),
-                word("pig", vec![argument("pos", Location, vec![])]).or_end(),
-                word("minecraft:pig", vec![argument("pos", Location, vec![])]).or_end(),
-                word("sheep", vec![argument("pos", Location, vec![])]).or_end(),
-                word("minecraft:sheep", vec![argument("pos", Location, vec![])]).or_end(),
-                word("chicken", vec![argument("pos", Location, vec![])]).or_end(),
-                word("minecraft:chicken", vec![argument("pos", Location, vec![])]).or_end(),
-                word("zombie", vec![argument("pos", Location, vec![])]).or_end(),
-                word("minecraft:zombie", vec![argument("pos", Location, vec![])]).or_end(),
-                word("skeleton", vec![argument("pos", Location, vec![])]).or_end(),
-                word(
-                    "minecraft:skeleton",
-                    vec![argument("pos", Location, vec![])],
-                )
-                .or_end(),
-                word("spider", vec![argument("pos", Location, vec![])]).or_end(),
-                word("minecraft:spider", vec![argument("pos", Location, vec![])]).or_end(),
-                word("creeper", vec![argument("pos", Location, vec![])]).or_end(),
-                word("minecraft:creeper", vec![argument("pos", Location, vec![])]).or_end(),
-                word("lightning_bolt", vec![argument("pos", Location, vec![])]).or_end(),
-                word(
-                    "minecraft:lightning_bolt",
-                    vec![argument("pos", Location, vec![])],
-                )
-                .or_end(),
-            ],
-        ),
+        word("summon", summonable()),
         effect(),
         attribute(),
         word(

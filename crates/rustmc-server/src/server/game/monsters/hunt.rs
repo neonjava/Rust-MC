@@ -11,6 +11,7 @@
 //! Sources: ten hunts of each kind on the official 26.3 server
 //! (docs/provenance/mob-behaviour.md).
 
+use super::kinds::Family;
 use super::{Monster, MonsterKind, PROVOKED_TICKS};
 use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
@@ -73,7 +74,7 @@ pub(in crate::server::game) struct Hunt {
 
 impl Hunt {
     pub fn new(kind: MonsterKind) -> Self {
-        let look_in = if kind == MonsterKind::Skeleton {
+        let look_in = if kind.family() == Family::Skeleton {
             0
         } else {
             FIRST_LOOK
@@ -110,7 +111,7 @@ impl Prey {
 impl Monster {
     /// Whether it can hit a player whose feet are at `feet`.
     pub(super) fn reaches(&self, feet: [f64; 3]) -> bool {
-        let (half_width, height) = self.kind.bounds();
+        let (half_width, height) = self.bounds();
         let sideways = half_width + PLAYER_HALF_WIDTH + REACH;
         let [dx, dy, dz] = [0, 1, 2].map(|axis| feet[axis] - self.position[axis]);
         let level = -crate::server::game::blocks::PLAYER_HEIGHT..=height;
@@ -150,11 +151,11 @@ impl Monster {
     /// Whether those who see it see that it is angry now.
     pub(super) fn show_anger(&mut self) {
         let is_angry = self.hunt.target.is_some()
-            && match self.kind {
-                MonsterKind::Zombie => self.hunt.ticks >= ARMS_UP && self.attack_cooldown == 0,
-                MonsterKind::Skeleton => true,
-                MonsterKind::Spider => self.on_ground,
-                MonsterKind::Creeper => !self.swelling,
+            && match self.kind.family() {
+                Family::Zombie => self.hunt.ticks >= ARMS_UP && self.attack_cooldown == 0,
+                Family::Skeleton => true,
+                Family::Spider => self.on_ground,
+                Family::Creeper => !self.swelling,
             };
         self.meta_dirty |= is_angry != self.is_angry;
         self.is_angry = is_angry;
@@ -168,7 +169,7 @@ impl Monster {
 
     /// Lets a spider leap at its target. Returns whether it did.
     pub(super) fn leap(&mut self, prey: &Prey, random: &mut RandomSource) -> bool {
-        let is_spider = self.kind == MonsterKind::Spider;
+        let is_spider = self.kind.family() == Family::Spider;
         if !is_spider
             || !self.on_ground
             || !LEAP_FROM.contains(&prey.distance)
@@ -203,7 +204,16 @@ impl Game {
     ) -> Option<Prey> {
         let range = mob.kind.chase_range();
         // Spiders leave players alone by day unless one hurt them.
-        let hunts = mob.kind != MonsterKind::Spider || night || mob.provoked_ticks > 0;
+        let hunts = mob.kind.family() != Family::Spider || night || mob.provoked_ticks > 0;
+        // Drowned leave them alone by day unless they are in water.
+        let only_wet = mob.kind == MonsterKind::Drowned && !night && mob.provoked_ticks == 0;
+        let mut wet = Vec::new();
+        let players = if only_wet {
+            wet.extend(players.iter().filter(|(_, feet)| self.is_wet_at(*feet)));
+            &wet
+        } else {
+            players
+        };
         let near = |(id, feet): &(ConnectionId, [f64; 3])| {
             Some(Prey::of(*id, *feet, mob.position)).filter(|prey| prey.distance <= range)
         };

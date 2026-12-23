@@ -8,7 +8,7 @@
 //!
 //! Sources: the files the official 26.3 server wrote (docs/provenance/saved-files.md).
 
-use super::{Monster, MonsterKind};
+use super::Monster;
 use crate::server::game::entity_files::{ChunkPos, Kept};
 use crate::storage::mobs::SavedMob;
 use crate::storage::nbt::{Tag, compound};
@@ -18,6 +18,9 @@ use crate::storage::nbt::{Tag, compound};
 const EQUIPMENT: &str = "equipment";
 /// Whether a creeper is charged.
 pub(super) const POWERED: &str = "powered";
+/// Whether a zombie is young, and whether a bogged lost its mushrooms.
+pub(super) const YOUNG: &str = "IsBaby";
+pub(super) const SHEARED: &str = "sheared";
 
 impl Kept for Monster {
     fn uuid(&self) -> [u8; 16] {
@@ -33,9 +36,13 @@ impl Kept for Monster {
     }
 
     fn tag(&self) -> Option<Tag> {
-        if !self.is_alive() {
-            return None;
-        }
+        self.is_alive().then(|| self.saved().tag())
+    }
+}
+
+impl Monster {
+    /// It as it stands in a file.
+    pub(super) fn saved(&self) -> SavedMob {
         let mut mob = SavedMob::new(
             self.kind.entity_id_name(),
             self.uuid,
@@ -46,7 +53,7 @@ impl Kept for Monster {
         mob.placed.velocity = self.velocity;
         mob.placed.on_ground = self.on_ground;
         mob.pitch = self.pitch;
-        if self.kind == MonsterKind::Skeleton {
+        if self.kind.bow().is_some() {
             let bow = compound(&[
                 ("id", Tag::String("minecraft:bow".to_owned())),
                 ("count", Tag::Int(1)),
@@ -58,13 +65,18 @@ impl Kept for Monster {
         if self.is_charged {
             mob.other.insert(POWERED.to_owned(), Tag::Byte(1));
         }
+        if self.is_sheared {
+            mob.other.insert(SHEARED.to_owned(), Tag::Byte(1));
+        }
+        self.turning.write(self.kind, &mut mob.other);
         self.exposure.write(&mut mob.other, self.position[1]);
-        Some(mob.tag())
+        mob
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::MonsterKind;
     use super::*;
 
     #[test]

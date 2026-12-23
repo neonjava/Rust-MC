@@ -1,5 +1,5 @@
-//! Hostile monsters: zombie (`minecraft:zombie`), skeleton (`minecraft:skeleton`),
-//! spider (`minecraft:spider`), and creeper (`minecraft:creeper`) with
+//! Hostile monsters: zombies, skeletons, spiders with their relatives (`kinds`)
+//! and creepers, with
 //! chasing AI, melee & ranged bow attacks, spider wall climbing & daylight
 //! neutrality, undead sunlight burning, creeper fuse & block-breaking explosions,
 //! natural night spawning, despawning (`despawn`), and vanilla loot + XP drops.
@@ -17,7 +17,7 @@
 //! Kept in the world's entity files (`entity_files`). What the world does to
 //! them, sunlight among it: `harm::mobs`.
 //! Whom they hunt and how they come near: `hunt`.
-//! TODO: mob heads that charged creepers leave, spider jockeys, baby zombies, and cave
+//! TODO: mob heads that charged creepers leave, monsters that ride others, and cave
 //! block-light spawning during daytime.
 //!
 //! Sources: entity type IDs (`zombie=154`, `skeleton=118`, `spider=127`,
@@ -26,23 +26,33 @@
 //! and `entity.*` sound IDs measured live on Official Java 26.3
 //! (`docs/PROVENANCE.md`); minecraft.wiki `Zombie`, `Skeleton`, `Spider`, `Creeper`.
 
+mod afflict;
 mod archer;
 mod despawn;
 mod hunt;
+mod kinds;
 mod packets;
 mod persist;
+mod shearing;
 mod species;
+mod turning;
+mod villager;
 
 use super::game_rules::GameRule;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use afflict::effect_of_hit;
 use hunt::Hunt;
+use kinds::Family;
+pub use kinds::MonsterKind;
+pub(super) use kinds::MonsterTypeIds;
 use packets::{
     ExplodeIds, explode_packet, monster_metadata_packet, monster_spawn_packets, remove_entity,
 };
-pub use species::MonsterKind;
-pub(super) use species::{Monster, MonsterTypeIds};
+pub(super) use species::Monster;
+use turning::Turning;
+use villager::Villager;
 
 use super::animals::{
     ATTACK_REACH, BODY_TURN, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, PUNCH, is_passable_block,
@@ -102,6 +112,19 @@ const CHARGED_FACTOR: f32 = 2.0;
 const WANDER_RANGE: f64 = 16.0;
 const HOSTILE_XP_REWARD: u32 = 5;
 
+/// What a young one leaves instead.
+const YOUNG_XP_REWARD: u32 = 12;
+/// The chance that a new zombie is a young one.
+const YOUNG_CHANCE: f32 = 0.05;
+
+/// The kinds that appear by themselves.
+/// TODO: which appear where, from the biome data.
+const SPAWNED: [MonsterKind; 4] = [
+    MonsterKind::Zombie,
+    MonsterKind::Skeleton,
+    MonsterKind::Spider,
+    MonsterKind::Creeper,
+];
 const NATURAL_HOSTILE_CAP: usize = 24;
 const NATURAL_HOSTILE_INTERVAL: u64 = 100;
 
@@ -123,7 +146,13 @@ impl Game {
         random_bytes(&mut uuid).ok()?;
         let yaw = (self.random.next_double() * 360.0 - 180.0) as f32;
         let name = kind.entity_id_name();
-        let mob = SavedMob::new(name, uuid, position, yaw, kind.max_health());
+        let mut mob = SavedMob::new(name, uuid, position, yaw, kind.max_health());
+        if kind.has_young() && self.random.next_float() < YOUNG_CHANCE {
+            mob.other.insert(persist::YOUNG.to_owned(), Tag::Byte(1));
+        }
+        if kind == MonsterKind::ZombieVillager {
+            self.new_villager(position).write(&mut mob.other);
+        }
         let entity_id = self.add_monster(kind, mob, None)?;
         self.entity_work
             .note(entity_id, chunk_of(position[0], position[2]));
@@ -143,6 +172,10 @@ impl Game {
         }
         let entity_id = self.take_entity_id();
         let exposure = Exposure::of_mob(&mob.other, mob.placed.position[1]);
+        let is_set = |name| {
+            let tag = mob.other.get(name).and_then(Tag::as_i32);
+            tag.is_some_and(|set| set != 0)
+        };
         let monster = Monster {
             kind,
             entity_id,
@@ -163,7 +196,11 @@ impl Game {
             bow_ticks: None,
             bow_changed: false,
             fuse_ticks: 0,
-            is_charged: matches!(mob.other.get(persist::POWERED), Some(Tag::Byte(1..))),
+            is_charged: is_set(persist::POWERED),
+            is_sheared: kind == MonsterKind::Bogged && is_set(persist::SHEARED),
+            is_young: kind.has_young() && is_set(persist::YOUNG),
+            villager: (kind == MonsterKind::ZombieVillager).then(|| Villager::read(&mob.other)),
+            turning: Turning::of(kind, &mob.other),
             provoked_ticks: 0,
             hunt: Hunt::new(kind),
             is_angry: false,
@@ -278,7 +315,8 @@ impl Game {
 
         let killed = mob.health <= 0.0;
         let pos = mob.position;
-        let kind = mob.kind;
+        let (kind, is_young) = (mob.kind, mob.is_young);
+        let eyes = mob.eyes();
         let death = Death {
             by_player: mob.provoked_ticks > PROVOKED_TICKS - REMEMBERED_TICKS,
             burns: mob.exposure.is_burning(),
@@ -302,14 +340,14 @@ impl Game {
             }
             _ => {}
         }
+        let in_water = self.is_wet_at(eyes);
+        let high = pitch(is_young, &mut self.random);
         if killed {
-            let high = pitch(false, &mut self.random);
-            self.play_monster_sound(pos, kind.death_sound(), 1.0, high);
+            self.play_monster_sound(pos, kind.death_sound(in_water), 1.0, high);
             self.broadcast_monster_event(entity_id, ENTITY_EVENT_DEATH);
-            self.drop_monster_loot(kind, death, pos);
+            self.drop_monster_loot((kind, is_young), death, pos);
         } else if fresh {
-            let high = pitch(false, &mut self.random);
-            self.play_monster_sound(pos, kind.hurt_sound(), 1.0, high);
+            self.play_monster_sound(pos, kind.hurt_sound(in_water), 1.0, high);
         }
         Some(killed)
     }
@@ -356,7 +394,7 @@ impl Game {
 
         let ids: Vec<i32> = self.monsters.keys().copied().collect();
         let mut to_remove = Vec::new();
-        let mut melee_hits: Vec<(ConnectionId, f32, i32, [f64; 3], &'static str)> = Vec::new();
+        let mut melee_hits: Vec<(ConnectionId, i32, [f64; 3], MonsterKind)> = Vec::new();
         let mut shots: Vec<Shot> = Vec::new();
         let mut explosions: Vec<(i32, [f64; 3])> = Vec::new();
         let mut sounds: Vec<([f64; 3], &'static str, f32, f32)> = Vec::new();
@@ -387,10 +425,12 @@ impl Game {
             mob.protection.tick();
             mob.attack_cooldown = mob.attack_cooldown.saturating_sub(1);
             mob.provoked_ticks = mob.provoked_ticks.saturating_sub(1);
-            if let Some(call) = mob.kind.ambient_sound()
+            if mob.kind.ambient_sound(false).is_some()
                 && mob.mind.voice.calls(SILENCE, &mut self.random)
+                && let Some(call) = mob.kind.ambient_sound(self.is_wet_at(mob.eyes()))
             {
-                sounds.push((mob.position, call, 1.0, pitch(false, &mut self.random)));
+                let high = pitch(mob.is_young, &mut self.random);
+                sounds.push((mob.position, call, 1.0, high));
             }
 
             let prey = self.prey_of(&mut mob, &targets, night);
@@ -409,23 +449,17 @@ impl Game {
                 mob.wander_target = None;
                 mob.mind.look.start(Gaze::Place(prey.eyes()), 1);
                 let mut comes = true;
-                match mob.kind {
-                    MonsterKind::Zombie | MonsterKind::Spider => {
+                match mob.kind.family() {
+                    Family::Zombie | Family::Spider => {
                         let reaches = mob.reaches(prey.feet);
                         if reaches && mob.attack_cooldown == 0 && mob.hunt.sees {
                             mob.attack_cooldown = MELEE_COOLDOWN_TICKS;
-                            melee_hits.push((
-                                prey.id,
-                                mob.kind.melee_damage(difficulty),
-                                eid,
-                                mob.position,
-                                mob.kind.display_name(),
-                            ));
+                            melee_hits.push((prey.id, eid, mob.position, mob.kind));
                         }
                         // It steps up to its prey with each hit, and is pushed
                         // back until the next. Behind a corner it walks on.
                         let since = MELEE_COOLDOWN_TICKS - mob.attack_cooldown;
-                        let steps_up = if mob.kind == MonsterKind::Spider {
+                        let steps_up = if mob.kind.family() == Family::Spider {
                             SPIDER_STEP_UP_TICKS
                         } else {
                             STEP_UP_TICKS
@@ -433,7 +467,7 @@ impl Game {
                         comes = !reaches || !mob.hunt.sees || since < steps_up;
                         mob.leap(&prey, &mut self.random);
                     }
-                    MonsterKind::Skeleton => {
+                    Family::Skeleton => {
                         if let Some(round) = mob.circle(&prey, &mut self.random) {
                             way = self.round_or_on(&mut mob, &prey, round);
                             faces = yaw_along([
@@ -444,7 +478,7 @@ impl Game {
                         }
                         shots.extend(self.aim_bow(&mut mob, prey.id, prey.distance));
                     }
-                    MonsterKind::Creeper => {
+                    Family::Creeper => {
                         if !mob.swelling && prey.distance <= CREEPER_IGNITE_RANGE {
                             mob.swelling = true;
                             mob.swell_changed = true;
@@ -474,7 +508,7 @@ impl Game {
                     }
                 }
                 if comes {
-                    let who = mob.traveller(mob.kind.pace(true), deepest, mob.kind.chase_range());
+                    let who = mob.traveller(mob.pace(true), deepest, mob.kind.chase_range());
                     let step = self.step_towards(&mut mob.route, &who, prey.feet);
                     (way, is_checked) = (step.by, step.is_checked);
                 } else if faces.is_none() {
@@ -497,7 +531,7 @@ impl Game {
                         mob.wander_target = None;
                     } else {
                         let goal = [target[0], mob.position[1], target[1]];
-                        let who = mob.traveller(mob.kind.pace(false), deepest, WANDER_RANGE);
+                        let who = mob.traveller(mob.pace(false), deepest, WANDER_RANGE);
                         let step = self.step_towards(&mut mob.route, &who, goal);
                         (way, is_checked) = (step.by, step.is_checked);
                         if step.is_stuck {
@@ -547,9 +581,13 @@ impl Game {
         }
         self.harm_mobs(&stepped);
 
-        for (tid, dmg, attacker_eid, pos, name) in melee_hits {
-            let _ =
-                self.damage_player_from_entity(tid, dmg, attacker_eid, pos, None, Cause::Mob(name));
+        for (player, eid, pos, kind) in melee_hits {
+            let damage = kind.melee_damage(difficulty);
+            let cause = Cause::Mob(kind.display_name());
+            let hurt = self.damage_player_from_entity(player, damage, eid, pos, None, cause);
+            if hurt && let Some((effect, how)) = effect_of_hit(kind, difficulty, self.day_time) {
+                self.give_effect(player, effect, how);
+            }
         }
         for shot in shots {
             let from = shot.from;
@@ -623,14 +661,14 @@ impl Game {
     }
 
     fn step_monster_physics(&mut self, mob: &mut Monster, way: [f64; 2]) {
-        let (half_width, height) = mob.kind.bounds();
+        let (half_width, height) = mob.bounds();
         let legs = Legs {
             half_width,
             height,
             flaps: false,
             floats: mob.kind.floats(),
             hurries: mob.hunt.hurries,
-            climbs: mob.kind == MonsterKind::Spider,
+            climbs: mob.kind.climbs(),
         };
         let before = mob.position;
         let mut stance = Stance {
@@ -701,7 +739,7 @@ impl Game {
         let Some(anchor) = self.players.values().next().map(|p| p.position) else {
             return;
         };
-        let kind = MonsterKind::ALL[(self.random.next_int() as usize) % MonsterKind::ALL.len()];
+        let kind = SPAWNED[(self.random.next_int() as usize) % SPAWNED.len()];
         let angle = self.random.next_double() * std::f64::consts::TAU;
         let dist = 24.0 + self.random.next_double() * 24.0;
         let x = (anchor[0] + angle.cos() * dist).floor() as i32;
@@ -722,13 +760,23 @@ impl Game {
     }
 
     /// What a monster leaves that died at `pos`.
-    fn drop_monster_loot(&mut self, kind: MonsterKind, death: Death, pos: [f64; 3]) {
+    fn drop_monster_loot(
+        &mut self,
+        (kind, is_young): (MonsterKind, bool),
+        death: Death,
+        pos: [f64; 3],
+    ) {
         if !self.game_rules.is_on(GameRule::MobDrops) {
             return;
         }
         let at = [pos[0], pos[1] + 0.5, pos[2]];
         if death.by_player {
-            self.spawn_xp_orbs(at, HOSTILE_XP_REWARD);
+            let reward = if is_young {
+                YOUNG_XP_REWARD
+            } else {
+                HOSTILE_XP_REWARD
+            };
+            self.spawn_xp_orbs(at, reward);
         }
         let tables = self.loot.as_ref();
         let Some(table) = tables.and_then(|tables| tables.entity(kind.entity_id_name())) else {
@@ -739,7 +787,7 @@ impl Game {
                 self.spawn_entity_drop(stack, at);
             }
         }
-        if kind == MonsterKind::Skeleton
+        if kind.bow().is_some()
             && death.by_player
             && let Some(bow) = self.dropped_bow()
         {
@@ -789,6 +837,7 @@ impl Game {
             mob.swell_changed = false;
             mob.looked_angry = mob.is_angry;
             mob.bow_changed = false;
+            mob.turning.changed = false;
             let id = mob.entity_id;
             show(&mut self.players, id, chunk, &news, || {
                 monster_spawn_packets(mob, entity_type, bow_id).unwrap_or_default()

@@ -296,13 +296,8 @@ impl Game {
                 position, shape, ..
             } = body;
             let state_at = |x, y, z| self.state_name_at((x, y, z));
-            let mut at = body.frailty.spared(surroundings(
-                position,
-                shape,
-                false,
-                &self.block_tags,
-                state_at,
-            ));
+            let around = surroundings(position, shape, false, &self.block_tags, state_at);
+            let mut at = body.frailty.spared(around);
             at.in_rain = self.rains_on(position, shape.height);
             let mut exposure = body.exposure;
             let landing = mob_fall(
@@ -362,6 +357,7 @@ impl Game {
                     self.play_scorched(position);
                 }
             }
+            self.tick_turning(id, around.eyes_in_water, around.powder_snow.is_some());
         }
     }
 

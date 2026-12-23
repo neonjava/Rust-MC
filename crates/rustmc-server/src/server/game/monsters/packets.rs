@@ -1,17 +1,17 @@
-//! Protocol packet codecs for hostile monsters (zombie, skeleton, spider,
-//! creeper), skeleton bow equipment, creeper explosions (`EXPLODE`), and
+//! Protocol packet codecs for hostile monsters, skeleton bow equipment, creeper explosions (`EXPLODE`), and
 //! arrows.
 //!
 //! Why: keeping wire codecs in a dedicated submodule makes it easy to pin
 //! every byte against live Official Java 26.3 captures.
 //! Done: `Add Entity`, `Set Entity Data` (fire flag, dying pose, health,
-//! creeper swell state, drawn bow), `Set Equipment` (`104`, skeleton bow), `Explode`
+//! creeper swell state, drawn bow, young, sheared and turning ones), `Set Equipment` (`104`, skeleton bow), `Explode`
 //! (`36`, 82-byte 26.3 layout), `Entity Position Sync`, `Rotate Head`, and
 //! `Remove Entities` with unit tests.
 //!
 //! Sources: Official Java 26.3 live packet captures (`docs/PROVENANCE.md`).
 
-use super::{Monster, MonsterKind};
+use super::Monster;
+use super::kinds::{Family, MonsterKind};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
@@ -27,6 +27,13 @@ const META_HEALTH: u8 = 9;
 const META_CREEPER_SWELL: u8 = 16;
 /// Whether a creeper is charged, which gives it a blue glow.
 const META_CREEPER_CHARGED: u8 = 17;
+/// Whether a zombie is young, a skeleton becomes a stray, or a bogged was
+/// sheared.
+const META_YOUNG: u8 = 16;
+const META_SKELETON_TURNS: u8 = 16;
+const META_SHEARED: u8 = 16;
+/// Whether a zombie becomes a drowned, which makes it shake.
+const META_ZOMBIE_TURNS: u8 = 18;
 /// Flags of a mob, one of which says that it is angry.
 const META_MOB_FLAGS: u8 = 15;
 const FLAG_ANGRY: u8 = 0x04;
@@ -72,10 +79,29 @@ pub(super) fn monster_metadata_packet(mob: &Monster) -> Packet {
         let dir: i32 = if mob.swelling { 1 } else { -1 };
         put_varint(dir as u32, &mut body);
     }
-    if mob.is_charged {
-        body.push(META_CREEPER_CHARGED);
+    let mut put_flag = |place: u8, is_set: bool| {
+        body.push(place);
         put_varint(META_TYPE_BOOLEAN, &mut body);
-        body.push(1);
+        body.push(u8::from(is_set));
+    };
+    for (place, is_set) in [
+        (META_CREEPER_CHARGED, mob.is_charged),
+        (META_YOUNG, mob.is_young),
+        (META_SHEARED, mob.is_sheared),
+    ] {
+        if is_set {
+            put_flag(place, true);
+        }
+    }
+    if mob.turning.shakes() || mob.turning.changed {
+        let place = match mob.kind.family() {
+            Family::Skeleton => META_SKELETON_TURNS,
+            _ => META_ZOMBIE_TURNS,
+        };
+        put_flag(place, mob.turning.shakes());
+    }
+    if let Some(villager) = &mob.villager {
+        villager.put_entries(&mut body);
     }
     body.push(METADATA_TERMINATOR);
     Packet {
@@ -128,7 +154,7 @@ pub(super) fn monster_spawn_packets(
         },
         monster_metadata_packet(mob),
     ];
-    if mob.kind == MonsterKind::Skeleton
+    if mob.kind.bow().is_some()
         && let Some(bow_id) = bow_item_id
     {
         out.push(mainhand_equipment_packet(mob.entity_id, bow_id));

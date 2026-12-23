@@ -147,6 +147,7 @@ impl Game {
             velocity,
             damage: DAMAGE,
             is_critical: strength >= 1.0,
+            effect: None,
             stack,
             pickup: if creative {
                 Pickup::Creative

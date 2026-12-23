@@ -22,6 +22,7 @@ use std::collections::BTreeMap;
 
 use super::Game;
 use super::combat::{SoundSource, pushed};
+use super::effects::{Effect, EffectKind};
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::damage_to_player;
 use super::health::{Cause, is_in_void};
@@ -72,6 +73,8 @@ pub(super) struct Shot {
     /// Damage for each block per tick of its speed.
     pub damage: f64,
     pub is_critical: bool,
+    /// What it does to a player besides hurting, for how many ticks.
+    pub effect: Option<(EffectKind, u32)>,
     pub stack: ItemStack,
     pub pickup: Pickup,
 }
@@ -83,6 +86,8 @@ pub(super) struct Arrow {
     is: SavedArrow,
     /// Not known for one from a file.
     shooter: Option<Shooter>,
+    /// What it does to a player besides hurting, for how many ticks.
+    effect: Option<(EffectKind, u32)>,
     /// Whether it was far enough from its shooter to hit them.
     left_shooter: bool,
     /// Ticks it flew since it was shot or loaded.
@@ -193,6 +198,7 @@ impl Game {
         let mut arrow = self.arrows.remove(&entity_id)?;
         arrow.waits = !shot.shooter.is_player;
         arrow.shooter = Some(shot.shooter);
+        arrow.effect = shot.effect;
         arrow.left_shooter = false;
         self.entity_work.note(entity_id, arrow.chunk());
         // Everybody sees it where it leaves the bow.
@@ -208,6 +214,7 @@ impl Game {
             entity_id,
             is: arrow,
             shooter: None,
+            effect: None,
             left_shooter: true,
             flown: 0,
             waits: false,
@@ -241,7 +248,7 @@ impl Game {
         });
         let monsters = self.monsters.iter().filter(|(_, mob)| mob.is_alive());
         let monsters = monsters.map(|(id, mob)| {
-            let (half_width, height) = mob.kind.bounds();
+            let (half_width, height) = mob.bounds();
             Body {
                 who: Victim::Monster(*id),
                 entity_id: *id,
@@ -454,6 +461,9 @@ impl Game {
         }
         if by_player && matches!(body.who, Victim::Player(_)) && attacker != body.entity_id {
             self.tell_hit_player(attacker);
+        }
+        if let (Victim::Player(id), Some((effect, ticks))) = (body.who, arrow.effect) {
+            self.give_effect(id, effect, Effect::plain(ticks));
         }
         self.play_arrow_hit(at);
         true

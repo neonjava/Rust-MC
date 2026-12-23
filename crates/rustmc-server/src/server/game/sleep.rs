@@ -396,7 +396,7 @@ impl Game {
     fn is_in_danger(&self, bed: &Bed) -> bool {
         self.monsters
             .values()
-            .any(|monster| threatens(monster.position, monster.kind.bounds(), bed))
+            .any(|monster| threatens(monster.position, monster.bounds(), bed))
     }
 
     /// Makes a bed the place a player comes back to, and tells them if it was

@@ -162,7 +162,7 @@ impl Game {
         let animals = self.animals.values().filter(|animal| animal.is_alive());
         let animals = animals.map(|animal| (animal.entity_id, animal.position, animal.bounds()));
         let monsters = self.monsters.values().filter(|mob| mob.is_alive());
-        let monsters = monsters.map(|mob| (mob.entity_id, mob.position, mob.kind.bounds()));
+        let monsters = monsters.map(|mob| (mob.entity_id, mob.position, mob.bounds()));
         for (id, feet, (half_width, height)) in animals.chain(monsters) {
             if self.is_watched(chunk_of(feet[0], feet[2]), &mut watched) {
                 add(Body {

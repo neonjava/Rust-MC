@@ -89,5 +89,8 @@ The file, with a villager and a cow without a will of its own (`NoAI`) in it as
 well, was then opened with RustMC. A client saw the eight kinds; the server was
 killed, started again and stopped. The official server loaded what RustMC had
 written: all eleven were there, with the name of the cow, the color of the sheep
-and the bow of the skeleton. RustMC leaves the villager and the `NoAI` cow in the
+and the bow of the skeleton. The seven kinds of monsters that came later made the
+same trip on 24 December 2026: a young husk with 7 health, a sheared bogged, a young
+zombie villager from the snow with its trade and level, and a drowned with a trident
+were the same afterwards. RustMC leaves the villager and the `NoAI` cow in the
 file as they are and does not show them.

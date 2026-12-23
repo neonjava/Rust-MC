@@ -1,4 +1,4 @@
-//! What monsters leave when they die.
+//! What monsters leave, whom they hunt and how long they stay sheared.
 //!
 //! Why: rare items and experience are the reward of a fight; a trap that kills
 //! without a player must not give them.
@@ -21,7 +21,7 @@ fn after_death(wait: Option<u32>) -> (Vec<String>, bool) {
     let (mut game, dir) = test_game(&[(0, 0)]);
     game.difficulty = Difficulty::Easy;
     game.items = ItemTable::from_pairs(&[("minecraft:sand", 64), ("minecraft:gravel", 64)]);
-    game.monster_types.zombie = Some(1);
+    game.monster_types = MonsterTypeIds::all_for_test();
     game.xp_orb_entity_type = Some(2);
     game.loot = Some(LootTables::from_json("minecraft:zombie", ZOMBIE).expect("table"));
     let at = [8.5, 70.0, 8.5];
@@ -53,4 +53,44 @@ fn a_fall_soon_after_a_blow_is_the_players_kill() {
     assert_eq!(after_death(None), (plain.clone(), false));
     assert_eq!(after_death(Some(REMEMBERED_TICKS - 1)), (both, true));
     assert_eq!(after_death(Some(REMEMBERED_TICKS)), (plain, false));
+}
+
+#[test]
+fn a_bogged_gives_its_mushrooms_once_also_after_a_restart() {
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    game.difficulty = Difficulty::Easy;
+    game.monster_types = MonsterTypeIds::all_for_test();
+    let mushrooms = ["minecraft:brown_mushroom", "minecraft:red_mushroom"];
+    game.items = ItemTable::from_pairs(&mushrooms.map(|item| (item, 64)));
+    let at = [8.5, 70.0, 8.5];
+    let stray = game.spawn_monster(MonsterKind::Stray, at).expect("stray");
+    let bogged = game.spawn_monster(MonsterKind::Bogged, at).expect("bogged");
+    assert!(!game.shear(stray) && !game.shear(999));
+    assert!(game.shear(bogged) && !game.shear(bogged));
+    assert_eq!(game.drops.len(), 2);
+    let saved = game.monsters.remove(&bogged).expect("bogged").saved();
+    let again = game.add_monster(MonsterKind::Bogged, saved, None);
+    assert!(!game.shear(again.expect("bogged")));
+    drop(game);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn by_day_a_drowned_hunts_only_who_is_in_water() {
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    let water = game.source.tables.state("minecraft:water").expect("water");
+    game.store.set_block(4, 70, 4, water.id);
+    let dry = [(1, [8.5, 70.0, 4.5])];
+    let wet = [(1, [4.5, 70.0, 4.5])];
+    // Whether it finds somebody within ten seconds.
+    let mut hunts = |kind, players: &[_], night| {
+        let mut mob = Monster::new_for_test(kind, 1, [6.5, 70.0, 6.5]);
+        (0..200).any(|_| game.prey_of(&mut mob, players, night).is_some())
+    };
+    assert!(!hunts(MonsterKind::Drowned, &dry, false));
+    assert!(hunts(MonsterKind::Drowned, &wet, false));
+    assert!(hunts(MonsterKind::Drowned, &dry, true));
+    assert!(hunts(MonsterKind::Zombie, &dry, false));
+    drop(game);
+    let _ = std::fs::remove_dir_all(dir);
 }

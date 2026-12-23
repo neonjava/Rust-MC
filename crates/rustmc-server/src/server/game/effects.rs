@@ -51,6 +51,9 @@ const FLAG_ICON: u8 = 0x04;
 /// The screen changes slowly, for an effect that just began.
 const FLAG_BLEND: u8 = 0x08;
 
+/// Swirls take a color with this in front: not see-through.
+pub(super) const SOLID: u32 = 0xFF00_0000;
+
 /// How an effect is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Look {
@@ -84,6 +87,15 @@ pub struct Effect {
 }
 
 impl Effect {
+    /// One of level I that everybody can see.
+    pub fn plain(ticks: u32) -> Self {
+        Self {
+            strength: 0,
+            left: Some(ticks),
+            look: Look::FULL,
+        }
+    }
+
     fn is_shorter_than(&self, other: &Self) -> bool {
         match (self.left, other.left) {
             (Some(own), Some(others)) => own < others,
@@ -333,8 +345,6 @@ impl ShownEffects {
 
     /// Writes the list of particles for the entity data.
     pub fn put_particles(self, particle_id: impl Fn(&str) -> Option<u32>, body: &mut Vec<u8>) {
-        /// Swirls take a color with this in front: not see-through.
-        const SOLID: u32 = 0xFF00_0000;
         let mut count = 0;
         let mut list = Vec::new();
         let seen = EffectKind::ALL
