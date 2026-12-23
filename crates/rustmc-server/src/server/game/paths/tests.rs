@@ -12,14 +12,16 @@ use std::collections::HashMap;
 use super::route::Traveller;
 use super::*;
 use crate::server::game::explosion::shapes::{Cuboid, cuboids};
+use crate::server::game::fluids::FluidKind;
 use crate::server::game::harm::EASY_DROP;
-use crate::server::game::stride::{Legs, Stance, made_no_way, stride};
+use crate::server::game::stride::{Legs, Stance, Wet, made_no_way, stride};
 use crate::vanilla::feature::BlockTags;
 
 const ZOMBIE: Walker = Walker {
     half_width: 0.3,
     height: 1.95,
     deepest: EASY_DROP,
+    floats: true,
     dares: Dares {
         fire: true,
         water: false,
@@ -29,6 +31,7 @@ const COW: Walker = Walker {
     half_width: 0.45,
     height: 1.4,
     deepest: EASY_DROP,
+    floats: true,
     dares: Dares {
         fire: false,
         water: false,
@@ -93,6 +96,24 @@ impl Terrain for Course {
     }
 }
 
+impl Course {
+    /// What a body with its feet in this cell has around it.
+    fn wet(&mut self, [x, y, z]: Cell, height: f64, floats: bool) -> Option<Wet> {
+        /// The surface of water with none above.
+        const SURFACE: f64 = 8.0 / 9.0;
+        let deepest = (0..self.0.len() as i32)
+            .take_while(|up| self.ground([x, y + up, z]) == Ground::Water)
+            .last()?;
+        let depth = f64::from(y + deepest) + SURFACE - height;
+        (depth > 0.0).then_some(Wet {
+            kind: FluidKind::Water,
+            depth,
+            stream: [0.0; 2],
+            paddles: floats && depth > SURFACE / 2.0,
+        })
+    }
+}
+
 fn wall(from: [i32; 2], to: [i32; 2]) -> (Cell, Cell, &'static str) {
     ([from[0], 0, from[1]], [to[0], 4, to[1]], "minecraft:stone")
 }
@@ -122,11 +143,15 @@ fn walk(walker: Walker, start: Cell, goal: Cell, course: &mut Course) -> (u32, V
     let legs = Legs {
         half_width: walker.half_width,
         height: walker.height,
-        slowest_fall: None,
+        flaps: false,
+        floats: walker.floats,
+        hurries: false,
         climbs: false,
     };
     let mut trace = Vec::new();
     for tick in 0..MOST_TICKS {
+        let feet = stance.position.map(|place| place.floor() as i32);
+        let wet = course.wet(feet, stance.position[1], walker.floats);
         let who = Traveller {
             position: stance.position,
             on_ground: stance.on_ground,
@@ -135,13 +160,11 @@ fn walk(walker: Walker, start: Cell, goal: Cell, course: &mut Course) -> (u32, V
             speed: SPEED,
             climbs: false,
         };
-        let Some(way) = route.step_along(&who, u64::from(tick)) else {
+        let Some(way) = route.step_along(&who, wet.is_some(), u64::from(tick)) else {
             return (tick, trace);
         };
-        let feet = stance.position.map(|place| place.floor() as i32);
-        let swims = course.ground(feet) == Ground::Water;
         let before = stance.position;
-        let blocked = stride(&mut stance, legs, way, (false, swims), course);
+        let blocked = stride(&mut stance, legs, way, false, wet, course);
         assert!(
             !(blocked && made_no_way(before, &stance, way)),
             "gave up at {before:?}"
@@ -238,6 +261,54 @@ fn a_search_that_is_cut_short_does_not_end_on_magma() {
         if let Some([x, _, z]) = found.places.last() {
             assert!(!(7.0..10.0).contains(x) || *z > 10.0, "{limit}: {found:?}");
         }
+    }
+}
+
+/// One that sinks.
+const SINKER: Walker = Walker {
+    floats: false,
+    ..ZOMBIE
+};
+
+#[test]
+fn a_mob_that_sinks_walks_on_the_ground_of_the_water() {
+    // Six deep, with steps on the far side.
+    let mut lake = Course::of(&[
+        ([5, -6, 0], [12, -1, 10], "minecraft:water[level=0]"),
+        ([8, -6, 0], [8, -6, 10], "minecraft:stone"),
+        ([9, -6, 0], [9, -5, 10], "minecraft:stone"),
+        ([10, -6, 0], [10, -4, 10], "minecraft:stone"),
+        ([11, -6, 0], [11, -3, 10], "minecraft:stone"),
+        ([12, -6, 0], [12, -2, 10], "minecraft:stone"),
+    ]);
+    let way = search(SINKER, [2, 0, 5], [14, 0, 5], &mut lake);
+    assert!(
+        way.complete && way.places.contains(&[7.5, -6.0, 5.5]),
+        "{way:?}"
+    );
+    let (_, trace) = walk(SINKER, [6, -6, 5], [14, 0, 5], &mut lake);
+    assert!(
+        passes(&trace, &[[7, -6, 5], [9, -4, 5], [13, 0, 5]]),
+        "{trace:?}"
+    );
+    // It does not get up a steep bank, where others swim.
+    let mut pool = Course::of(&[([7, -2, 0], [9, -1, 10], "minecraft:water[level=0]")]);
+    assert!(!search(SINKER, [2, 0, 5], [14, 0, 5], &mut pool).complete);
+    assert!(search(ZOMBIE, [2, 0, 5], [14, 0, 5], &mut pool).complete);
+}
+
+#[test]
+fn deep_water_counts_for_the_limit_of_a_search() {
+    let mut sea = Course::of(&[([5, -60, 0], [16, -1, 10], "minecraft:water[level=0]")]);
+    let look = |limit, sea: &mut Course| {
+        let start = [2.5, 0.0, 5.5];
+        find(start, [14.5, 0.0, 5.5], SINKER, (100.0, limit), sea).looked_at
+    };
+    // All at once more than the limit is only what one place adds.
+    let most_at_once = 3 * 60 / SUNK_PER_PLACE;
+    for limit in [40, 100] {
+        let looked_at = look(limit, &mut sea);
+        assert!(looked_at <= limit + most_at_once, "{looked_at} of {limit}");
     }
 }
 

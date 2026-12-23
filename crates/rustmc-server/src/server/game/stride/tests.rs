@@ -11,12 +11,15 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::server::game::explosion::shapes::{Cuboid, cuboids};
+use crate::server::game::fluids::FluidKind;
 use crate::vanilla::feature::BlockTags;
 
 const COW: Legs = Legs {
     half_width: 0.45,
     height: 1.4,
-    slowest_fall: None,
+    flaps: false,
+    floats: true,
+    hurries: false,
     climbs: false,
 };
 
@@ -68,7 +71,7 @@ fn walk(
     let mut scene = Scene::of(blocks);
     (0..ticks)
         .map(|_| {
-            stride(stance, legs, way, (false, false), &mut scene);
+            stride(stance, legs, way, false, None, &mut scene);
             stance.position[1]
         })
         .collect()
@@ -83,21 +86,9 @@ fn a_wall_two_blocks_high_stops_a_mob() {
     assert!(heights.iter().all(|height| *height == 0.0), "no jump");
     assert!(cow.on_ground);
     let mut scene = Scene::of(&wall);
-    assert!(stride(
-        &mut cow,
-        COW,
-        [0.1, 0.0],
-        (false, false),
-        &mut scene
-    ));
+    assert!(stride(&mut cow, COW, [0.1, 0.0], false, None, &mut scene));
     // Along the wall it goes on.
-    assert!(!stride(
-        &mut cow,
-        COW,
-        [0.0, 0.1],
-        (false, false),
-        &mut scene
-    ));
+    assert!(!stride(&mut cow, COW, [0.0, 0.1], false, None, &mut scene));
 }
 
 #[test]
@@ -163,17 +154,14 @@ fn falls_get_faster_but_not_those_of_chickens() {
     let mut cow = at([0.5, 200.0, 0.5]);
     walk(&mut cow, COW, [0.0; 2], 40, &[]);
     assert!(cow.velocity[1] < -2.0, "{cow:?}");
-    let chicken = Legs {
-        slowest_fall: Some(-0.08),
-        ..COW
-    };
+    let chicken = Legs { flaps: true, ..COW };
     let mut slow = at([0.5, 200.0, 0.5]);
     walk(&mut slow, chicken, [0.0; 2], 40, &[]);
-    assert_eq!(slow.velocity[1], -0.08);
+    assert!((slow.velocity[1] + 0.114).abs() < 0.001, "{slow:?}");
 }
 
 #[test]
-fn spiders_go_up_a_wall_and_mobs_rise_in_water() {
+fn spiders_go_up_a_wall() {
     let wall: Vec<_> = (0..5).map(|y| ([2, y, 0], "stone")).collect();
     let spider = Legs {
         climbs: true,
@@ -182,12 +170,113 @@ fn spiders_go_up_a_wall_and_mobs_rise_in_water() {
     let mut up = at([0.5, 0.0, 0.5]);
     walk(&mut up, spider, [0.1, 0.0], 60, &wall);
     assert!(up.position[1] >= 5.0 || up.position[0] > 2.0, "{up:?}");
+}
 
-    let mut wet = at([0.5, 0.0, 0.5]);
-    for _ in 0..10 {
-        stride(&mut wet, COW, [0.0; 2], (false, true), &mut Scene::of(&[]));
+/// What a body at `height` has around it in water with its surface at `top`.
+fn water(height: f64, top: f64, stream: [f64; 2]) -> Option<Wet> {
+    (height < top).then_some(Wet {
+        kind: FluidKind::Water,
+        depth: top - height,
+        stream,
+        paddles: false,
+    })
+}
+
+#[test]
+fn a_zombie_and_a_chicken_sink_as_on_the_official_server() {
+    let zombie = [
+        200.422, 200.266, 200.036, 199.732, 199.355, 199.049, 198.799, 198.594, 198.424, 198.284,
+        198.167, 198.068, 197.984, 197.912, 197.849, 197.794, 197.745, 197.701, 197.66, 197.623,
+    ];
+    let chicken = [
+        200.453, 200.378, 200.287, 200.187, 200.081, 199.971, 199.86, 199.747, 199.69, 199.66,
+        199.642, 199.631, 199.622, 199.615, 199.609, 199.603, 199.597, 199.591, 199.585, 199.579,
+    ];
+    let wings = Legs { flaps: true, ..COW };
+    for (legs, heights) in [(COW, zombie), (wings, chicken)] {
+        let mut mob = at([0.5, 200.5, 0.5]);
+        // The first tick on the official server went by before it was looked at.
+        mob.velocity[1] = -0.0784 * if legs.flaps { FLAP } else { 1.0 };
+        for (tick, height) in heights.into_iter().enumerate() {
+            let wet = water(mob.position[1], 199.0 + 8.0 / 9.0, [0.0; 2]);
+            stride(&mut mob, legs, [0.0; 2], false, wet, &mut Scene::of(&[]));
+            assert!(
+                (mob.position[1] - height).abs() < 0.0015,
+                "tick {tick}: {} and not {height}",
+                mob.position[1]
+            );
+        }
     }
-    assert!(wet.position[1] > 0.9 && !wet.on_ground, "{wet:?}");
+}
+
+#[test]
+fn a_zombie_jumps_out_of_water_one_block_deep() {
+    let bank: Vec<_> = (2..9).map(|x| ([x, 0, 0], "stone")).collect();
+    // Then it touches the bank and climbs out.
+    let official = [0.295, 0.526];
+    for hurries in [false, true] {
+        let mut mob = at([1.5, 0.0, 0.5]);
+        let mut heights = Vec::new();
+        for _ in 0..60 {
+            let wet = water(mob.position[1], 8.0 / 9.0, [0.0; 2]);
+            let legs = Legs { hurries, ..COW };
+            stride(
+                &mut mob,
+                legs,
+                [0.1, 0.0],
+                false,
+                wet,
+                &mut Scene::of(&bank),
+            );
+            heights.push(mob.position[1]);
+        }
+        if hurries {
+            assert!(heights.iter().all(|height| *height == 0.0), "{heights:?}");
+            continue;
+        }
+        let jump = heights.iter().position(|height| *height > 0.0).unwrap();
+        for (height, official) in heights[jump..].iter().zip(official) {
+            assert!((height - official).abs() < 0.0015, "{heights:?}");
+        }
+        assert_eq!((mob.position[1], mob.on_ground), (1.0, true), "{mob:?}");
+    }
+}
+
+#[test]
+fn a_stream_takes_a_mob_along_as_fast_as_on_the_official_server() {
+    let places = [
+        304.514, 304.539, 304.573, 304.615, 304.662, 304.713, 304.769, 304.827, 304.888, 304.95,
+        305.014, 305.079, 305.145, 305.212, 305.28, 305.348, 305.416, 305.485, 305.554, 305.623,
+    ];
+    let mut mob = at([0.5, 0.0, 304.5]);
+    for place in places {
+        let wet = water(0.0, 0.8, [0.0, 1.0]);
+        stride(&mut mob, COW, [0.0; 2], false, wet, &mut Scene::of(&[]));
+        assert!((mob.position[2] - place).abs() < 0.0015, "{mob:?}, {place}");
+    }
+}
+
+#[test]
+fn a_swimming_mob_gets_out_over_a_low_bank_only() {
+    let floor = [[2, 0, 0], [2, 1, 0], [3, 0, 0], [3, 1, 0]].map(|at| (at, "stone"));
+    for (top, gets_out) in [(17.0 / 9.0, true), (8.0 / 9.0, false)] {
+        let mut mob = at([0.5, 1.0, 0.5]);
+        for tick in 0..200 {
+            let wet = water(mob.position[1], top, [0.0; 2]).map(|wet| Wet {
+                paddles: wet.is_deep() && tick % 5 > 0,
+                ..wet
+            });
+            stride(
+                &mut mob,
+                COW,
+                [0.1, 0.0],
+                false,
+                wet,
+                &mut Scene::of(&floor),
+            );
+        }
+        assert_eq!(mob.position[0] > 2.0, gets_out, "{top}: {mob:?}");
+    }
 }
 
 #[test]

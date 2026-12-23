@@ -64,6 +64,8 @@ pub(in crate::server::game) struct Hunt {
     pub sees: bool,
     /// How long it has seen its target.
     seen_ticks: u32,
+    /// Whether it swims at its target with all its might.
+    pub hurries: bool,
     /// How it circles: towards the target or away, and which way round.
     inward: bool,
     leftward: bool,
@@ -246,6 +248,25 @@ impl Game {
 
 /// How many players a monster looks for at most in one look around.
 const SIGHT_LINES: usize = 4;
+
+impl Game {
+    /// The way of a skeleton that would go `round`: straight at its prey if that
+    /// led into water or lava, or if it is in there.
+    /// TODO: what it does at the edge of a cliff was not measured.
+    pub(super) fn round_or_on(&self, mob: &mut Monster, prey: &Prey, round: [f64; 2]) -> [f64; 2] {
+        let [x, y, z] = mob.position;
+        let next = [x + round[0], y, z + round[1]];
+        let below = [next[0], y - 1.0, next[2]];
+        mob.hunt.hurries = self.is_fluid_at(next) || self.is_fluid_at(below);
+        if !mob.hunt.hurries {
+            return round;
+        }
+        let [dx, dz] = [0, 2].map(|axis| prey.feet[axis] - mob.position[axis]);
+        let away = dx.hypot(dz).max(f64::EPSILON);
+        let pace = speed(CIRCLE_ATTRIBUTE, 1.0);
+        [dx / away * pace, dz / away * pace]
+    }
+}
 
 #[cfg(test)]
 mod tests {

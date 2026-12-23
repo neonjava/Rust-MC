@@ -319,6 +319,7 @@ impl Animal {
                 half_width,
                 height,
                 deepest: EASY_DROP,
+                floats: true,
                 dares: Dares {
                     fire: false,
                     water: self.kind == AnimalKind::Chicken,

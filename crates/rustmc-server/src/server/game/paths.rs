@@ -7,9 +7,10 @@
 //! real shapes of the blocks; steps and jumps of one block up, drops as deep as
 //! the mob dares; detours around water, fire and other dangers, which cost as
 //! much as on the official server; the nearest place if the goal cannot be
-//! reached. How far a search goes is limited.
+//! reached; the ground of the water for those that sink. How far a search goes
+//! is limited.
 //! TODO: doors that zombies break and villagers open; rails, which mobs do not
-//! walk onto; fish and flying mobs; mobs that cannot swim and sink.
+//! walk onto; fish and flying mobs.
 //!
 //! Sources: minecraft.wiki `Mob AI`, revision 3929102 (what each block costs);
 //! the ways of mobs on the same courses on the official Java 26.3 server
@@ -40,6 +41,9 @@ const LEVEL: f64 = 1.0e-3;
 /// A place this near to the goal is the goal.
 const THERE: f64 = 1.0;
 
+/// How many cells of water a body sinks through count as one place looked at.
+const SUNK_PER_PLACE: usize = 8;
+
 /// The body that looks for a way, and what it dares.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Walker {
@@ -47,6 +51,8 @@ pub(super) struct Walker {
     pub height: f64,
     /// Blocks it jumps down.
     pub deepest: i32,
+    /// Whether it swims at the top of the water; others walk on its ground.
+    pub floats: bool,
     pub dares: Dares,
 }
 
@@ -154,6 +160,8 @@ struct Search<'a, T> {
     walker: Walker,
     terrain: &'a mut T,
     places: HashMap<Cell, Place>,
+    /// How many cells of water were looked through for their ground.
+    sunk: usize,
 }
 
 fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -249,7 +257,7 @@ impl<T: Terrain> Search<'_, T> {
         let Some(cost) = self.cost(cell, floor.is_some()) else {
             return Place::Blocked;
         };
-        let floats = self.terrain.ground(cell) == Ground::Water;
+        let floats = self.walker.floats && self.terrain.ground(cell) == Ground::Water;
         match floor.or(floats.then_some(bottom)) {
             Some(floor) => Place::Stand(Stand {
                 floor,
@@ -296,6 +304,27 @@ impl<T: Terrain> Search<'_, T> {
         Some(cost)
     }
 
+    /// Where a body that goes to `cell`, which has no floor, comes down.
+    fn drop_from(&mut self, [x, y, z]: Cell) -> Option<(Cell, Stand)> {
+        let mut left = self.walker.deepest;
+        let mut below = [x, y, z];
+        while left > 0 {
+            // It sinks as deep as the water is.
+            if self.terrain.ground(below) == Ground::Water {
+                self.sunk += 1;
+            } else {
+                left -= 1;
+            }
+            below[1] -= 1;
+            match self.place(below) {
+                Place::Stand(there) => return Some((below, there)),
+                Place::Blocked => return None,
+                Place::Air => {}
+            }
+        }
+        None
+    }
+
     /// Where a step from `cell` in the direction `(dx, dz)` ends.
     fn step(&mut self, cell: Cell, floor: f64, (dx, dz): (i32, i32)) -> Option<(Cell, Stand)> {
         let slanted = dx != 0 && dz != 0;
@@ -310,14 +339,7 @@ impl<T: Terrain> Search<'_, T> {
                 };
                 (above, there)
             }
-            Place::Air => (1..=self.walker.deepest).find_map(|down| {
-                let below = [x + dx, y - down, z + dz];
-                match self.place(below) {
-                    Place::Stand(there) => Some(Some((below, there))),
-                    Place::Blocked => Some(None),
-                    Place::Air => None,
-                }
-            })??,
+            Place::Air => self.drop_from(beside)?,
         };
         let rise = there.floor - floor;
         if rise > JUMP + LEVEL {
@@ -387,7 +409,7 @@ impl<T: Terrain> Search<'_, T> {
             if (is_rest || away < THERE) && (away, cost) < (nearest.0, nearest.1) {
                 nearest = (away, cost, cell);
             }
-            if away < THERE || looked_at >= limit {
+            if away < THERE || looked_at + self.sunk / SUNK_PER_PLACE >= limit {
                 break;
             }
             looked_at += 1;
@@ -435,7 +457,7 @@ impl<T: Terrain> Search<'_, T> {
         Found {
             places,
             complete: nearest.0 < THERE,
-            looked_at,
+            looked_at: looked_at + self.sunk / SUNK_PER_PLACE,
         }
     }
 }
@@ -453,6 +475,7 @@ pub(super) fn find(
         walker,
         terrain,
         places: HashMap::new(),
+        sunk: 0,
     }
     .run(start, goal, range, limit)
 }
@@ -463,6 +486,7 @@ pub(super) fn still_stands(place: [f64; 3], walker: Walker, terrain: &mut impl T
         walker,
         terrain,
         places: HashMap::new(),
+        sunk: 0,
     };
     let cell = search.cell_at(place);
     matches!(search.look_at(cell), Place::Stand(stand) if (stand.floor - place[1]).abs() < LEVEL)

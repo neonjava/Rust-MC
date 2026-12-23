@@ -25,6 +25,8 @@ const PLACES_PER_TICK: u64 = 10;
 const PATIENCE: u64 = 2;
 /// Ticks after which a mob that did not get to the next place is lost.
 const LOST: u64 = 40;
+/// The same in water and lava, where a block takes a slow mob twice as long.
+const LOST_IN_FLUID: u64 = 160;
 /// A goal that moved less than this is still the same.
 const SAME_GOAL: f64 = 1.0;
 /// How near the height of a place counts as there.
@@ -92,11 +94,17 @@ impl Route {
 
     /// The place it goes to now from `position`, unless it is at the end. One
     /// is reached when no more than `slack` is missing.
-    fn ahead(&mut self, position: [f64; 3], slack: f64, tick: u64) -> Option<[f64; 3]> {
+    fn ahead(
+        &mut self,
+        (position, in_fluid): ([f64; 3], bool),
+        slack: f64,
+        tick: u64,
+    ) -> Option<[f64; 3]> {
+        let lost = if in_fluid { LOST_IN_FLUID } else { LOST };
         while let Some(place) = self.places.get(self.next) {
             let [dx, dy, dz] = std::array::from_fn(|axis| place[axis] - position[axis]);
             if dx.hypot(dz) >= slack || dy.abs() >= REACHED_HEIGHT {
-                if tick.saturating_sub(self.last_reached) <= LOST {
+                if tick.saturating_sub(self.last_reached) <= lost {
                     return Some(*place);
                 }
                 // It fell, or was pushed, somewhere else.
@@ -116,8 +124,13 @@ impl Route {
     }
 
     #[cfg(test)]
-    pub(super) fn step_along(&mut self, who: &Traveller, tick: u64) -> Option<[f64; 2]> {
-        let place = self.ahead(who.position, who.walker.slack(), tick)?;
+    pub(super) fn step_along(
+        &mut self,
+        who: &Traveller,
+        in_fluid: bool,
+        tick: u64,
+    ) -> Option<[f64; 2]> {
+        let place = self.ahead((who.position, in_fluid), who.walker.slack(), tick)?;
         Some(step_to(who.position, place, who.speed))
     }
 
@@ -171,9 +184,10 @@ impl Game {
             self.planner.used += found.looked_at.max(1);
             *route = Some(Route::new(found, goal, tick));
         }
+        let body = (position, self.is_fluid_at(position));
         match route {
             None => Course::Stuck,
-            Some(route) => match route.ahead(position, walker.slack(), tick) {
+            Some(route) => match route.ahead(body, walker.slack(), tick) {
                 Some(place) => {
                     if route.looked_at != Some(route.next) {
                         route.looked_at = Some(route.next);
@@ -216,6 +230,13 @@ pub(in crate::server::game) struct Step {
 }
 
 impl Game {
+    /// Whether a mob in water or lava can choose a way: one that sinks only when
+    /// it is at the ground.
+    fn can_swim_on(&self, who: &Traveller) -> bool {
+        let [x, y, z] = who.position;
+        self.is_fluid_at(who.position) && (who.walker.floats || !self.is_fluid_at([x, y - 1.0, z]))
+    }
+
     /// The next step of a mob towards `goal`.
     pub(in crate::server::game) fn step_towards(
         &mut self,
@@ -223,7 +244,7 @@ impl Game {
         who: &Traveller,
         goal: [f64; 3],
     ) -> Step {
-        let can_turn = who.on_ground || self.is_fluid_at(who.position);
+        let can_turn = who.on_ground || self.can_swim_on(who);
         let to = |place| step_to(who.position, place, who.speed);
         let place = (who.position, can_turn);
         match self.course(route, place, who.walker, goal, who.range) {
@@ -274,19 +295,19 @@ mod tests {
     fn a_mob_goes_from_place_to_place() {
         let mut route = route(&[[1.5, 0.0, 0.5], [2.5, 1.0, 0.5]]);
         assert_eq!(
-            route.ahead([0.5, 0.0, 0.5], 0.3, 101),
+            route.ahead(([0.5, 0.0, 0.5], false), 0.3, 101),
             Some([1.5, 0.0, 0.5])
         );
         assert_eq!(
-            route.ahead([1.3, 0.0, 0.5], 0.3, 101),
+            route.ahead(([1.3, 0.0, 0.5], false), 0.3, 101),
             Some([2.5, 1.0, 0.5])
         );
         // Below the step it is not there yet.
         assert_eq!(
-            route.ahead([2.4, 0.0, 0.5], 0.3, 101),
+            route.ahead(([2.4, 0.0, 0.5], false), 0.3, 101),
             Some([2.5, 1.0, 0.5])
         );
-        assert_eq!(route.ahead([2.4, 1.0, 0.5], 0.3, 101), None);
+        assert_eq!(route.ahead(([2.4, 1.0, 0.5], false), 0.3, 101), None);
         assert!(route.complete);
     }
 
@@ -294,8 +315,15 @@ mod tests {
     fn a_mob_that_fell_off_its_way_looks_for_another() {
         let mut route = route(&[[1.5, 3.0, 0.5]]);
         let below = [1.5, 0.0, 0.5];
-        assert!(route.ahead(below, 0.3, 100 + LOST).is_some());
-        assert_eq!(route.ahead(below, 0.3, 101 + LOST), None);
+        assert!(route.ahead((below, false), 0.3, 100 + LOST).is_some());
+        // Swimming takes longer.
+        assert!(
+            route
+                .clone()
+                .ahead((below, true), 0.3, 101 + LOST)
+                .is_some()
+        );
+        assert_eq!(route.ahead((below, false), 0.3, 101 + LOST), None);
         assert!(!route.complete, "it may look again");
     }
 

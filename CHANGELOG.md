@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Mobs in water: zombies and skeletons sink and walk on the ground, other mobs paddle at the surface and climb out over a low bank, all swim as slowly as on the official server, and streams carry them away, so farms that wash mobs along work. Lava is thicker than water.
 - Lightning strikes in thunderstorms, as often as on the official server. It hurts whoever is near, lights fires, charges creepers, whose explosion is then twice as strong, and cleans copper. Lightning rods within 128 blocks draw it, and players, animals and monsters in the open do too. `/summon lightning_bolt` works.
 - Fire is alive: it gets older, spreads to wood, wool, leaves and plants, burns them away and goes out, as fast as on the official server. It lasts on netherrack and magma, and rain puts it out. Lava lights wood near it. The game rule `fire_spread_radius_around_player` limits or stops it.
 - Flint and steel and fire charges light fires, campfires and candles, and hitting a fire puts it out with its sound.

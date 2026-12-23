@@ -43,6 +43,7 @@
 //! on the official 26.3 server (docs/PROVENANCE.md).
 
 use super::game_rules::{GameRule, GameRules};
+use crate::chunk_adapter::RegistryTables;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
@@ -181,6 +182,24 @@ impl FluidState {
 
     pub fn state_key(self) -> String {
         format!("{}[level={}]", self.kind.block_name(), self.legacy_level())
+    }
+}
+
+/// The fluid of every block state, so that nobody has to read names each tick.
+#[derive(Debug)]
+pub(super) struct FluidStates(Vec<Option<FluidState>>);
+
+impl FluidStates {
+    pub fn new(tables: &RegistryTables) -> Self {
+        Self(
+            (0..tables.state_count())
+                .map(|state| tables.state_name(state).and_then(fluid_state_of_name))
+                .collect(),
+        )
+    }
+
+    pub fn of(&self, state: u32) -> Option<FluidState> {
+        self.0.get(state as usize).copied().flatten()
     }
 }
 
@@ -458,8 +477,8 @@ impl Game {
         self.source.tables.state_name(state)
     }
 
-    fn fluid_at(&self, pos: (i32, i32, i32)) -> Option<FluidState> {
-        self.state_name_at(pos).and_then(fluid_state_of_name)
+    pub(super) fn fluid_at(&self, (x, y, z): (i32, i32, i32)) -> Option<FluidState> {
+        self.fluid_states.of(self.store.block(x, y, z)?)
     }
 
     fn state_id_for_fluid(&self, fluid: FluidState) -> Option<u32> {

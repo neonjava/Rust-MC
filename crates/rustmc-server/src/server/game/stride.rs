@@ -6,18 +6,20 @@
 //! Done: boxes of every shape, among them slabs, stairs, fences and campfires;
 //! steps up to 0.6 blocks without a jump and jumps of one block; falls that get
 //! faster, speed that builds up and runs out over a few ticks, chickens that flutter
-//! down, floating in fluids, and spiders on walls.
-//! TODO: slower steps on soul sand and ice, being pushed by water, and
-//! sinking slowly in lava, webs and powder snow.
+//! down, water and lava (`stride/wet.rs`), and spiders on walls.
+//! TODO: slower steps on soul sand and ice, and sinking slowly in webs and
+//! powder snow.
 //!
 //! Sources: minecraft.wiki `Entity` (gravity 0.08, drag 0.98) and `Jumping`
 //! (0.42), `Slipperiness` (0.6 and 0.91, which make the grip); the step height as measured for players
 //! (docs/provenance/movement-checks.md).
 
+mod wet;
+
 use super::Game;
 use super::movement::room::{Blocks, Room, walls_in};
 use super::movement::{STEP, WorldBlocks};
-use crate::chunk_adapter::StateKind;
+pub(super) use wet::Wet;
 
 /// Blocks per tick that a falling mob gains, and the share it keeps.
 const GRAVITY: f64 = 0.08;
@@ -26,13 +28,17 @@ const DRAG: f64 = 0.98;
 const JUMP: f64 = 0.42;
 /// The height of a jump over a block, and what a mob must gain by it.
 const JUMP_HEIGHT: f64 = 1.0;
-/// How much faster a mob rises per tick in a fluid, and how fast at most.
-const BUOYANCY: f64 = 0.05;
-const RISE: f64 = 0.15;
+/// How fast it jumps from the ground of deep water.
+const WET_JUMP: f64 = 0.295;
+/// Who bumps into a bank from the water gets this fast, if there is air so high
+/// above its feet.
+const CLIMB_OUT: f64 = 0.3;
+const BANK: f64 = 0.6;
+/// The share of its falling speed that a bird keeps when it flaps its wings.
+const FLAP: f64 = 0.6;
 /// The part of the way from its speed to the one it wants that a mob makes good
-/// in one tick: on the ground, where feet have a grip, in a fluid and in the air.
+/// in one tick: on the ground, where feet have a grip, and in the air.
 const GRIP: f64 = 0.454;
-const PADDLE: f64 = 0.2;
 const GLIDE: f64 = 0.09;
 /// How fast a spider goes up a wall.
 const CLIMB: f64 = 0.2;
@@ -46,8 +52,13 @@ const NOTHING: f64 = 1.0e-7;
 pub(super) struct Legs {
     pub half_width: f64,
     pub height: f64,
-    /// The fastest it falls, if it can slow itself down.
-    pub slowest_fall: Option<f64>,
+    /// Whether it flaps its wings to fall slowly.
+    pub flaps: bool,
+    /// Whether it stays up in water; others sink.
+    pub floats: bool,
+    /// Whether it swims with all its might, and not as fast as it walks. It does
+    /// not jump then.
+    pub hurries: bool,
     /// Whether it goes up walls.
     pub climbs: bool,
 }
@@ -71,14 +82,11 @@ pub(super) fn stride(
     stance: &mut Stance,
     legs: Legs,
     way: [f64; 2],
-    (knocked, in_fluid): (bool, bool),
+    knocked: bool,
+    wet: Option<Wet>,
     blocks: &mut impl Blocks,
 ) -> bool {
-    let hold = match (stance.on_ground, in_fluid) {
-        (true, _) => GRIP,
-        (_, true) => PADDLE,
-        _ => GLIDE,
-    };
+    let hold = if stance.on_ground { GRIP } else { GLIDE };
     // Who flies from a blow has no say in it.
     let way = if knocked { [0.0; 2] } else { way };
     let along = |axis: usize, wanted: f64| {
@@ -86,11 +94,15 @@ pub(super) fn stride(
         let next = speed + (wanted - speed) * hold;
         if next.abs() < CRAWL { 0.0 } else { next }
     };
-    let [push_x, push_z] = [along(0, way[0]), along(2, way[1])];
-    let mut fall = stance.velocity[1];
-    if in_fluid {
-        fall = (fall + BUOYANCY).min(RISE);
-    }
+    let ([push_x, push_z], fall) = match &wet {
+        Some(wet) => (
+            wet.pushed(stance.velocity, way, legs.hurries),
+            wet.lifted(stance.velocity[1]),
+        ),
+        None => ([along(0, way[0]), along(2, way[1])], stance.velocity[1]),
+    };
+
+    let is_deep = wet.is_some_and(|wet| wet.is_deep());
 
     let start = Room::of_body(stance.position, legs.half_width, legs.height);
     let around = start.swept(0, push_x).swept(2, push_z);
@@ -127,7 +139,7 @@ pub(super) fn stride(
         over[1] = up + stepped.reach(1, -up, &walls);
         if gained(over) - gained(done) > NOTHING {
             done = over;
-        } else if landed {
+        } else if landed && !(is_deep && legs.hurries) {
             let up = start.reach(1, JUMP_HEIGHT, &walls);
             let (_, over) = along(start.moved(1, up), &walls);
             jumps = JUMP_HEIGHT - up < NOTHING && gained(over) - gained(done) > NOTHING;
@@ -143,25 +155,39 @@ pub(super) fn stride(
         let is_free = (done[axis] - push).abs() <= NOTHING;
         stance.velocity[axis] = if is_free { push } else { 0.0 };
     }
-    stance.on_ground = landed && !in_fluid;
+    stance.on_ground = landed;
     // A floor or a ceiling ends the speed up and down.
     let mut speed = if (done[1] - fall).abs() > NOTHING {
         0.0
     } else {
         fall
     };
-    if !in_fluid {
-        speed = (speed - GRAVITY) * DRAG;
-        if let Some(slowest) = legs.slowest_fall {
-            speed = speed.max(slowest);
-        }
+    speed = match &wet {
+        Some(wet) => wet.slowed(speed),
+        None => (speed - GRAVITY) * DRAG,
+    };
+    if legs.flaps && !landed && speed < 0.0 {
+        speed *= FLAP;
     }
     if blocked && legs.climbs {
         speed = CLIMB;
         stance.on_ground = false;
     } else if jumps {
-        speed = JUMP;
+        speed = if is_deep { WET_JUMP } else { JUMP };
         stance.on_ground = false;
+    } else if blocked && wet.is_some_and(|wet| wet.depth < speed + BANK) {
+        // Out of the water, if there is room above the bank.
+        let by = [
+            stance.velocity[0],
+            speed + BANK - done[1],
+            stance.velocity[2],
+        ];
+        let there = Room::of_body(stance.position, legs.half_width, legs.height);
+        let there = (0..3).fold(there, |room, axis| room.moved(axis, by[axis]));
+        let walls = walls_in(&there, &start, blocks);
+        if !walls.iter().any(|wall| wall.overlaps(&there)) {
+            speed = CLIMB_OUT;
+        }
     }
     stance.velocity[1] = speed;
     blocked && !jumps && grounded
@@ -180,8 +206,7 @@ impl Game {
     /// Whether a place is in water or lava.
     pub(super) fn is_fluid_at(&self, position: [f64; 3]) -> bool {
         let [x, y, z] = position.map(|place| place.floor() as i32);
-        let state = self.store.block(x, y, z);
-        state.and_then(|state| self.source.tables.kind(state)) == Some(StateKind::Fluid)
+        self.fluid_at((x, y, z)).is_some()
     }
 
     /// Moves a mob on by one tick among the blocks of the world.
@@ -192,14 +217,14 @@ impl Game {
         way: [f64; 2],
         knocked: bool,
     ) -> bool {
-        let in_fluid = self.is_fluid_at(stance.position);
+        let wet = self.wet_at(stance.position, legs);
         let mut blocks = WorldBlocks {
             store: &self.store,
             tables: &self.source.tables,
             tags: &self.block_tags,
             shapes: &mut self.mob_walls,
         };
-        stride(stance, legs, way, (knocked, in_fluid), &mut blocks)
+        stride(stance, legs, way, knocked, wet, &mut blocks)
     }
 }
 

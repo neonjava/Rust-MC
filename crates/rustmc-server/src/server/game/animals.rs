@@ -115,8 +115,6 @@ const SILENCE: u32 = 120;
 /// comes.
 const FAMILY_RANGE: [f64; 2] = [8.0, 4.0];
 const FAMILY_NEAR: f64 = 3.0;
-/// How fast a chicken falls, flapping its wings, as measured.
-const CHICKEN_FALL: f64 = -0.114;
 
 /// Maximum naturally spawned passive animals kept per loaded world.
 const NATURAL_ANIMAL_CAP: usize = 20;
@@ -742,7 +740,9 @@ impl Game {
         let legs = Legs {
             half_width,
             height,
-            slowest_fall: (animal.kind == AnimalKind::Chicken).then_some(CHICKEN_FALL),
+            flaps: animal.kind == AnimalKind::Chicken,
+            floats: true,
+            hurries: false,
             climbs: false,
         };
         let before = animal.position;

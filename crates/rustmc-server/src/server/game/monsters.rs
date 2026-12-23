@@ -400,6 +400,7 @@ impl Game {
             let mut is_checked = false;
             // Whether it goes sideways or back, with its face to the target.
             let mut faces = None;
+            mob.hunt.hurries = false;
             if let Some(prey) = prey {
                 mob.wander_target = None;
                 mob.mind.look.start(Gaze::Place(prey.eyes()), 1);
@@ -430,7 +431,7 @@ impl Game {
                     }
                     MonsterKind::Skeleton => {
                         if let Some(round) = mob.circle(&prey, &mut self.random) {
-                            way = round;
+                            way = self.round_or_on(&mut mob, &prey, round);
                             faces = yaw_along([
                                 prey.feet[0] - mob.position[0],
                                 prey.feet[2] - mob.position[2],
@@ -622,7 +623,9 @@ impl Game {
         let legs = Legs {
             half_width,
             height,
-            slowest_fall: None,
+            flaps: false,
+            floats: mob.kind.floats(),
+            hurries: mob.hunt.hurries,
             climbs: mob.kind == MonsterKind::Spider,
         };
         let before = mob.position;

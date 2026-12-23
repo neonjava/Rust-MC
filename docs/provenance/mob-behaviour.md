@@ -27,6 +27,43 @@ packets. Speeds are in blocks per tick.
 The attributes are the `movement_speed` of each kind on minecraft.wiki; the factors follow
 from the measured speeds.
 
+## Water and lava
+
+One mob of each kind was followed tick by tick in pools 5 deep, in water one block below
+the bank, in a level stream and in lava (24 December 2026). A mob is in water if its feet
+are below the surface: 8/9 of the block for a source with nothing above, less for flowing
+water, by its level.
+
+| | Water | Lava |
+| --- | --- | --- |
+| Share of the speed kept in a tick | 0.8 | 0.5 |
+| Sinks faster in a tick by | 0.005 | 0.02 |
+| Fastest it sinks | 0.025 | 0.04 |
+
+- Cows, pigs, sheep, chickens, spiders and creepers paddle: 0.04 upwards in 4 of 5 ticks
+  while they are more than 0.4 blocks deep. Zombies and skeletons do not. They sink and
+  walk on the ground, and look for a way as soon as they are less than a block above it.
+- Chickens keep 0.6 of their falling speed on top of that, in the air and in water.
+- A swimming mob gets faster by 0.0196 × speed attribute × factor in a tick.
+- A stream adds 0.014 in a tick along its flow, so mobs that do nothing drift at 0.07.
+- A mob that bumps into a bank gets 0.3 upwards if there is room 0.6 blocks higher. On
+  the ground of the water it jumps with 0.3 where it jumps with 0.42 on land, so a
+  zombie gets out of water one block deep, and not out of deeper water with a steep bank.
+- A skeleton that is in water, or would circle into it, goes straight at its target and
+  gets faster by 0.0196 in a tick, about 0.1 in the end.
+
+RustMC sinks and drifts within 0.0015 blocks of the official heights and places for 20
+ticks; `stride/tests.rs` holds them. A zombie and a skeleton that hunt through a pool
+were within half a block of the official ones for 13 seconds, once both were under way.
+
+Creepers differ. With a pool of 9 by 11 blocks between them and the player, official ones
+swim straight through and RustMC's mostly walk around it, because its search finds the
+longer way before it reaches its limit ([mob-paths.md](mob-paths.md)). Not measured: how strong streams of lava are, and
+waterfalls that press down.
+
+320 mobs of all kinds take RustMC 1.5 ms a tick in water and 1.4 ms on land, as before
+(24 December 2026, release build, one player).
+
 ## Heads
 
 - A head turns up to 10 degrees per tick, and up to 30 towards prey or food.

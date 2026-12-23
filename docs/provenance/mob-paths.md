@@ -37,7 +37,7 @@ A run counts as the same if the mob gets to the player on both servers or on nei
 | Ditch 2 deep, no bridge | stays in the ditch | stays in the ditch |
 | Lava with a bridge | 14.3 | 15.4 |
 | Water 1 deep | 10.4, through the water | 10.4, through the water |
-| Water 2 deep | sinks and stays | 10.4, swims |
+| Water 2 deep | sinks and stays | sinks and stays |
 | Steps to a platform 3 high | 13.6 | 13.6 |
 | Tunnel through a wall, away from the straight way | 19.1 | 19.2 |
 | Player walled in | waits at the wall | waits at the wall |
@@ -50,22 +50,25 @@ A run counts as the same if the mob gets to the player on both servers or on nei
 
 | Mob | Same end | Before mobs looked for ways |
 | --- | --- | --- |
-| Zombie | 17 of 18 | 8 of 18 |
+| Zombie | 17 or 18 of 18 | 8 of 18 |
 | Cow | 15 of 18 | 10 of 18 |
 | Spider | 16 of 18 | not measured |
 | Creeper | 15 of 18 | not measured |
 
-One run each; the official zombies ran twice, with the second run shown.
+One run each; the official zombies ran twice, with the second run shown. RustMC's
+zombies ran again on 24 December 2026, when they had learned to sink. The runs differ in
+one room, 5 down, where the edge hides the player at first. There 42 of 54 official
+zombies arrived within 20 seconds, most of them straight away, and 197 of 378 on RustMC,
+which wander about until they see the player.
 
 ## What differs, and why
 
-- Zombies and skeletons sink on the official server and swim in RustMC.
 - How far a mob sees (`follow_range`) limits how much of its surroundings it looks
   through. Official zombies with a range of 16 instead of 35 stayed in the trap and
   ran over the magma; with 20 they got out of the trap; with 25 they also took the
   bridge. RustMC's limit grows with the range too, but its search needs fewer places,
   so cows and creepers get out of the trap and through the tunnel where official ones
-  stay.
+  stay, and creepers walk around a pool where official ones swim.
 - Official spiders and creepers did not jump 5 blocks down. A cow up there is too far
   from the wheat and comes only if it happens to wander closer, on both servers.
 

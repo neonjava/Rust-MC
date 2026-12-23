@@ -56,6 +56,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [x] Lava, fire, drowning, suffocation, powder snow, magma blocks, cactus and campfires
 - [x] The same dangers for animals and monsters, which keep clear of them
 - [x] Mobs that find their way around walls, over bridges and up steps
+- [x] Mobs that sink, swim and drift in water
 - [x] Mobs that walk, look, hunt, push and sound as on the official server, and young animals that stay near the grown
 - [x] Water, hay, slime, beds, ladders and webs that soften or end a fall
 - [x] Mined blocks drop items, and you pick them up

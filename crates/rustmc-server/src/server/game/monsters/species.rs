@@ -80,6 +80,11 @@ impl MonsterKind {
         }
     }
 
+    /// Whether it stays up in water. Others sink.
+    pub fn floats(self) -> bool {
+        !matches!(self, Self::Zombie | Self::Skeleton)
+    }
+
     pub fn bounds(self) -> (f64, f64) {
         match self {
             Self::Zombie => (0.3, 1.95),
@@ -276,6 +281,7 @@ impl Monster {
                 half_width,
                 height,
                 deepest,
+                floats: self.kind.floats(),
                 dares: Dares {
                     fire: true,
                     water: false,
