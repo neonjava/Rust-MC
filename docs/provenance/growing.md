@@ -100,6 +100,9 @@ Mushrooms, torchflowers and the spread of grass over dirt vary more from run to 
 official server kept 578 and RustMC 537 at 85 times the normal speed, at which some vanish
 before they have measured how far the trunk is.
 
+The official server opened the fields that grew on RustMC, 44,860 blocks, without a
+difference or an error.
+
 ## Our own choices
 
 - Only chunks that a player's view covers grow, and only once all eight around them are
