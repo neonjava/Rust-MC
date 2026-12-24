@@ -50,6 +50,8 @@ use crate::storage::nbt::Tag;
 /// A tool's item name and enchantment levels.
 pub(super) type Tool = (String, BTreeMap<String, u8>);
 
+/// It leaves blocks whole, also those with silverfish in them.
+const SILK_TOUCH: &str = "minecraft:silk_touch";
 /// The registry name of the item entity type.
 pub const ITEM_ENTITY_TYPE: &str = "minecraft:item";
 /// Downward acceleration of an item, blocks per tick squared.
@@ -248,6 +250,8 @@ impl Game {
         for (item, count) in self.block_loot(pos, state, tool.as_ref(), None, true) {
             self.spawn_loot(&item, count, pos);
         }
+        let keeps_whole = tool.is_some_and(|(_, levels)| levels.contains_key(SILK_TOUCH));
+        self.release_silverfish(pos, state, keeps_whole);
     }
 
     /// Rolls the loot of a block that nobody broke, as it was washed away or

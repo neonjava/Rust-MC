@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use super::enderman::Ender;
 use super::hopping::Hopper;
 use super::hunt::Hunt;
+use super::infesting::Vermin;
 use super::kinds::MonsterKind;
 use super::turning::Turning;
 use super::villager::Villager;
@@ -22,6 +23,7 @@ use crate::server::game::paths::{Dares, Route, Traveller, Walker};
 use crate::storage::nbt::Tag;
 
 const HOSTILE_XP_REWARD: u32 = 5;
+const ENDERMITE_XP_REWARD: u32 = 3;
 /// What a young one leaves instead.
 const YOUNG_XP_REWARD: u32 = 12;
 
@@ -63,6 +65,8 @@ pub(in crate::server::game) struct Monster {
     pub ender: Option<Ender>,
     /// What a witch drinks, and what her potions do to her.
     pub witch: Option<Witch>,
+    /// How a silverfish calls others, and how old an endermite is.
+    pub vermin: Option<Vermin>,
     /// How far it is on its way to become another kind.
     pub turning: Turning,
     pub provoked_ticks: u32,
@@ -170,6 +174,7 @@ impl Monster {
     pub(super) fn reward(&self) -> u32 {
         match &self.hopper {
             Some(hopper) => u32::from(hopper.size),
+            None if self.kind == MonsterKind::Endermite => ENDERMITE_XP_REWARD,
             None if self.is_young => YOUNG_XP_REWARD,
             None => HOSTILE_XP_REWARD,
         }
@@ -239,6 +244,7 @@ impl Monster {
             hopper: Hopper::of(kind, &BTreeMap::new(), 0.0),
             ender: Ender::of(kind),
             witch: Witch::of(kind),
+            vermin: Vermin::of(kind, &BTreeMap::new()),
             turning: Turning::default(),
             provoked_ticks: 0,
             hunt: Hunt::default(),

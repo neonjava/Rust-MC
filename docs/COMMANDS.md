@@ -23,7 +23,7 @@ on minecraft.wiki.
 | `weather` | 2 | `clear`, `rain` or `thunder`, optionally how long (ticks, `d`/`s`/`t` units, at least 1) | Changes the weather for that time, or for as long as it lasts by itself |
 | `gamerule` | 2 | A rule, with or without `minecraft:`, optionally its new value | Shows or changes a [game rule](provenance/game-rules.md); the reply says if RustMC does not act on it yet |
 | `difficulty` | 2 | optionally `peaceful`, `easy`, `normal` or `hard` | Reports or changes the world difficulty |
-| `summon` | 2 | an entity (cow, pig, sheep, chicken, zombie, husk, zombie_villager, drowned, skeleton, stray, bogged, parched, spider, cave_spider, creeper, slime, enderman, witch, lightning_bolt) and optionally a position | Spawns the entity |
+| `summon` | 2 | an entity (cow, pig, sheep, chicken, zombie, husk, zombie_villager, drowned, skeleton, stray, bogged, parched, spider, cave_spider, creeper, slime, enderman, witch, silverfish, endermite, lightning_bolt) and optionally a position | Spawns the entity |
 | `effect` | 2 | `give` with players, an effect, and optionally seconds or `infinite`, a strength from 0 to 255 and `true` to hide it; `clear` with optional players and an effect | Gives players an effect or takes it away |
 | `attribute` | 2 | a player, an attribute, and `get`, `base get`, `base set`, `base reset`, `modifier add`, `modifier remove` or `modifier value get` | Shows or changes a number of a player, such as `max_health` |
 | `kick` | 3 | a target and optionally a reason | Disconnects the player |

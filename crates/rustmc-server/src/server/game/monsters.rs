@@ -19,6 +19,7 @@
 //! them, sunlight among it: `harm::mobs`.
 //! Whom they hunt and how they come near: `hunt`. Slimes: `hopping`. Endermen:
 //! `enderman`, and the blocks they take: `carrying`. Witches: `witch`.
+//! Silverfish and endermites: `infesting`.
 //! TODO: mob heads that charged creepers leave, and monsters that ride others.
 //!
 //! Sources: entity type IDs (`zombie=154`, `skeleton=118`, `spider=127`,
@@ -34,6 +35,7 @@ mod despawn;
 mod enderman;
 mod hopping;
 mod hunt;
+mod infesting;
 mod kinds;
 mod packets;
 mod persist;
@@ -52,6 +54,7 @@ use afflict::effect_of_hit;
 use enderman::Ender;
 use hopping::Hopper;
 use hunt::Hunt;
+use infesting::{ENTITY_EVENT_POOF, Vermin};
 use kinds::Family;
 pub use kinds::MonsterKind;
 pub(super) use kinds::MonsterTypeIds;
@@ -112,6 +115,8 @@ const MELEE_COOLDOWN_TICKS: u32 = 20;
 /// faster, do so for a shorter time.
 const STEP_UP_TICKS: u32 = 5;
 const SPIDER_STEP_UP_TICKS: u32 = 3;
+/// Ticks from the first bite of a silverfish until it stands and bites anew.
+const VERMIN_ARRIVES_TICKS: u32 = 8;
 const CREEPER_FUSE_TICKS: u32 = 30;
 const CREEPER_IGNITE_RANGE: f64 = 3.0;
 const CREEPER_CANCEL_RANGE: f64 = 7.0;
@@ -208,6 +213,7 @@ impl Game {
             hopper: Hopper::of(kind, &mob.other, mob.yaw),
             ender,
             witch: Witch::of(kind),
+            vermin: Vermin::of(kind, &mob.other),
             turning: Turning::of(kind, &mob.other),
             provoked_ticks: 0,
             hunt: Hunt::new(kind),
@@ -323,6 +329,9 @@ impl Game {
         }
         if armor_helps {
             damage = damage_after_armor(damage, mob.kind.armor(), 0.0);
+        }
+        if let Some(vermin) = &mut mob.vermin {
+            vermin.is_hurt_by(&source);
         }
         mob.health = (mob.health - damage).max(0.0);
         mob.left_alone_ticks = 0;
@@ -495,6 +504,13 @@ impl Game {
             if mob.witch.is_some() {
                 self.sip(&mut mob);
             }
+            if mob.vermin.is_some() {
+                self.call_others(&mut mob);
+                if self.age_endermite(&mut mob) {
+                    to_remove.push(eid);
+                    continue;
+                }
+            }
             let deepest = if prey.is_some() {
                 drop_dared(mob.health, mob.max_health())
             } else {
@@ -512,7 +528,7 @@ impl Game {
                 let mut comes = true;
                 match mob.kind.family() {
                     Family::Enderman if mob.is_frozen() || !mob.hunt.sets_out() => comes = false,
-                    Family::Zombie | Family::Spider | Family::Enderman => {
+                    Family::Zombie | Family::Spider | Family::Enderman | Family::Vermin => {
                         let reaches = mob.reaches(prey.feet);
                         if reaches && mob.attack_cooldown == 0 && mob.hunt.sees {
                             mob.attack_cooldown = MELEE_COOLDOWN_TICKS;
@@ -522,12 +538,17 @@ impl Game {
                         // It steps up to its prey with each hit, and is pushed
                         // back until the next. Behind a corner it walks on.
                         let since = MELEE_COOLDOWN_TICKS - mob.attack_cooldown;
-                        let steps_up = if mob.kind.family() == Family::Spider {
-                            SPIDER_STEP_UP_TICKS
-                        } else {
-                            STEP_UP_TICKS
+                        let steps_up = match mob.kind.family() {
+                            Family::Spider => SPIDER_STEP_UP_TICKS,
+                            _ => STEP_UP_TICKS,
                         };
-                        comes = !reaches || !mob.hunt.sees || since < steps_up;
+                        if let Some(vermin) = &mut mob.vermin
+                            && vermin.arrives(reaches, since == VERMIN_ARRIVES_TICKS)
+                        {
+                            mob.attack_cooldown = MELEE_COOLDOWN_TICKS;
+                        }
+                        let stands = mob.vermin.as_ref().is_some_and(|vermin| vermin.is_there);
+                        comes = !reaches || !mob.hunt.sees || since < steps_up && !stands;
                         mob.leap(&prey, &mut self.random);
                     }
                     Family::Skeleton => {
@@ -604,6 +625,9 @@ impl Game {
                             mob.wander_target = None;
                         }
                     }
+                } else if self.hide(&mut mob) {
+                    to_remove.push(eid);
+                    continue;
                 } else {
                     mob.wander_target = wander_off(mob.position, &mut self.random);
                 }
@@ -871,6 +895,10 @@ impl Game {
                 }
                 packet.filter(|_| drink.is_some())
             });
+            let emerges = mob
+                .vermin
+                .as_mut()
+                .is_some_and(|vermin| std::mem::take(&mut vermin.emerges));
             let news: Vec<_> = news.into_iter().map(Arc::new).collect();
             mob.shown = mob.exposure;
             mob.swell_changed = false;
@@ -882,7 +910,12 @@ impl Game {
             }
             let id = mob.entity_id;
             show(&mut self.players, id, chunk, &news, || {
-                monster_spawn_packets(mob, entity_type, bow_id, held.clone()).unwrap_or_default()
+                let mut packets = monster_spawn_packets(mob, entity_type, bow_id, held.clone())
+                    .unwrap_or_default();
+                if emerges {
+                    packets.push(monster_event(id, ENTITY_EVENT_POOF));
+                }
+                packets
             });
         }
     }
@@ -897,13 +930,7 @@ impl Game {
     }
 
     fn broadcast_monster_event(&self, entity_id: i32, status: u8) {
-        let mut body = Vec::with_capacity(5);
-        body.extend(entity_id.to_be_bytes());
-        body.push(status);
-        let pkt = Arc::new(Packet {
-            id: clientbound::ENTITY_EVENT,
-            body,
-        });
+        let pkt = Arc::new(monster_event(entity_id, status));
         for viewer in self.players.values() {
             if viewer.seen.contains(&entity_id) {
                 viewer.handle.send(Outgoing::Shared(Arc::clone(&pkt)));
@@ -946,6 +973,16 @@ impl Game {
         pitch: f32,
     ) {
         self.play_sound(SoundSource::Hostile, pos, sound, volume, pitch);
+    }
+}
+
+fn monster_event(entity_id: i32, status: u8) -> Packet {
+    let mut body = Vec::with_capacity(5);
+    body.extend(entity_id.to_be_bytes());
+    body.push(status);
+    Packet {
+        id: clientbound::ENTITY_EVENT,
+        body,
     }
 }
 

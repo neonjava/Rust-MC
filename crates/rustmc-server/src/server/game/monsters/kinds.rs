@@ -2,7 +2,8 @@
 //!
 //! Why: a husk is a zombie in most ways. One table with a family for each kind
 //! keeps the behaviour in one place and the differences in another.
-//! Done: the four first monsters and their relatives, slimes, endermen and witches.
+//! Done: the four first monsters and their relatives, slimes, endermen, witches, silverfish and
+//! endermites.
 //! TODO: the higher step of drowned and endermen (one block), that they swim, their tridents;
 //! giants and wither skeletons.
 //!
@@ -26,6 +27,8 @@ pub(in crate::server::game) enum Family {
     Slime,
     Enderman,
     Witch,
+    /// Silverfish and endermites.
+    Vermin,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -44,6 +47,8 @@ pub enum MonsterKind {
     Slime,
     Enderman,
     Witch,
+    Silverfish,
+    Endermite,
 }
 
 /// Half the width, the height, and the height of the eyes.
@@ -325,13 +330,50 @@ static TRAITS: [Traits; MonsterKind::ALL.len()] = [
         },
         bow: None,
     },
+    // Both have a sound for steps in the game, but none is heard when they walk.
+    Traits {
+        name: "Silverfish",
+        id: "minecraft:silverfish",
+        spawn_egg: "minecraft:silverfish_spawn_egg",
+        family: Family::Vermin,
+        health: 8.0,
+        size: (0.2, 0.3, 0.13),
+        young: None,
+        burns_by_day: false,
+        stands_frost: false,
+        voice: Voice {
+            ambient: Some("minecraft:entity.silverfish.ambient"),
+            step: None,
+            hurt: "minecraft:entity.silverfish.hurt",
+            death: "minecraft:entity.silverfish.death",
+        },
+        bow: None,
+    },
+    Traits {
+        name: "Endermite",
+        id: "minecraft:endermite",
+        spawn_egg: "minecraft:endermite_spawn_egg",
+        family: Family::Vermin,
+        health: 8.0,
+        size: (0.2, 0.3, 0.13),
+        young: None,
+        burns_by_day: false,
+        stands_frost: false,
+        voice: Voice {
+            ambient: Some("minecraft:entity.endermite.ambient"),
+            step: None,
+            hurt: "minecraft:entity.endermite.hurt",
+            death: "minecraft:entity.endermite.death",
+        },
+        bow: None,
+    },
 ];
 
 /// How much faster young ones are.
 const YOUNG_PACE: f64 = 1.5;
 
 impl MonsterKind {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
         Self::Zombie,
         Self::Skeleton,
         Self::Spider,
@@ -346,6 +388,8 @@ impl MonsterKind {
         Self::Slime,
         Self::Enderman,
         Self::Witch,
+        Self::Silverfish,
+        Self::Endermite,
     ];
 
     fn traits(self) -> &'static Traits {
@@ -392,7 +436,12 @@ impl MonsterKind {
     pub(super) fn floats(self) -> bool {
         matches!(
             self.family(),
-            Family::Spider | Family::Creeper | Family::Slime | Family::Enderman | Family::Witch
+            Family::Spider
+                | Family::Creeper
+                | Family::Slime
+                | Family::Enderman
+                | Family::Witch
+                | Family::Vermin
         )
     }
 
@@ -429,7 +478,7 @@ impl MonsterKind {
             Family::Skeleton => (0.25, 1.0),
             Family::Spider => (0.3, 0.8),
             Family::Creeper => (0.25, 0.8),
-            Family::Witch => (0.25, 1.0),
+            Family::Witch | Family::Vermin => (0.25, 1.0),
             // It hops: `hopping`.
             Family::Slime => (0.0, 0.0),
             // Its anger adds to its speed.
@@ -445,12 +494,19 @@ impl MonsterKind {
     }
 
     pub(super) fn melee_damage(self, difficulty: Difficulty) -> f32 {
+        if self == Self::Silverfish {
+            return match difficulty {
+                Difficulty::Peaceful => 0.0,
+                Difficulty::Easy | Difficulty::Normal => 1.0,
+                Difficulty::Hard => 1.5,
+            };
+        }
         match (self.family(), difficulty) {
             (_, Difficulty::Peaceful) => 0.0,
             (Family::Zombie, Difficulty::Easy) => 2.5,
             (Family::Zombie, Difficulty::Normal) => 3.0,
             (Family::Zombie, Difficulty::Hard) => 4.5,
-            (Family::Spider, Difficulty::Hard) => 3.0,
+            (Family::Spider | Family::Vermin, Difficulty::Hard) => 3.0,
             (Family::Enderman, Difficulty::Easy) => 4.5,
             (Family::Enderman, Difficulty::Normal) => 7.0,
             (Family::Enderman, Difficulty::Hard) => 10.5,

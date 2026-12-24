@@ -47,6 +47,7 @@ fn test_tables() -> Arc<RegistryTables> {
     add("minecraft:anvil[facing=north]", Some("minecraft:anvil"));
     add("minecraft:dragon_egg", None);
     add("minecraft:torch", None);
+    add("minecraft:infested_stone", None);
     add("minecraft:short_grass", None);
     add("minecraft:white_carpet", None);
     add("minecraft:white_wall_banner[facing=east]", None);

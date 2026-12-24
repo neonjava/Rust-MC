@@ -199,7 +199,7 @@ impl Monster {
                 Family::Spider => self.on_ground,
                 Family::Creeper => !self.swelling,
                 Family::Slime => !self.is_tiny_slime(),
-                Family::Witch => false,
+                Family::Witch | Family::Vermin => false,
                 Family::Enderman => self.hunt.sets_out() && !self.is_frozen(),
             };
         self.meta_dirty |= is_angry != self.is_angry;

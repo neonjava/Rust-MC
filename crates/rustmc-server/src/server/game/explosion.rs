@@ -231,6 +231,7 @@ impl Game {
             return;
         }
         self.after_break(pos, state, partner, None);
+        self.release_silverfish(pos, state, false);
         for (item, count) in loot {
             if let Some(max) = self.items.max_stack(&item) {
                 drops.add(item, count, max.into(), pos);

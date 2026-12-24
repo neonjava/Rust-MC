@@ -71,6 +71,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [x] Slimes in three sizes, in swamps and in slime chunks
 - [x] Endermen that mind a gaze, teleport and carry blocks
 - [x] Witches that throw and drink potions
+- [x] Silverfish that hide in blocks and call others, and endermites
 - [x] Crops, farmland, saplings and other plants that grow, with bone meal and hoes
 - [x] Bows with arrows you can collect again, and shields that stop blows, arrows and explosions
 - [x] Status effects of players, from food and commands

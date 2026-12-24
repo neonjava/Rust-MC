@@ -62,6 +62,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Slimes](provenance/slimes.md) | Hops, sizes, hits, splitting, swamps by the moon and slime chunks |
 | [Endermen](provenance/endermen.md) | Gazes, teleports, and the blocks they carry |
 | [Witches](provenance/witches.md) | What they throw and drink, and what a splash does |
+| [Silverfish and endermites](provenance/silverfish.md) | Infested blocks, hiding, calling others, and the life of endermites |
 | [World spawn](provenance/world-spawn.md) | Where a new world starts players, how they are spread, and where compasses point |
 | [Block support](provenance/block-support.md) | What holds torches, rails, signs, doors, carpets and plants, and what falls without it |
 | [How plants grow](provenance/growing.md) | Crops, farmland, tall plants, trees from saplings, spreading grass, bone meal, hoes and trampling |
