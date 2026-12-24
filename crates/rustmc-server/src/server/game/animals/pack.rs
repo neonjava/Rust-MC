@@ -3,9 +3,9 @@
 //!
 //! Why: hitting one wild wolf brings the whole pack, and a tame one stands up for its
 //! owner. That is why players keep them, and why they leave wild ones alone.
-//! Done: anger and how long it lasts, the pack, fights for the owner, hunting sheep and
-//! skeletons, the leap.
-//! TODO: rabbits and foxes, which wolves hunt as well, and young turtles.
+//! Done: anger and how long it lasts, the pack, fights for the owner, hunting sheep,
+//! rabbits and skeletons, the leap.
+//! TODO: foxes, which wolves hunt as well, and young turtles.
 //!
 //! Sources: wild and tame wolves that were struck, whose owner fought and was struck, on
 //! the official 26.3 server (docs/provenance/wolves.md).
@@ -274,17 +274,18 @@ impl Game {
         Errand::at(body.feet, face, (!is_there).then_some(Doing::Walks))
     }
 
-    /// The nearest sheep or skeleton in sight, once in a while. Tame wolves leave sheep
-    /// alone.
+    /// The nearest sheep, rabbit or skeleton in sight, once in a while. Tame wolves only
+    /// hunt skeletons.
     fn look_for_game(&mut self, wolf: &Wolf, animal: &Animal) -> Option<Foe> {
         if self.random.next_int_bounded(LOOKS_SELDOM) != 0 {
             return None;
         }
         let away = |at: [f64; 3]| distance(at, animal.position);
-        let sheep = self
-            .animals
-            .values()
-            .filter(|prey| !wolf.is_tame() && prey.kind == AnimalKind::Sheep && prey.is_alive());
+        let sheep = self.animals.values().filter(|prey| {
+            !wolf.is_tame()
+                && matches!(prey.kind, AnimalKind::Sheep | AnimalKind::Rabbit)
+                && prey.is_alive()
+        });
         let sheep = sheep.map(|prey| {
             (
                 Foe::Animal(prey.entity_id),

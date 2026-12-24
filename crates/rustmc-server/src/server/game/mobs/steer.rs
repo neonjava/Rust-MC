@@ -12,7 +12,7 @@
 use crate::vanilla::random::RandomSource;
 
 /// Blocks a tick for the square of a speed attribute.
-const PACE: f64 = 2.2026;
+pub(in crate::server::game) const PACE: f64 = 2.2026;
 /// The part of its speed that a blow leaves, and how fast one upwards is at most.
 const KEPT: f64 = 0.5;
 const HIGHEST: f64 = 0.4;

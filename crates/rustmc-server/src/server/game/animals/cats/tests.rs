@@ -40,6 +40,7 @@ pub(in crate::server::game::animals) fn person(x: f64, has_fish: bool) -> Person
         is_feared: true,
         has_fish,
         has_treat: false,
+        has_carrot: false,
         look: [0.0; 2],
         bed: None,
     }

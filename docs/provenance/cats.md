@@ -88,6 +88,6 @@ kept, as were two more from RustMC.
 ## Not done
 
 - Cats of villages and swamp huts and ocelots of jungles do not appear by themselves.
-- Rabbits, which cats hunt, and young turtles.
+- Young turtles, which cats hunt.
 - Whether an open chest keeps a cat away was not measured.
 - That tame cats beg for fish with a sound of their own.

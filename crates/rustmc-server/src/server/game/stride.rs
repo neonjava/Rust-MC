@@ -39,8 +39,8 @@ const BANK: f64 = 0.6;
 const FLAP: f64 = 0.6;
 /// The part of the way from its speed to the one it wants that a mob makes good
 /// in one tick: on the ground, where feet have a grip, and in the air.
-const GRIP: f64 = 0.454;
-const GLIDE: f64 = 0.09;
+pub(super) const GRIP: f64 = 0.454;
+pub(super) const GLIDE: f64 = 0.09;
 /// How fast a spider goes up a wall.
 const CLIMB: f64 = 0.2;
 /// Slower than this along an axis a mob stands still.

@@ -60,6 +60,8 @@ fn test_tables() -> Arc<RegistryTables> {
     );
     add("minecraft:oak_slab[type=top,waterlogged=false]", None);
     add("minecraft:oak_fence", None);
+    add("minecraft:carrots[age=6]", None);
+    add("minecraft:carrots[age=7]", None);
     for l in 0..=8 {
         add(
             &format!("minecraft:water[level={l}]"),

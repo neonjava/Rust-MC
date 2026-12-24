@@ -1,5 +1,5 @@
 //! Species definitions, constants, dye/wool tables, and `Animal` state for
-//! farm animals (`cow`, `pig`, `sheep`, `chicken`), cats, ocelots and wolves.
+//! farm animals (`cow`, `pig`, `sheep`, `chicken`), cats, ocelots, wolves and rabbits.
 //!
 //! Why: separating species metadata, bounds, food/sound tables, and state from
 //! the AI tick loop keeps both files concise and readable.
@@ -14,6 +14,7 @@
 use std::collections::BTreeMap;
 
 use super::cats::Cat;
+use super::rabbits::Rabbit;
 use super::wolves::{self, Wolf};
 use crate::server::ProtocolIds;
 use crate::server::game::entity_files::ChunkPos;
@@ -32,6 +33,7 @@ pub enum AnimalKind {
     Cat,
     Ocelot,
     Wolf,
+    Rabbit,
 }
 
 /// 16 vanilla dye/wool color names indexed by sheep `Color` (`0..=15`).
@@ -192,13 +194,31 @@ static TRAITS: [Traits; AnimalKind::ALL.len()] = [
         volume: 0.4,
         falls: true,
     },
+    Traits {
+        name: "Rabbit",
+        id: "minecraft:rabbit",
+        spawn_egg: "minecraft:rabbit_spawn_egg",
+        health: 3.0,
+        speed: 0.3,
+        paces: [1.0, 0.8, 2.2],
+        size: (0.245, 0.6, 0.59),
+        young: (0.12, 0.4, 0.39),
+        food: &[
+            "minecraft:carrot",
+            "minecraft:golden_carrot",
+            "minecraft:dandelion",
+        ],
+        voices: &[VoiceType::Classic],
+        volume: 1.0,
+        falls: true,
+    },
 ];
 
 /// What cats and ocelots eat.
 const FISH: &[&str] = &["minecraft:cod", "minecraft:salmon"];
 
 impl AnimalKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Cow,
         Self::Pig,
         Self::Sheep,
@@ -206,6 +226,7 @@ impl AnimalKind {
         Self::Cat,
         Self::Ocelot,
         Self::Wolf,
+        Self::Rabbit,
     ];
     /// Those of a farm, which appear on grass.
     pub(super) const OF_FARMS: [Self; 4] = [Self::Cow, Self::Pig, Self::Sheep, Self::Chicken];
@@ -259,6 +280,7 @@ impl AnimalKind {
     pub(super) fn pace(self, does: Doing) -> f64 {
         let [follows, joins, flees] = self.traits().paces;
         let factor = match does {
+            Doing::Walks if self == Self::Rabbit => 0.6,
             Doing::Walks => 1.0,
             Doing::Follows => follows,
             Doing::Joins => joins,
@@ -420,6 +442,8 @@ pub(in crate::server::game) struct Animal {
     pub(super) cat: Option<Cat>,
     /// What only wolves have.
     pub(super) wolf: Option<Wolf>,
+    /// What only rabbits have.
+    pub(super) rabbit: Option<Rabbit>,
     pub mind: Mind,
     pub meta_dirty: bool,
     pub grew_up: bool,
@@ -552,6 +576,7 @@ impl Animal {
             egg_ticks: 6_000,
             cat: Cat::read(kind, &BTreeMap::new()),
             wolf: Wolf::read(kind, &BTreeMap::new(), |_| None),
+            rabbit: Rabbit::read(kind, &BTreeMap::new()),
             mind: Mind::default(),
             meta_dirty: false,
             grew_up: false,

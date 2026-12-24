@@ -25,7 +25,7 @@ pub(super) use fear::{CLOSE, Feared, away_from};
 pub(super) use foe::{Foe, FoeBody};
 pub(super) use look::{Gaze, Look};
 pub(super) use show::{Pose, Told, show};
-pub(super) use steer::{knocked, leap_towards, speed, turned, yaw_along};
+pub(super) use steer::{PACE, knocked, leap_towards, speed, turned, yaw_along};
 pub(super) use voice::{STEP_VOLUME, Voice, pitch};
 pub(super) use wander::{flight_from, wander_off};
 

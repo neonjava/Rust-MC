@@ -87,7 +87,7 @@ pub(super) struct Cat {
     /// Whether it ever rested, for the same reason.
     pub rested: bool,
     /// Where it runs.
-    flees_to: Option<[f64; 2]>,
+    pub(super) flees_to: Option<[f64; 2]>,
     /// Where the person with the fish stood and looked, and for how many ticks it is
     /// too frightened to come.
     trusted: Option<([f64; 3], [f32; 2])>,

@@ -13,8 +13,8 @@
 //! cow bucket milking; sheep shearing, 16-color dyeing, and grass grazing wool
 //! regrowth; chicken periodic egg laying; `serverbound::ATTACK` damage,
 //! knockback, panic, death animation, and vanilla adult-only loot drops;
-//! cats and ocelots (`cats`), wolves (`wolves`, `pack`) and what both have in
-//! common (`pets`); natural passive spawning; spawn eggs & `/summon`; kept in the world's entity
+//! cats and ocelots (`cats`), wolves (`wolves`, `pack`), what both have in
+//! common (`pets`), and rabbits (`rabbits`); natural passive spawning; spawn eggs & `/summon`; kept in the world's entity
 //! files (`entity_files`). Only animals somebody sees move.
 //! What the world does to them, and how they keep clear of it: `harm::mobs`.
 //! TODO: pig saddling/carrot-on-a-stick riding, looting enchantments.
@@ -37,6 +37,7 @@ mod persist;
 mod pets;
 pub(super) mod physics;
 mod prowl;
+mod rabbits;
 mod species;
 mod wolves;
 
@@ -122,6 +123,8 @@ pub const ENTITY_EVENT_LOVE_HEARTS: u8 = 18;
 
 /// In one of how many calls a tame cat purrs.
 const PURRS_SELDOM: u32 = 4;
+/// One of how many rabbits that a player kills leaves a foot.
+const FEET_SELDOM: u32 = 10;
 /// In one of how many calls a wolf pants or whines.
 const PANTS_SELDOM: u32 = 3;
 /// Ticks an animal is silent at least between two calls.
@@ -169,6 +172,7 @@ impl Game {
         }
         self.dress_cat(entity_id);
         self.dress_wolf(entity_id);
+        self.dress_rabbit(entity_id);
         Some(entity_id)
     }
 
@@ -209,6 +213,7 @@ impl Game {
             egg_ticks: EGG_LAY_MIN_TICKS + self.random.next_int() % EGG_LAY_RANGE_TICKS,
             cat: None,
             wolf: None,
+            rabbit: None,
             mind: Mind {
                 look: Look::along(mob.yaw),
                 ..Mind::default()
@@ -410,6 +415,13 @@ impl Game {
         if killed && grown && by_player && self.game_rules.is_on(GameRule::MobDrops) {
             let xp = 1 + (self.random.next_int() % 3);
             self.spawn_xp_orbs([pos[0], pos[1] + 0.5, pos[2]], xp);
+            let is_rabbit = self
+                .animals
+                .get(&entity_id)
+                .is_some_and(|one| one.rabbit.is_some());
+            if is_rabbit && self.random.next_int_bounded(FEET_SELDOM) == 0 {
+                self.drop_item_stack("minecraft:rabbit_foot", 1, pos);
+            }
         }
         true
     }
@@ -564,6 +576,7 @@ impl Game {
         let mut heard: Vec<([f64; 3], Speaker, &str)> = Vec::new();
         let herds = self.herds();
         let people = self.people_of_pets();
+        let dangers = self.dangers();
         let mut eggs: Vec<[f64; 3]> = Vec::new();
         // Those that moved, and from where.
         let mut stepped = Vec::new();
@@ -655,6 +668,7 @@ impl Game {
             } else if let Some(errand) = self
                 .cat_errand(&mut animal, &people)
                 .or_else(|| self.wolf_errand(&mut animal, &people))
+                .or_else(|| self.rabbit_errand(&mut animal, &people, &dangers))
             {
                 (goal, watches) = errand.parts();
                 animal.wander_target = None;
@@ -755,7 +769,11 @@ impl Game {
             );
 
             let before = animal.position;
-            self.step_animal_physics(&mut animal, way);
+            if animal.rabbit.is_some() {
+                self.hop_along(&mut animal, way);
+            } else {
+                self.step_animal_physics(&mut animal, way);
+            }
             let [dx, dz] = [0, 2].map(|axis| animal.position[axis] - before[axis]);
             if animal.on_ground && animal.mind.voice.steps(dx.hypot(dz)) {
                 heard.push((animal.position, voice, "step"));
@@ -791,6 +809,7 @@ impl Game {
             if let Some(young) = self.spawn_animal(kind, mid, true, Some(color)) {
                 self.inherit(young, [a, b]);
                 self.inherit_from_wolves(young, [a, b]);
+                self.inherit_from_rabbits(young, [a, b]);
             }
             let xp = 1 + (self.random.next_int() % 7);
             self.spawn_xp_orbs([mid[0], mid[1] + 0.5, mid[2]], xp);
@@ -838,6 +857,13 @@ impl Game {
             && made_no_way(before, &stance, way)
         {
             animal.wander_target = None;
+            // Who runs away looks for another way.
+            if let Some(cat) = &mut animal.cat {
+                cat.flees_to = None;
+            }
+            if let Some(rabbit) = &mut animal.rabbit {
+                rabbit.flees_to = None;
+            }
             if let Some(route) = &mut animal.route {
                 route.give_up();
             }
@@ -950,6 +976,12 @@ impl Game {
             AnimalKind::Cat => {
                 let string = (self.random.next_int() % 3) as u16;
                 self.drop_item_stack("minecraft:string", string, drop_pos);
+            }
+            AnimalKind::Rabbit => {
+                let hide = (self.random.next_int() % 2) as u16;
+                self.drop_item_stack("minecraft:rabbit_hide", hide, drop_pos);
+                let item = meat("minecraft:rabbit", "minecraft:cooked_rabbit");
+                self.drop_item_stack(item, 1, drop_pos);
             }
             AnimalKind::Ocelot | AnimalKind::Wolf => {}
             AnimalKind::Chicken => {

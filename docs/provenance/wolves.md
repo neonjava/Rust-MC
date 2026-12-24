@@ -79,7 +79,7 @@ were kept, as was one more from RustMC.
 ## Not done
 
 - Packs do not appear by themselves.
-- Rabbits, foxes and young turtles, which wolves hunt.
+- Foxes and young turtles, which wolves hunt.
 - An angry wolf in a world file is calm when it is loaded.
 - Who else may shear or mend the armor of a wolf was not measured.
 - Monsters that a tame wolf kills leave no experience and none of what only players get.

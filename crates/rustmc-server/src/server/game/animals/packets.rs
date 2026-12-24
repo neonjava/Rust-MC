@@ -47,6 +47,8 @@ const META_WOLF_COLLAR: u8 = 21;
 const META_ANGRY_UNTIL: u8 = 22;
 const META_WOLF_COAT: u8 = 23;
 const META_WOLF_VOICE: (u8, u32) = (24, 0x1a);
+/// The coat of a rabbit.
+const META_RABBIT_COAT: u8 = 18;
 const META_TYPE_LONG: u32 = 2;
 const META_TYPE_WOLF_COAT: u32 = 0x19;
 const FLAG_SITS: u8 = 1;
@@ -144,13 +146,18 @@ pub(super) fn animal_metadata_packet(animal: &Animal) -> Packet {
     if let Some(wolf) = &animal.wolf {
         put_wolf(wolf, &mut body);
     }
+    if let Some(rabbit) = animal.rabbit.as_ref().filter(|rabbit| rabbit.coat != 0) {
+        body.push(META_RABBIT_COAT);
+        put_varint(META_TYPE_VARINT, &mut body);
+        put_varint(rabbit.coat as u32, &mut body);
+    }
     let voice = match animal.kind {
         AnimalKind::Cow => Some(META_COW_VOICE),
         AnimalKind::Pig => Some(META_PIG_VOICE),
         AnimalKind::Chicken => Some(META_CHICKEN_VOICE),
         AnimalKind::Cat => Some(META_CAT_VOICE),
         AnimalKind::Wolf => Some(META_WOLF_VOICE),
-        AnimalKind::Sheep | AnimalKind::Ocelot => None,
+        AnimalKind::Sheep | AnimalKind::Ocelot | AnimalKind::Rabbit => None,
     };
     let types = animal.kind.voice_types();
     if animal.voice_type != VoiceType::Classic

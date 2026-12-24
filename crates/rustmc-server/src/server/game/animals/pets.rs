@@ -92,6 +92,8 @@ pub(super) struct Person {
     pub has_fish: bool,
     /// Whether they hold a bone or meat.
     pub has_treat: bool,
+    /// Whether they hold what rabbits eat.
+    pub has_carrot: bool,
     /// Where they look.
     pub look: [f32; 2],
     /// The foot of the bed they sleep in.
@@ -168,12 +170,13 @@ pub(super) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 impl Game {
-    /// The players that cats and wolves care about; nobody if there are none of those.
+    /// The players that cats, wolves and rabbits care about; nobody if there are none of
+    /// those.
     pub(super) fn people_of_pets(&self) -> Vec<Person> {
         if !self
             .animals
             .values()
-            .any(|animal| animal.cat.is_some() || animal.wolf.is_some())
+            .any(|animal| animal.cat.is_some() || animal.wolf.is_some() || animal.rabbit.is_some())
         {
             return Vec::new();
         }
@@ -199,6 +202,7 @@ impl Game {
                     is_feared: player.game_mode != GameMode::Creative,
                     has_fish: holds(|item| AnimalKind::Cat.is_food(item)),
                     has_treat: holds(is_treat),
+                    has_carrot: holds(|item| AnimalKind::Rabbit.is_food(item)),
                 }
             })
             .collect()
