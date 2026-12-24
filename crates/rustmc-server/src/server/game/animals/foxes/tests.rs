@@ -244,3 +244,17 @@ fn a_blow_wakes_it_and_a_leap_into_water_ends() {
     assert_eq!(fox(&mut animal).flags() & FLAG_LEAPS, 0);
     end(game, dir);
 }
+
+#[test]
+fn one_that_runs_into_a_wall_looks_for_another_way() {
+    let (mut game, dir, mut animal) = with_fox();
+    let y = FEET as i32;
+    for (z, up) in (22..28).flat_map(|z| (0..2).map(move |up| (z, up))) {
+        put(&mut game, (25, y + up, z), "minecraft:stone");
+    }
+    animal.position[0] = 24.69;
+    fox(&mut animal).flees_to = Some([30.5, 24.5]);
+    game.step_animal_physics(&mut animal, [0.3, 0.0]);
+    assert_eq!(fox(&mut animal).flees_to, None);
+    end(game, dir);
+}

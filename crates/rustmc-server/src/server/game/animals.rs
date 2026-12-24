@@ -886,6 +886,9 @@ impl Game {
             if let Some(rabbit) = &mut animal.rabbit {
                 rabbit.flees_to = None;
             }
+            if let Some(fox) = &mut animal.fox {
+                fox.flees_to = None;
+            }
             if let Some(route) = &mut animal.route {
                 route.give_up();
             }
