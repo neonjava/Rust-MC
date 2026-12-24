@@ -2,8 +2,8 @@
 //!
 //! Why: a husk is a zombie in most ways. One table with a family for each kind
 //! keeps the behaviour in one place and the differences in another.
-//! Done: the four first monsters and their relatives, and slimes.
-//! TODO: the higher step of drowned (one block), that they swim, their tridents;
+//! Done: the four first monsters and their relatives, slimes and endermen.
+//! TODO: the higher step of drowned and endermen (one block), that they swim, their tridents;
 //! giants and wither skeletons.
 //!
 //! Sources: `/attribute`, sizes from hits and sounds of all kinds on the official
@@ -24,6 +24,7 @@ pub(in crate::server::game) enum Family {
     Spider,
     Creeper,
     Slime,
+    Enderman,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -40,6 +41,7 @@ pub enum MonsterKind {
     Parched,
     CaveSpider,
     Slime,
+    Enderman,
 }
 
 /// Half the width, the height, and the height of the eyes.
@@ -283,13 +285,32 @@ static TRAITS: [Traits; MonsterKind::ALL.len()] = [
         },
         bow: None,
     },
+    Traits {
+        name: "Enderman",
+        id: "minecraft:enderman",
+        spawn_egg: "minecraft:enderman_spawn_egg",
+        family: Family::Enderman,
+        health: 40.0,
+        size: (0.3, 2.9, 2.55),
+        young: None,
+        burns_by_day: false,
+        stands_frost: false,
+        // Its steps sound like the ground.
+        voice: Voice {
+            ambient: Some("minecraft:entity.enderman.ambient"),
+            step: None,
+            hurt: "minecraft:entity.enderman.hurt",
+            death: "minecraft:entity.enderman.death",
+        },
+        bow: None,
+    },
 ];
 
 /// How much faster young ones are.
 const YOUNG_PACE: f64 = 1.5;
 
 impl MonsterKind {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Zombie,
         Self::Skeleton,
         Self::Spider,
@@ -302,6 +323,7 @@ impl MonsterKind {
         Self::Parched,
         Self::CaveSpider,
         Self::Slime,
+        Self::Enderman,
     ];
 
     fn traits(self) -> &'static Traits {
@@ -348,7 +370,7 @@ impl MonsterKind {
     pub(super) fn floats(self) -> bool {
         matches!(
             self.family(),
-            Family::Spider | Family::Creeper | Family::Slime
+            Family::Spider | Family::Creeper | Family::Slime | Family::Enderman
         )
     }
 
@@ -373,6 +395,7 @@ impl MonsterKind {
     pub(super) fn chase_range(self) -> f64 {
         match self.family() {
             Family::Zombie => 35.0,
+            Family::Enderman => 64.0,
             _ => 16.0,
         }
     }
@@ -386,6 +409,9 @@ impl MonsterKind {
             Family::Creeper => (0.25, 0.8),
             // It hops: `hopping`.
             Family::Slime => (0.0, 0.0),
+            // Its anger adds to its speed.
+            Family::Enderman if hunts => (0.45, 1.0),
+            Family::Enderman => (0.3, 1.0),
         };
         let attribute = if is_young {
             attribute * YOUNG_PACE
@@ -402,6 +428,9 @@ impl MonsterKind {
             (Family::Zombie, Difficulty::Normal) => 3.0,
             (Family::Zombie, Difficulty::Hard) => 4.5,
             (Family::Spider, Difficulty::Hard) => 3.0,
+            (Family::Enderman, Difficulty::Easy) => 4.5,
+            (Family::Enderman, Difficulty::Normal) => 7.0,
+            (Family::Enderman, Difficulty::Hard) => 10.5,
             _ => 2.0,
         }
     }
@@ -413,6 +442,7 @@ impl MonsterKind {
             drowns: !is_undead,
             freezes: !self.traits().stands_frost,
             burns_in_sunlight: self.traits().burns_by_day,
+            hates_water: self.family() == Family::Enderman,
         }
     }
 

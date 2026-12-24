@@ -36,6 +36,11 @@ const META_SHEARED: u8 = 16;
 const META_ZOMBIE_TURNS: u8 = 18;
 /// The size of a slime, which clients take for 1 if they are not told.
 const META_SIZE: u8 = 18;
+/// The block an enderman carries, whether it is angry, and whether somebody
+/// looks at it.
+const META_CARRIED: u8 = 16;
+const META_ANGRY: u8 = 17;
+const META_STARED_AT: u8 = 18;
 /// Flags of a mob, one of which says that it is angry.
 const META_MOB_FLAGS: u8 = 15;
 const FLAG_ANGRY: u8 = 0x04;
@@ -44,6 +49,7 @@ const META_TYPE_BYTE: u32 = 0;
 const META_TYPE_VARINT: u32 = 1;
 const META_TYPE_FLOAT: u32 = 3;
 const META_TYPE_BOOLEAN: u32 = 8;
+const META_TYPE_OPTIONAL_BLOCK: u32 = 15;
 const META_TYPE_POSE: u32 = 20;
 
 const FLAG_MAIN_HAND: u8 = 0x01;
@@ -101,6 +107,23 @@ pub(super) fn monster_metadata_packet(mob: &Monster) -> Packet {
             _ => META_ZOMBIE_TURNS,
         };
         put_flag(place, mob.turning.shakes());
+    }
+    if let Some(ender) = &mob.ender {
+        // What it is not is told only when it was.
+        for (place, is_set) in [
+            (META_ANGRY, ender.is_angry),
+            (META_STARED_AT, ender.is_stared_at),
+        ] {
+            if is_set || ender.changed {
+                put_flag(place, is_set);
+            }
+        }
+        if ender.load.is_some() || ender.changed {
+            let state = ender.load.as_ref().map_or(0, |load| load.state);
+            body.push(META_CARRIED);
+            put_varint(META_TYPE_OPTIONAL_BLOCK, &mut body);
+            put_varint(state, &mut body);
+        }
     }
     if let Some(hopper) = mob.hopper.as_ref().filter(|hopper| !hopper.is_tiny()) {
         body.push(META_SIZE);

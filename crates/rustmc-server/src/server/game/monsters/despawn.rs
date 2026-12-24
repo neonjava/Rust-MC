@@ -10,7 +10,8 @@
 //! - after 600 ticks with no player within 32 blocks and no hit, it goes with
 //!   a chance of 1 in 800 each tick while it is farther than 32 blocks;
 //! - one with `PersistenceRequired` stays, as a name tag makes it; a name
-//!   alone does not keep it.
+//!   alone does not keep it;
+//! - an enderman stays while it carries a block.
 //!
 //! With only spectators, nothing goes.
 //!
@@ -52,6 +53,9 @@ fn goes(mob: &mut Monster, away: f64, roll: u32) -> bool {
 }
 
 pub(super) fn stays_for_good(mob: &Monster) -> bool {
+    if mob.ender.as_ref().is_some_and(|ender| ender.load.is_some()) {
+        return true;
+    }
     mob.other
         .get(PERSISTENCE)
         .and_then(Tag::as_i32)

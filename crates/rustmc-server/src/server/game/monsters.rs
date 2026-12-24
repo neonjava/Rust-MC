@@ -17,7 +17,8 @@
 //! loot, and `5 XP` orb drops.
 //! Kept in the world's entity files (`entity_files`). What the world does to
 //! them, sunlight among it: `harm::mobs`.
-//! Whom they hunt and how they come near: `hunt`. Slimes: `hopping`.
+//! Whom they hunt and how they come near: `hunt`. Slimes: `hopping`. Endermen:
+//! `enderman`, and the blocks they take: `carrying`.
 //! TODO: mob heads that charged creepers leave, and monsters that ride others.
 //!
 //! Sources: entity type IDs (`zombie=154`, `skeleton=118`, `spider=127`,
@@ -28,7 +29,9 @@
 
 mod afflict;
 mod archer;
+mod carrying;
 mod despawn;
+mod enderman;
 mod hopping;
 mod hunt;
 mod kinds;
@@ -45,6 +48,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use afflict::effect_of_hit;
+use enderman::Ender;
 use hopping::Hopper;
 use hunt::Hunt;
 use kinds::Family;
@@ -155,7 +159,7 @@ impl Game {
     pub(super) fn add_monster(
         &mut self,
         kind: MonsterKind,
-        mob: SavedMob,
+        mut mob: SavedMob,
         saved_in: Option<ChunkPos>,
     ) -> Option<i32> {
         if self.difficulty == Difficulty::Peaceful {
@@ -163,6 +167,10 @@ impl Game {
         }
         let entity_id = self.take_entity_id();
         let exposure = Exposure::of_mob(&mob.other, mob.placed.position[1]);
+        let mut ender = Ender::of(kind);
+        if let Some(ender) = &mut ender {
+            ender.load = self.read_load(&mut mob.other);
+        }
         let is_set = |name| {
             let tag = mob.other.get(name).and_then(Tag::as_i32);
             tag.is_some_and(|set| set != 0)
@@ -192,6 +200,7 @@ impl Game {
             is_young: kind.has_young() && is_set(persist::YOUNG),
             villager: (kind == MonsterKind::ZombieVillager).then(|| Villager::read(&mob.other)),
             hopper: Hopper::of(kind, &mob.other, mob.yaw),
+            ender,
             turning: Turning::of(kind, &mob.other),
             provoked_ticks: 0,
             hunt: Hunt::new(kind),
@@ -289,6 +298,9 @@ impl Game {
             .monsters
             .get_mut(&entity_id)
             .filter(|mob| mob.is_alive())?;
+        if matches!(source, Source::World(_)) {
+            mob.startle(&mut self.random);
+        }
         let (mut damage, fresh) = mob.protection.take(damage, &source)?;
         let armor_helps = match source {
             Source::Creature { .. } => true,
@@ -316,6 +328,7 @@ impl Game {
             size: mob.hopper.as_ref().map(|hopper| hopper.size),
         };
         let (volume, reward) = (mob.volume(), mob.reward());
+        let load = mob.ender.as_ref().and_then(|ender| ender.load.clone());
         if killed {
             mob.dying_ticks = Some(DEATH_REMOVE_TICKS);
             mob.swelling = false;
@@ -341,6 +354,9 @@ impl Game {
             self.play_monster_sound(pos, death_cry, volume, high);
             self.broadcast_monster_event(entity_id, ENTITY_EVENT_DEATH);
             self.drop_monster_loot(kind, reward, death, pos);
+            if let Some(load) = load.filter(|_| self.game_rules.is_on(GameRule::MobDrops)) {
+                self.drop_load(&load, pos);
+            }
         } else if fresh {
             self.play_monster_sound(pos, hurt, volume, high);
         }
@@ -423,13 +439,19 @@ impl Game {
             mob.provoked_ticks = mob.provoked_ticks.saturating_sub(1);
             if mob.kind.ambient_sound(false).is_some()
                 && mob.mind.voice.calls(SILENCE, &mut self.random)
-                && let Some(call) = mob.kind.ambient_sound(self.is_wet_at(mob.eyes()))
+                && let Some(call) = mob.call(self.is_wet_at(mob.eyes()))
             {
                 let high = pitch(mob.is_young, &mut self.random);
                 sounds.push((mob.position, call, 1.0, high));
             }
 
-            let prey = self.prey_of(&mut mob, &targets, night);
+            let prey = if mob.ender.is_some() {
+                self.flee_enderman(&mut mob);
+                self.carry(&mut mob);
+                self.mood_of(&mut mob, &targets)
+            } else {
+                self.prey_of(&mut mob, &targets, night)
+            };
             if let Some(hopper) = &mob.hopper {
                 let damage = hopper.damage(difficulty);
                 let volume = hopper.volume();
@@ -461,7 +483,8 @@ impl Game {
                 mob.mind.look.start(Gaze::Place(prey.eyes()), 1);
                 let mut comes = true;
                 match mob.kind.family() {
-                    Family::Zombie | Family::Spider => {
+                    Family::Enderman if mob.is_frozen() || !mob.hunt.sets_out() => comes = false,
+                    Family::Zombie | Family::Spider | Family::Enderman => {
                         let reaches = mob.reaches(prey.feet);
                         if reaches && mob.attack_cooldown == 0 && mob.hunt.sees {
                             mob.attack_cooldown = MELEE_COOLDOWN_TICKS;
@@ -816,6 +839,9 @@ impl Game {
             mob.looked_angry = mob.is_angry;
             mob.bow_changed = false;
             mob.turning.changed = false;
+            if let Some(ender) = &mut mob.ender {
+                ender.changed = false;
+            }
             let id = mob.entity_id;
             show(&mut self.players, id, chunk, &news, || {
                 monster_spawn_packets(mob, entity_type, bow_id).unwrap_or_default()

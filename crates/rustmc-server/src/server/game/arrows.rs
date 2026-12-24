@@ -13,7 +13,7 @@
 //! Sources: shots at cows, zombies and players, and arrows followed tick by tick,
 //! on the official Java 26.3 server (docs/provenance/bows.md).
 
-mod bow;
+pub(super) mod bow;
 mod flight;
 mod show;
 
@@ -389,6 +389,11 @@ impl Game {
             .filter(|body| arrow.left_shooter || Some(body.entity_id) != own)
             .filter_map(|body| Some((body, flight::hits(&body.room, start, end, arrow.flown)?)))
             .min_by(|a, b| a.1.total_cmp(&b.1));
+        // Endermen get out of the way, and it flies on.
+        let hit = hit.filter(|(body, _)| match body.who {
+            Victim::Monster(id) => self.dodges(id) != Some(true),
+            _ => true,
+        });
         if let Some((body, behind)) = hit {
             arrow.is.placed.position = flight::point_on(start, end, behind);
             if self.strike(arrow, body) {
@@ -452,6 +457,7 @@ impl Game {
                 self.damage_player_from_entity(id, damage, attacker, from, push, cause)
             }
             Victim::Animal(id) => self.strike_animal(id, damage, (attacker, from), PUSH, by_player),
+            Victim::Monster(id) if self.is_enderman(id) => false,
             Victim::Monster(id) => {
                 self.strike_monster(id, damage, (attacker, from), PUSH, by_player)
             }

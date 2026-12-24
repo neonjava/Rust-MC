@@ -161,6 +161,11 @@ impl Exposure {
         self.fall_peak = self.fall_peak.map(|peak| y + (peak - y) / 2.0);
     }
 
+    /// It is somewhere else now, and did not fall there.
+    pub(in crate::server::game) fn forget_fall(&mut self) {
+        self.fall_peak = None;
+    }
+
     /// Whether others see another fire or frost than they were `shown`.
     pub fn looks_different(&self, shown: &Self) -> bool {
         self.is_burning() != shown.is_burning() || self.frozen != shown.frozen

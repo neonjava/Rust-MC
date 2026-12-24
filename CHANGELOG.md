@@ -6,6 +6,8 @@
 - Lightning strikes in thunderstorms, as often as on the official server. It hurts whoever is near, lights fires, charges creepers, whose explosion is then twice as strong, and cleans copper. Lightning rods within 128 blocks draw it, and players, animals and monsters in the open do too. `/summon lightning_bolt` works.
 - Fire is alive: it gets older, spreads to wood, wool, leaves and plants, burns them away and goes out, as fast as on the official server. It lasts on netherrack and magma, and rain puts it out. Lava lights wood near it. The game rule `fire_spread_radius_around_player` limits or stops it.
 - Slimes in three sizes: they hop, hurt by touch and fall apart into smaller ones as on the official server. They appear in swamps, most at a full moon, and deep down in the slime chunks of the seed, so that farms work.
+- Endermen: they mind being looked at, stand still under a gaze, teleport away from water, daylight, harm and arrows and towards their target, and carry blocks around, all as measured on the official server. A carved pumpkin on the head keeps them calm.
+- Fast mobs no longer slow down at every block of their way.
 - Loud sounds are heard from farther away than 16 blocks.
 - Monsters appear where the official server lets them: in the dark on the ground and in caves, in groups, with the kinds of each biome, up to 70 around every player. Light from torches and other blocks keeps them away. Before, at most 24 came for the whole server, only at night and near one player.
 - Mobs no longer bump into frogspawn, resin, small dripleaves and a few other open plants, and no longer walk through potted saplings and the beams of hanging signs.

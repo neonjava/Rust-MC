@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use super::enderman::Ender;
 use super::hopping::Hopper;
 use super::hunt::Hunt;
 use super::kinds::MonsterKind;
@@ -56,6 +57,8 @@ pub(in crate::server::game) struct Monster {
     pub villager: Option<Villager>,
     /// The size and the hops of a slime.
     pub hopper: Option<Hopper>,
+    /// What an enderman notices, and what it carries.
+    pub ender: Option<Ender>,
     /// How far it is on its way to become another kind.
     pub turning: Turning,
     pub provoked_ticks: u32,
@@ -124,6 +127,14 @@ impl Monster {
             speed,
             climbs: self.kind.climbs(),
         }
+    }
+
+    /// What it calls now, in water or not. An angry enderman screams.
+    pub(super) fn call(&self, in_water: bool) -> Option<&'static str> {
+        if self.ender.as_ref().is_some_and(|ender| ender.is_angry) {
+            return Some("minecraft:entity.enderman.scream");
+        }
+        self.kind.ambient_sound(in_water)
     }
 
     /// Where its eyes are.
@@ -214,6 +225,7 @@ impl Monster {
             is_young: false,
             villager: None,
             hopper: Hopper::of(kind, &BTreeMap::new(), 0.0),
+            ender: Ender::of(kind),
             turning: Turning::default(),
             provoked_ticks: 0,
             hunt: Hunt::default(),

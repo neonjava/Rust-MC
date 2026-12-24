@@ -153,8 +153,9 @@ pub(super) fn first_on_line<T>(
         if found.is_some() {
             return found;
         }
+        // Through an edge it goes along z first, as on the official server.
         let axis = (0..3).fold(0, |least, axis| {
-            if next[axis] < next[least] {
+            if next[axis] <= next[least] {
                 axis
             } else {
                 least

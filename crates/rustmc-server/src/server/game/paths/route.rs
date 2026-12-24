@@ -130,7 +130,7 @@ impl Route {
         in_fluid: bool,
         tick: u64,
     ) -> Option<[f64; 2]> {
-        let place = self.ahead((who.position, in_fluid), who.walker.slack(), tick)?;
+        let place = self.ahead((who.position, in_fluid), who.slack(), tick)?;
         Some(step_to(who.position, place, who.speed))
     }
 
@@ -161,16 +161,20 @@ fn grounded(goal: [f64; 3], blocks: &mut impl Blocks) -> [f64; 3] {
 }
 
 impl Game {
-    /// Where a mob at `position` that wants to get to `goal` goes in this tick.
-    /// It looks no farther than `range` for a way.
+    /// Where a mob that wants to get to `goal` goes in this tick.
     fn course(
         &mut self,
         route: &mut Option<Route>,
-        (position, can_turn): ([f64; 3], bool),
-        walker: Walker,
+        who: &Traveller,
+        can_turn: bool,
         goal: [f64; 3],
-        range: f64,
     ) -> Course {
+        let &Traveller {
+            position,
+            walker,
+            range,
+            ..
+        } = who;
         let tick = self.tick;
         let is_due = route.as_ref().is_none_or(|route| {
             let over = route.next >= route.places.len() && !route.complete;
@@ -187,7 +191,7 @@ impl Game {
         let body = (position, self.is_fluid_at(position));
         match route {
             None => Course::Stuck,
-            Some(route) => match route.ahead(body, walker.slack(), tick) {
+            Some(route) => match route.ahead(body, who.slack(), tick) {
                 Some(place) => {
                     if route.looked_at != Some(route.next) {
                         route.looked_at = Some(route.next);
@@ -218,6 +222,14 @@ pub(in crate::server::game) struct Traveller {
     pub climbs: bool,
 }
 
+impl Traveller {
+    /// How near a place it is there. One that is fast does not slow down for the
+    /// places on its way.
+    fn slack(&self) -> f64 {
+        self.walker.slack().max(self.speed)
+    }
+}
+
 /// What a traveller does in this tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::server::game) struct Step {
@@ -246,8 +258,7 @@ impl Game {
     ) -> Step {
         let can_turn = who.on_ground || self.can_swim_on(who);
         let to = |place| step_to(who.position, place, who.speed);
-        let place = (who.position, can_turn);
-        match self.course(route, place, who.walker, goal, who.range) {
+        match self.course(route, who, can_turn, goal) {
             Course::Along(place) => Step {
                 by: to(place),
                 is_checked: true,

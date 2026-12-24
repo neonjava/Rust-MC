@@ -52,7 +52,7 @@ fn arrow_slot(inventory: &PlayerInventory) -> Option<u8> {
 }
 
 /// The direction somebody looks in, of length 1.
-fn look(yaw: f32, pitch: f32) -> [f64; 3] {
+pub(in crate::server::game) fn look(yaw: f32, pitch: f32) -> [f64; 3] {
     let [yaw, pitch] = [yaw, pitch].map(|angle| f64::from(angle).to_radians());
     [
         -yaw.sin() * pitch.cos(),

@@ -38,6 +38,8 @@ use crate::vanilla::feature::BlockTags;
 const PROTECTED_TICKS: u32 = 10;
 /// Ticks in which a mob that was struck flies instead of walking.
 const KNOCKED_TICKS: u32 = 6;
+/// What water does to a mob that cannot stand it.
+const WET_DAMAGE: f32 = 1.0;
 /// How bright it has to be before the sun sets an undead mob on fire, and the
 /// chance per tick for each bit above.
 const SUN_FROM: f32 = 0.4;
@@ -56,6 +58,8 @@ pub struct Frailty {
     pub drowns: bool,
     pub freezes: bool,
     pub burns_in_sunlight: bool,
+    /// Whether water and rain hurt it.
+    pub hates_water: bool,
 }
 
 impl Default for Frailty {
@@ -65,6 +69,7 @@ impl Default for Frailty {
             drowns: true,
             freezes: true,
             burns_in_sunlight: false,
+            hates_water: false,
         }
     }
 }
@@ -249,7 +254,7 @@ fn leads_to_harm<'a>(
 
 /// The chance per tick that the sun sets an undead mob on fire under a sky of
 /// this light. Brightness falls faster than light does.
-fn sun_chance(light: u8) -> f32 {
+pub(in crate::server::game) fn sun_chance(light: u8) -> f32 {
     let light = f32::from(light) / 15.0;
     let brightness = light / (4.0 - 3.0 * light);
     (brightness - SUN_FROM) * SUN_CHANCE
@@ -322,6 +327,9 @@ impl Game {
             harmed.hits.extend(fall);
             if is_in_void(position[1]) {
                 harmed.hits.push((VOID_DAMAGE, Hazard::Void));
+            }
+            if body.frailty.hates_water && (at.in_water || at.in_rain) {
+                harmed.hits.push((WET_DAMAGE, Hazard::Drown));
             }
             let warm = !body.frailty.freezes;
             harmed

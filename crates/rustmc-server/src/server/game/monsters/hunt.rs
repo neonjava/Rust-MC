@@ -25,8 +25,10 @@ const NOTICE_SELDOM: u32 = 10;
 const FIRST_LOOK: u32 = 22;
 /// Ticks until a zombie that hunts raises its arms.
 const ARMS_UP: u32 = 4;
+/// Ticks until an enderman runs at whoever made it angry.
+const SETS_OUT: u32 = 10;
 /// Ticks between two checks whether it still sees its target.
-const SIGHT_EVERY: u64 = 5;
+pub(super) const SIGHT_EVERY: u64 = 5;
 /// The gap between two bodies over which a monster hits.
 const REACH: f64 = 0.83;
 /// Half the width of a player.
@@ -86,6 +88,32 @@ impl Hunt {
     }
 }
 
+impl Hunt {
+    /// Hunts another target from now on, or none.
+    pub fn start(&mut self, target: Option<ConnectionId>) {
+        self.target = target;
+        self.sees = target.is_some();
+        (self.seen_ticks, self.ticks) = (0, 0);
+    }
+
+    /// One more tick after the same target. `looks` says whether its sight is
+    /// free, if somebody looked.
+    pub fn follow(&mut self, looks: Option<bool>) {
+        self.sees = looks.unwrap_or(self.sees);
+        self.seen_ticks = if self.sees {
+            self.seen_ticks.saturating_add(1)
+        } else {
+            0
+        };
+        self.ticks = self.ticks.saturating_add(1);
+    }
+
+    /// Whether it had the time to set out since it found its target.
+    pub fn sets_out(&self) -> bool {
+        self.ticks >= SETS_OUT
+    }
+}
+
 /// Another body as a monster finds it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Prey {
@@ -95,7 +123,7 @@ pub(super) struct Prey {
 }
 
 impl Prey {
-    fn of(id: ConnectionId, feet: [f64; 3], from: [f64; 3]) -> Self {
+    pub fn of(id: ConnectionId, feet: [f64; 3], from: [f64; 3]) -> Self {
         let square = |axis: usize| (feet[axis] - from[axis]).powi(2);
         let distance = (square(0) + square(1) + square(2)).sqrt();
         Self { id, feet, distance }
@@ -161,6 +189,7 @@ impl Monster {
                 Family::Spider => self.on_ground,
                 Family::Creeper => !self.swelling,
                 Family::Slime => !self.is_tiny_slime(),
+                Family::Enderman => self.hunt.sets_out() && !self.is_frozen(),
             };
         self.meta_dirty |= is_angry != self.is_angry;
         self.is_angry = is_angry;
@@ -231,12 +260,7 @@ impl Game {
             if turn.is_multiple_of(SIGHT_EVERY) {
                 mob.hunt.sees = self.is_line_free(mob.eyes(), prey.eyes());
             }
-            mob.hunt.seen_ticks = if mob.hunt.sees {
-                mob.hunt.seen_ticks.saturating_add(1)
-            } else {
-                0
-            };
-            mob.hunt.ticks = mob.hunt.ticks.saturating_add(1);
+            mob.hunt.follow(None);
             return Some(prey);
         }
         mob.hunt.target = None;
@@ -255,9 +279,7 @@ impl Game {
             .into_iter()
             .take(SIGHT_LINES)
             .find(|prey| self.is_line_free(mob.eyes(), prey.eyes()))?;
-        mob.hunt.target = Some(prey.id);
-        mob.hunt.sees = true;
-        (mob.hunt.seen_ticks, mob.hunt.ticks) = (0, 0);
+        mob.hunt.start(Some(prey.id));
         Some(prey)
     }
 }

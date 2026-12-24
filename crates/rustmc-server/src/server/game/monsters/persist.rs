@@ -71,6 +71,9 @@ impl Monster {
         if let Some(hopper) = &self.hopper {
             hopper.write(&mut mob.other);
         }
+        if let Some(ender) = &self.ender {
+            ender.write(&mut mob.other);
+        }
         self.turning.write(self.kind, &mut mob.other);
         self.exposure.write(&mut mob.other, self.position[1]);
         mob
