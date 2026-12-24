@@ -2,7 +2,7 @@
 //!
 //! Why: wolves bite all three, and what they bite may turn on them; each of them is
 //! kept and hurt in its own way.
-//! Done: finding a foe by its entity, where it is, and blows at it.
+//! Done: finding a foe by its entity, where it is, blows at it, and throws by horns.
 //! TODO: golems, which will fight monsters in the same way.
 //!
 //! Sources: wolves among ten kinds of monsters on the official 26.3 server
@@ -12,6 +12,7 @@ use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
 use crate::server::game::blocks::PLAYER_HEIGHT;
 use crate::server::game::health::{Cause, takes_damage};
+use crate::server::game::stride::kept;
 
 /// Half the width of a player.
 const PLAYER_HALF_WIDTH: f64 = 0.3;
@@ -22,6 +23,13 @@ pub(in crate::server::game) enum Foe {
     Animal(i32),
     Monster(i32),
 }
+
+/// The push of the blow that comes before a throw, and the share of it that is left.
+const BLOW: f64 = 0.4;
+const HALF: f64 = 0.5;
+/// How fast a throw goes up, and what a player still has of that after a tick.
+const HIGHEST_THROW: f64 = 0.4;
+const THROWN_UP: f64 = 0.314;
 
 /// Where a foe stands, and how large it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -67,6 +75,47 @@ impl Game {
         let mut players = self.players.iter();
         let (id, _) = players.find(|(_, player)| player.entity_id == id)?;
         Some(Foe::Player(*id))
+    }
+
+    /// Hurts a foe by the horns of the animal `attacker`, which throws it back by `push`
+    /// along x and z.
+    pub(in crate::server::game) fn ram_foe(
+        &mut self,
+        foe: Foe,
+        damage: f32,
+        (attacker, name): ((i32, [f64; 3]), &'static str),
+        push: [f64; 2],
+    ) {
+        if let Foe::Player(id) = foe {
+            // Clients are told how fast they still are after a tick on the ground.
+            let [x, z] = push.map(|part| part * kept(true));
+            let thrown = Some([x, THROWN_UP, z]);
+            let ((entity_id, from), cause) = (attacker, Cause::Mob(name));
+            self.damage_player_from_entity(id, damage, entity_id, from, thrown, cause);
+            return;
+        }
+        if !self.strike_foe(foe, damage, (attacker, name), BLOW) {
+            return;
+        }
+        let body = match foe {
+            Foe::Animal(id) => self.animals.get_mut(&id).map(|animal| {
+                animal.mind.jolted = true;
+                (&mut animal.velocity, &mut animal.on_ground)
+            }),
+            Foe::Monster(id) => self.monsters.get_mut(&id).map(|mob| {
+                mob.mind.jolted = true;
+                (&mut mob.velocity, &mut mob.on_ground)
+            }),
+            Foe::Player(_) => None,
+        };
+        if let Some((velocity, on_ground)) = body {
+            *velocity = [
+                velocity[0] * HALF + push[0],
+                HIGHEST_THROW,
+                velocity[2] * HALF + push[1],
+            ];
+            *on_ground = false;
+        }
     }
 
     /// Hurts a foe by a blow from the animal `attacker`, which is called `name` and

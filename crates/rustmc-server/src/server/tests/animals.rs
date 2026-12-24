@@ -413,7 +413,8 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
     let young = [0x09, 0x03, 0x41, 0x20, 0x00, 0x00, 0x10, 0x08, 0x01];
     assert!(baby_meta.starts_with(&young), "{baby_meta:?}");
 
-    // 3. Milk adult cow `a_eid` with bucket (slot 1) -> receives milk_bucket + milk sound!
+    // 3. Milk adult cow `a_eid` with bucket (slot 1) -> receives milk_bucket. Its
+    // own client plays the sound, so the server does not send it.
     send_held(&mut client, 1);
     let is_milk_sound = |p: &Packet| {
         p.id == play::clientbound::SOUND
@@ -422,18 +423,18 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
     let mut seen = spawned;
     seen.extend(pkts);
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    let mut got_milk_sound = false;
-    while !got_milk_sound && std::time::Instant::now() < deadline {
+    let mut got_milk = false;
+    while !got_milk && std::time::Instant::now() < deadline {
         stand_next_to(&mut client, &seen, a_eid);
         send_interact(&mut client, a_eid, 0);
         let got = collect_for(&mut client, Duration::from_millis(300));
-        got_milk_sound = got.iter().any(is_milk_sound);
+        assert!(!got.iter().any(is_milk_sound));
+        got_milk = got
+            .iter()
+            .any(|p| p.id == play::clientbound::CONTAINER_SET_SLOT);
         seen.extend(got);
     }
-    assert!(
-        got_milk_sound,
-        "milking adult cow should play entity.cow.milk"
-    );
+    assert!(got_milk, "a grown cow should give milk");
 
     // 4. Kill adult cow `a_eid` with diamond sword (slot 2: 7 + 7 = 14 >= 10 HP) -> drops beef/leather!
     send_held(&mut client, 2);

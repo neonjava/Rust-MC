@@ -287,6 +287,19 @@ impl Game {
         volume: f32,
         pitch: f32,
     ) {
+        self.play_sound_to_others(source, pos, sound, [volume, pitch], None);
+    }
+
+    /// Plays a sound for all who are near enough to hear it, but not for the player whose
+    /// own client plays it.
+    pub(super) fn play_sound_to_others(
+        &mut self,
+        source: SoundSource,
+        pos: [f64; 3],
+        sound: &str,
+        [volume, pitch]: [f32; 2],
+        except: Option<ConnectionId>,
+    ) {
         let Some(sound_id) = self.ids.sound_event_id(sound) else {
             return;
         };
@@ -306,7 +319,7 @@ impl Game {
         });
         // Loud ones are heard from farther away, quiet ones no less far.
         let heard_within = SOUND_RANGE * f64::from(volume.max(1.0));
-        for viewer in self.players.values() {
+        for (_, viewer) in self.players.iter().filter(|(id, _)| Some(**id) != except) {
             let away: [f64; 3] = std::array::from_fn(|axis| viewer.position[axis] - pos[axis]);
             if away.iter().map(|part| part * part).sum::<f64>() <= heard_within.powi(2) {
                 viewer.handle.send(Outgoing::Shared(Arc::clone(&pkt)));

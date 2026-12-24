@@ -275,6 +275,7 @@ impl BlockTags {
                 ],
             ),
             ("minecraft:beds", &["minecraft:red_bed"]),
+            ("minecraft:snaps_goat_horn", &["minecraft:stone"]),
             ("minecraft:slabs", &["minecraft:oak_slab"]),
             ("minecraft:fences", &["minecraft:oak_fence"]),
             ("minecraft:wool_carpets", &["minecraft:white_carpet"]),

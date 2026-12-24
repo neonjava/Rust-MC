@@ -14,7 +14,8 @@
 //! regrowth; chicken periodic egg laying; `serverbound::ATTACK` damage,
 //! knockback, panic, death animation, and vanilla adult-only loot drops;
 //! cats and ocelots (`cats`), wolves (`wolves`, `pack`), what both have in
-//! common (`pets`), rabbits (`rabbits`) and foxes (`foxes`, `pounce`);
+//! common (`pets`), rabbits (`rabbits`), foxes (`foxes`, `pounce`) and goats (`goats`,
+//! `ram`, `vault`);
 //! natural passive spawning; spawn eggs & `/summon`; kept in the world's entity files
 //! (`entity_files`). Only animals somebody sees move.
 //! What the world does to them, and how they keep clear of it: `harm::mobs`.
@@ -31,6 +32,7 @@
 mod cats;
 mod family;
 mod foxes;
+mod goats;
 mod graze;
 mod nap;
 mod pack;
@@ -41,7 +43,9 @@ pub(super) mod physics;
 mod pounce;
 mod prowl;
 mod rabbits;
+mod ram;
 mod species;
+mod vault;
 mod wolves;
 
 use super::game_rules::GameRule;
@@ -49,6 +53,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use foxes::Fox;
+use goats::Goat;
 pub(super) use pack::Blow;
 use packets::{
     animal_metadata_packet, animal_spawn_packets, decode_attack, decode_interact, remove_entity,
@@ -180,6 +185,7 @@ impl Game {
         self.dress_wolf(entity_id);
         self.dress_rabbit(entity_id);
         self.dress_fox(entity_id);
+        self.dress_goat(entity_id);
         Some(entity_id)
     }
 
@@ -222,6 +228,7 @@ impl Game {
             wolf: None,
             rabbit: None,
             fox: None,
+            goat: None,
             mind: Mind {
                 look: Look::along(mob.yaw),
                 ..Mind::default()
@@ -278,6 +285,7 @@ impl Game {
         let held_item = player.inventory.get_slot(slot).map(|s| s.item().to_owned());
         let survival = player.game_mode == GameMode::Survival;
         let feeder = Some(player.profile.uuid);
+        let feet = player.position;
 
         let Some(animal) = self.animals.get(&packet.entity_id) else {
             self.use_on_monster(id, slot, packet.entity_id);
@@ -305,7 +313,13 @@ impl Game {
         };
 
         if kind.is_food(item) {
-            if kind == AnimalKind::Cat && (can_breed || is_baby) {
+            // Goats are heard twice, as on the official server.
+            let times = match kind {
+                AnimalKind::Cat => 1,
+                AnimalKind::Goat => 2,
+                _ => 0,
+            };
+            for _ in (0..times).filter(|_| can_breed || is_baby) {
                 self.play_voice(pos, (kind, voice, is_baby), "eat");
             }
             if can_breed {
@@ -333,8 +347,17 @@ impl Game {
                     self.consume_player_slot(id, slot);
                 }
             }
-        } else if kind == AnimalKind::Cow && item == "minecraft:bucket" && !is_baby {
-            self.play_animal_sound(pos, "minecraft:entity.cow.milk", 1.0, 1.0);
+        } else if matches!(kind, AnimalKind::Cow | AnimalKind::Goat)
+            && item == "minecraft:bucket"
+            && !is_baby
+        {
+            let sound = match (kind, voice) {
+                (AnimalKind::Cow, _) => "minecraft:entity.cow.milk",
+                (_, VoiceType::Screaming) => "minecraft:entity.goat.screaming.milk",
+                _ => "minecraft:entity.goat.milk",
+            };
+            // The client of who milks plays it itself.
+            self.play_sound_to_others(SoundSource::Players, feet, sound, [1.0; 2], Some(id));
             self.give_milk_bucket(id, slot, survival);
         } else if kind == AnimalKind::Sheep && item == "minecraft:shears" && !is_baby && !sheared {
             if let Some(a) = self.animals.get_mut(&packet.entity_id) {
@@ -474,6 +497,9 @@ impl Game {
         }
         if let Some(fox) = &mut animal.fox {
             fox.startle();
+        }
+        if let Some(goat) = &mut animal.goat {
+            goat.startle();
         }
         animal.wander_target = None;
         animal.meta_dirty = true;
@@ -690,6 +716,13 @@ impl Game {
                 .or_else(|| self.wolf_errand(&mut animal, &people))
                 .or_else(|| self.rabbit_errand(&mut animal, &people, &dangers))
                 .or_else(|| self.fox_errand(&mut animal, &people, &dangers.wolves))
+                .or_else(|| {
+                    animal.goat.as_ref()?;
+                    let at = (animal.kind, animal.position);
+                    let food = closest_food_holder(at.0, at.1, &holders, TEMPT_RANGE);
+                    let is_busy = food.is_some() || animal.wander_target.is_some();
+                    self.goat_errand(&mut animal, is_busy)
+                })
             {
                 (goal, watches) = errand.parts();
                 animal.wander_target = None;
@@ -765,6 +798,10 @@ impl Game {
                     animal.wander_target = None;
                 }
             }
+            if let Some(run) = animal.goat.as_ref().and_then(Goat::runs) {
+                let speed = animal.kind.pace(Doing::Bolts);
+                (way, is_checked) = (run.map(|part| part * speed), true);
+            }
             if animal.on_ground
                 && !is_checked
                 && self.is_risky_way(animal.position, way, animal.body().shape, EASY_DROP)
@@ -790,12 +827,21 @@ impl Game {
             );
 
             let before = animal.position;
+            let runs = animal.goat.as_ref().and_then(Goat::runs).is_some();
             if animal.rabbit.is_some() {
                 self.hop_along(&mut animal, way);
             } else {
                 self.step_animal_physics(&mut animal, way);
             }
             let [dx, dz] = [0, 2].map(|axis| animal.position[axis] - before[axis]);
+            let stance = Stance {
+                position: animal.position,
+                velocity: animal.velocity,
+                on_ground: animal.on_ground,
+            };
+            if runs && made_no_way(before, &stance, way) {
+                self.run_into_wall(&mut animal);
+            }
             if animal.on_ground && animal.mind.voice.steps(dx.hypot(dz)) {
                 heard.push((animal.position, voice, "step"));
             }
@@ -832,6 +878,7 @@ impl Game {
                 self.inherit_from_wolves(young, [a, b]);
                 self.inherit_from_rabbits(young, [a, b]);
                 self.inherit_from_foxes(young, [a, b]);
+                self.inherit_from_goats(young, [a, b]);
             }
             let xp = 1 + (self.random.next_int() % 7);
             self.spawn_xp_orbs([mid[0], mid[1] + 0.5, mid[2]], xp);
@@ -1008,7 +1055,7 @@ impl Game {
                 let item = meat("minecraft:rabbit", "minecraft:cooked_rabbit");
                 self.drop_item_stack(item, 1, drop_pos);
             }
-            AnimalKind::Ocelot | AnimalKind::Wolf | AnimalKind::Fox => {}
+            AnimalKind::Ocelot | AnimalKind::Wolf | AnimalKind::Fox | AnimalKind::Goat => {}
             AnimalKind::Chicken => {
                 let feather = (self.random.next_int() % 3) as u16;
                 self.drop_item_stack("minecraft:feather", feather, drop_pos);
@@ -1166,7 +1213,9 @@ impl Game {
         let name = kind.entity_id_name();
         let short = |full: &'static str| full.trim_start_matches("minecraft:");
         let (kind_name, type_name) = (short(name), short(voice.name()));
-        let special = if young {
+        let special = if voice == VoiceType::Screaming {
+            format!("minecraft:entity.{kind_name}.screaming.{what}")
+        } else if young {
             format!("minecraft:entity.baby_{kind_name}.{what}")
         } else {
             format!("minecraft:entity.{kind_name}_{type_name}.{what}")

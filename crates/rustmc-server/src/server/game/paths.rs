@@ -24,7 +24,7 @@ pub(super) use ground::Grounds;
 pub(super) use route::{Planner, Route, Traveller};
 
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use super::movement::STEP;
 use super::movement::room::{Blocks, Room, walls_in};
@@ -155,6 +155,18 @@ struct Reached {
     is_rest: bool,
     done: bool,
 }
+
+/// The directions of a step.
+const WAYS: [(i32, i32); 8] = [
+    (1, 0),
+    (-1, 0),
+    (0, 1),
+    (0, -1),
+    (1, 1),
+    (1, -1),
+    (-1, 1),
+    (-1, -1),
+];
 
 struct Search<'a, T> {
     walker: Walker,
@@ -369,17 +381,25 @@ impl<T: Terrain> Search<'_, T> {
         Some((end, there))
     }
 
+    /// The cells within `range` of `first` to which there is a way.
+    fn walked(&mut self, first: Cell, floor: f64, range: i32) -> HashSet<Cell> {
+        let mut walked = HashSet::from([first]);
+        let mut waiting = vec![(first, floor)];
+        while let Some((cell, floor)) = waiting.pop() {
+            for way in WAYS {
+                let Some((there, stand)) = self.step(cell, floor, way) else {
+                    continue;
+                };
+                let is_near = (0..3).all(|axis| (there[axis] - first[axis]).abs() <= range);
+                if is_near && walked.insert(there) {
+                    waiting.push((there, stand.floor));
+                }
+            }
+        }
+        walked
+    }
+
     fn run(&mut self, start: [f64; 3], goal: [f64; 3], range: f64, limit: usize) -> Found {
-        const WAYS: [(i32, i32); 8] = [
-            (1, 0),
-            (-1, 0),
-            (0, 1),
-            (0, -1),
-            (1, 1),
-            (1, -1),
-            (-1, 1),
-            (-1, -1),
-        ];
         let first = self.cell_at(start);
         let mut reached = HashMap::from([(
             first,
@@ -478,6 +498,42 @@ pub(super) fn find(
         sunk: 0,
     }
     .run(start, goal, range, limit)
+}
+
+/// The first `most` places in the `columns` around `start` where a body can stand but not
+/// walk to, and how many cells were looked at. It looks `range` blocks up and down.
+pub(super) fn beyond_reach(
+    start: [f64; 3],
+    walker: Walker,
+    (range, most): (i32, usize),
+    columns: &[[i32; 2]],
+    terrain: &mut impl Terrain,
+) -> (Vec<[f64; 3]>, usize) {
+    let mut search = Search {
+        walker,
+        terrain,
+        places: HashMap::new(),
+        sunk: 0,
+    };
+    let first = search.cell_at(start);
+    let walked = search.walked(first, start[1], range);
+    let mut found = Vec::new();
+    for [dx, dz] in columns {
+        let highest = (-range..=range).rev().find_map(|dy| {
+            let cell = [first[0] + dx, first[1] + dy, first[2] + dz];
+            match search.place(cell) {
+                Place::Stand(stand) if stand.cost < Ground::BESIDE => Some((cell, stand.floor)),
+                _ => None,
+            }
+        });
+        if let Some((cell, floor)) = highest.filter(|(cell, _)| !walked.contains(cell)) {
+            found.push(search.middle(cell, floor));
+            if found.len() == most {
+                break;
+            }
+        }
+    }
+    (found, search.places.len())
 }
 
 /// Whether `place`, which was on a way, is still one to walk to.

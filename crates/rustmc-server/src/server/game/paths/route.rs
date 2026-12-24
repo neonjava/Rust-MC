@@ -11,7 +11,7 @@
 
 use super::super::Game;
 use super::super::movement::room::Blocks;
-use super::{Cell, Found, Walker, distance, find, still_stands};
+use super::{Cell, Found, Walker, beyond_reach, distance, find, still_stands};
 
 /// Places that all mobs together may look at in one tick.
 const PER_TICK: usize = 1_500;
@@ -161,6 +161,31 @@ fn grounded(goal: [f64; 3], blocks: &mut impl Blocks) -> [f64; 3] {
 }
 
 impl Game {
+    /// Up to `most` places around `from` where a mob can stand but not walk to, in no
+    /// order. They are at most `range` blocks away to each side, up and down.
+    pub(in crate::server::game) fn out_of_reach(
+        &mut self,
+        from: [f64; 3],
+        walker: Walker,
+        range: i32,
+        most: usize,
+    ) -> Vec<[f64; 3]> {
+        if !self.planner.has_time(self.tick) {
+            return Vec::new();
+        }
+        let mut columns: Vec<_> = (-range..=range)
+            .flat_map(|dx| (-range..=range).map(move |dz| [dx, dz]))
+            .collect();
+        for last in (1..columns.len()).rev() {
+            let other = self.random.next_int_bounded(last as u32 + 1);
+            columns.swap(last, other as usize);
+        }
+        let mut terrain = self.terrain();
+        let (places, looked_at) = beyond_reach(from, walker, (range, most), &columns, &mut terrain);
+        self.planner.used += looked_at.max(1);
+        places
+    }
+
     /// Where a mob that wants to get to `goal` goes in this tick.
     fn course(
         &mut self,

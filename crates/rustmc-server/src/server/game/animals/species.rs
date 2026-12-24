@@ -1,5 +1,6 @@
 //! Species definitions, constants, dye/wool tables, and `Animal` state for
-//! farm animals (`cow`, `pig`, `sheep`, `chicken`), cats, ocelots, wolves, rabbits and foxes.
+//! farm animals (`cow`, `pig`, `sheep`, `chicken`), cats, ocelots, wolves, rabbits, foxes
+//! and goats.
 //!
 //! Why: separating species metadata, bounds, food/sound tables, and state from
 //! the AI tick loop keeps both files concise and readable.
@@ -15,6 +16,7 @@ use std::collections::BTreeMap;
 
 use super::cats::Cat;
 use super::foxes::Fox;
+use super::goats::Goat;
 use super::rabbits::Rabbit;
 use super::wolves::{self, Wolf};
 use crate::server::ProtocolIds;
@@ -36,6 +38,7 @@ pub enum AnimalKind {
     Wolf,
     Rabbit,
     Fox,
+    Goat,
 }
 
 /// 16 vanilla dye/wool color names indexed by sheep `Color` (`0..=15`).
@@ -228,13 +231,27 @@ static TRAITS: [Traits; AnimalKind::ALL.len()] = [
         volume: 1.0,
         falls: true,
     },
+    Traits {
+        name: "Goat",
+        id: "minecraft:goat",
+        spawn_egg: "minecraft:goat_spawn_egg",
+        health: 10.0,
+        speed: 0.2,
+        paces: [1.25, 1.25, 2.0],
+        size: (0.45, 1.3, 1.105),
+        young: (0.225, 0.65, 0.594),
+        food: &["minecraft:wheat"],
+        voices: &[VoiceType::Classic],
+        volume: 1.0,
+        falls: true,
+    },
 ];
 
 /// What cats and ocelots eat.
 const FISH: &[&str] = &["minecraft:cod", "minecraft:salmon"];
 
 impl AnimalKind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Cow,
         Self::Pig,
         Self::Sheep,
@@ -244,6 +261,7 @@ impl AnimalKind {
         Self::Wolf,
         Self::Rabbit,
         Self::Fox,
+        Self::Goat,
     ];
     /// Those of a farm, which appear on grass.
     pub(super) const OF_FARMS: [Self; 4] = [Self::Cow, Self::Pig, Self::Sheep, Self::Chicken];
@@ -305,6 +323,8 @@ impl AnimalKind {
             Doing::Creeps => 0.6,
             Doing::Shies if self == Self::Fox => 1.4,
             Doing::Bolts if self == Self::Fox => 1.5,
+            // At somebody, with its horns.
+            Doing::Bolts if self == Self::Goat => 3.0,
             Doing::Shies => 0.8,
             // It sprints.
             Doing::Bolts => 1.33 * 1.3,
@@ -345,6 +365,8 @@ pub(in crate::server::game) enum VoiceType {
     Grumpy,
     Puglin,
     Sad,
+    /// The one of some goats, which no registry has.
+    Screaming,
 }
 
 impl VoiceType {
@@ -362,6 +384,7 @@ impl VoiceType {
             Self::Grumpy => "minecraft:grumpy",
             Self::Puglin => "minecraft:puglin",
             Self::Sad => "minecraft:sad",
+            Self::Screaming => "minecraft:screaming",
         }
     }
 }
@@ -465,6 +488,8 @@ pub(in crate::server::game) struct Animal {
     pub(super) rabbit: Option<Rabbit>,
     /// What only foxes have.
     pub(super) fox: Option<Fox>,
+    /// What only goats have.
+    pub(super) goat: Option<Goat>,
     pub mind: Mind,
     pub meta_dirty: bool,
     pub grew_up: bool,
@@ -474,8 +499,9 @@ pub(in crate::server::game) struct Animal {
     pub saved_in: Option<ChunkPos>,
 }
 
-/// How much further than others a fox falls unhurt, in blocks.
+/// How much further than others foxes and goats fall unhurt, in blocks.
 const FOX_FALLS: f32 = 2.0;
+const GOAT_FALLS: f32 = 10.0;
 
 impl Animal {
     pub fn is_baby(&self) -> bool {
@@ -541,7 +567,11 @@ impl Animal {
             on_ground: self.on_ground,
             frailty: Frailty {
                 falls: self.kind.traits().falls,
-                falls_further: if self.fox.is_some() { FOX_FALLS } else { 0.0 },
+                falls_further: match self.kind {
+                    AnimalKind::Fox => FOX_FALLS,
+                    AnimalKind::Goat => GOAT_FALLS,
+                    _ => 0.0,
+                },
                 ..Frailty::default()
             },
             exposure: self.exposure,
@@ -603,6 +633,7 @@ impl Animal {
             wolf: Wolf::read(kind, &BTreeMap::new(), |_| None),
             rabbit: Rabbit::read(kind, &BTreeMap::new()),
             fox: Fox::read(kind, &BTreeMap::new(), |_| None),
+            goat: Goat::read(kind, &BTreeMap::new()),
             mind: Mind::default(),
             meta_dirty: false,
             grew_up: false,

@@ -16,9 +16,10 @@ use serde_json::Value;
 
 use super::cats::Cat;
 use super::foxes::Fox;
+use super::goats::{self, Goat};
 use super::rabbits::Rabbit;
 use super::wolves::Wolf;
-use super::{Animal, AnimalKind, BABY_AGE_TICKS};
+use super::{Animal, AnimalKind, BABY_AGE_TICKS, VoiceType};
 use crate::server::game::Game;
 use crate::server::game::entity_files::{ChunkPos, Kept};
 use crate::server::log;
@@ -105,6 +106,9 @@ impl Kept for Animal {
         if let Some(fox) = &self.fox {
             fox.write(&mut mob.other);
         }
+        if let Some(goat) = &self.goat {
+            goat.write(self.voice_type == VoiceType::Screaming, &mut mob.other);
+        }
         Some(mob.tag())
     }
 }
@@ -137,6 +141,10 @@ impl Animal {
         self.rabbit = Rabbit::read(self.kind, &tags);
         self.wolf = Wolf::read(self.kind, &tags, &max_stack);
         self.fox = Fox::read(self.kind, &tags, max_stack);
+        self.goat = Goat::read(self.kind, &tags);
+        if self.goat.is_some() {
+            self.voice_type = goats::voice_of(&tags);
+        }
         self.other = tags;
     }
 }

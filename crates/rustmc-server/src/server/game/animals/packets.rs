@@ -12,6 +12,7 @@
 
 use super::cats::{Cat, PLAIN_COAT};
 use super::foxes::Fox;
+use super::goats::Goat;
 use super::pets::PLAIN_COLLAR;
 use super::wolves::{self, Wolf};
 use super::{Animal, AnimalKind, VoiceType};
@@ -52,6 +53,9 @@ const META_WOLF_VOICE: (u8, u32) = (24, 0x1a);
 const META_FOX_COAT: u8 = 18;
 const META_FOX_FLAGS: u8 = 19;
 const META_FRIENDS: u8 = 20;
+/// Whether a goat screams, and the first of its horns.
+const META_SCREAMS: u8 = 18;
+const META_HORNS: u8 = 19;
 /// The coat of a rabbit.
 const META_RABBIT_COAT: u8 = 18;
 const META_TYPE_LONG: u32 = 2;
@@ -123,6 +127,15 @@ pub(super) fn animal_metadata_packet(animal: &Animal) -> Packet {
         body.push(META_POSE);
         put_varint(META_TYPE_POSE, &mut body);
         put_varint(pose as u32, &mut body);
+    } else if let Some(goat) = animal.goat.as_ref().filter(|goat| goat.was_in_the_air) {
+        let pose = if goat.is_in_the_air() {
+            pose::LONG_JUMPING
+        } else {
+            pose::STANDING
+        };
+        body.push(META_POSE);
+        put_varint(META_TYPE_POSE, &mut body);
+        put_varint(pose as u32, &mut body);
     }
     animal.exposure.put_entries(&animal.shown, &mut body);
     body.push(META_HEALTH);
@@ -159,13 +172,20 @@ pub(super) fn animal_metadata_packet(animal: &Animal) -> Packet {
     if let Some(fox) = &animal.fox {
         put_fox(fox, &mut body);
     }
+    if let Some(goat) = &animal.goat {
+        put_goat(goat, animal.voice_type, &mut body);
+    }
     let voice = match animal.kind {
         AnimalKind::Cow => Some(META_COW_VOICE),
         AnimalKind::Pig => Some(META_PIG_VOICE),
         AnimalKind::Chicken => Some(META_CHICKEN_VOICE),
         AnimalKind::Cat => Some(META_CAT_VOICE),
         AnimalKind::Wolf => Some(META_WOLF_VOICE),
-        AnimalKind::Sheep | AnimalKind::Ocelot | AnimalKind::Rabbit | AnimalKind::Fox => None,
+        AnimalKind::Sheep
+        | AnimalKind::Ocelot
+        | AnimalKind::Rabbit
+        | AnimalKind::Fox
+        | AnimalKind::Goat => None,
     };
     let types = animal.kind.voice_types();
     if animal.voice_type != VoiceType::Classic
@@ -253,6 +273,24 @@ fn put_wolf(wolf: &Wolf, body: &mut Vec<u8>) {
     }
     if wolf.coat != wolves::PLAIN_COAT {
         put(META_WOLF_COAT, META_TYPE_WOLF_COAT, &[wolf.coat]);
+    }
+}
+
+/// What only goats have.
+fn put_goat(goat: &Goat, voice: VoiceType, body: &mut Vec<u8>) {
+    let screams = (META_SCREAMS, voice == VoiceType::Screaming, false);
+    let [left, right] = goat.horns;
+    // Clients know what most goats are like.
+    for (index, is, usual) in [
+        screams,
+        (META_HORNS, left, true),
+        (META_HORNS + 1, right, true),
+    ] {
+        if is != usual {
+            body.push(index);
+            put_varint(META_TYPE_BOOLEAN, body);
+            body.push(u8::from(is));
+        }
     }
 }
 

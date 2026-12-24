@@ -29,6 +29,7 @@ pub const METADATA_TERMINATOR: u8 = 0xFF;
 pub mod pose {
     pub const STANDING: i32 = 0;
     pub const CROUCHING: i32 = 5;
+    pub const LONG_JUMPING: i32 = 6;
     pub const DYING: i32 = 7;
 }
 

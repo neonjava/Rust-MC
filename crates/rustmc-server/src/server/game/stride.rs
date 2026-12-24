@@ -226,13 +226,17 @@ impl Game {
         knocked: bool,
     ) -> bool {
         let wet = self.wet_at(stance.position, legs);
-        let mut blocks = WorldBlocks {
+        stride(stance, legs, way, knocked, wet, &mut self.walls())
+    }
+
+    /// The blocks of the world as mobs run into them.
+    pub(super) fn walls(&mut self) -> WorldBlocks<'_> {
+        WorldBlocks {
             store: &self.store,
             tables: &self.source.tables,
             tags: &self.block_tags,
             shapes: &mut self.mob_walls,
-        };
-        stride(stance, legs, way, knocked, wet, &mut blocks)
+        }
     }
 }
 
