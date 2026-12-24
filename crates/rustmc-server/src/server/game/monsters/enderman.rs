@@ -174,12 +174,14 @@ impl Game {
                 None => {
                     let mut all: Vec<_> = players.iter().filter_map(seen).collect();
                     all.sort_unstable_by(|a, b| a.distance.total_cmp(&b.distance));
-                    let first = all.into_iter().find(|prey| self.gazes(prey.id, eyes));
-                    first.map(|prey| (prey.id, PATIENCE))
+                    let first = all.into_iter().filter_map(|prey| prey.player());
+                    let first = first.into_iter().find(|id| self.gazes(*id, eyes));
+                    first.map(|id| (id, PATIENCE))
                 }
             };
         }
-        let is_gazed_at = prey.as_ref().is_some_and(|prey| self.gazes(prey.id, eyes));
+        let is_gazed_at = prey.as_ref().and_then(Prey::player);
+        let is_gazed_at = is_gazed_at.is_some_and(|id| self.gazes(id, eyes));
         let turn = self.tick.wrapping_add(mob.entity_id as u64);
         let looks = prey
             .as_ref()
@@ -195,7 +197,7 @@ impl Game {
             let from = if prey.is_some() { ender.age } else { 0 };
             ender.minds_day_from = from + DAY_PATIENCE;
             ender.far_ticks = 0;
-            mob.hunt.start(prey.as_ref().map(|prey| prey.id));
+            mob.hunt.start(prey.as_ref().and_then(Prey::player));
         }
         mob.hunt.follow(looks);
         let is_stared_at = next_gazer.is_some() || (prey.is_some() && ender.is_stared_at);

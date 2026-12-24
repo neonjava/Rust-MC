@@ -231,6 +231,33 @@ pub struct Attributes {
     entries: Vec<Entry>,
 }
 
+/// One attribute of a mob: its number in the protocol, its base value, and what a
+/// modifier called so adds to it.
+pub type MobAttribute = (u32, f64, Option<(&'static str, f64)>);
+
+/// `Update Attributes` for a mob.
+pub fn mob_attributes_packet(entity_id: i32, told: &[MobAttribute]) -> Packet {
+    /// The modifier is added to the base value.
+    const ADDED: u32 = 0;
+    let mut body = Vec::with_capacity(64);
+    put_varint(entity_id as u32, &mut body);
+    put_varint(told.len() as u32, &mut body);
+    for (id, base, modifier) in told {
+        put_varint(*id, &mut body);
+        body.extend(base.to_be_bytes());
+        put_varint(u32::from(modifier.is_some()), &mut body);
+        if let Some((name, amount)) = modifier {
+            put_string(name, &mut body);
+            body.extend(amount.to_be_bytes());
+            put_varint(ADDED, &mut body);
+        }
+    }
+    Packet {
+        id: clientbound::UPDATE_ATTRIBUTES,
+        body,
+    }
+}
+
 impl Attributes {
     fn entry(&self, attribute: Attribute) -> Option<&Entry> {
         self.entries

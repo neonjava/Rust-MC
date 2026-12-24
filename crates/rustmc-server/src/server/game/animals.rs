@@ -13,7 +13,8 @@
 //! cow bucket milking; sheep shearing, 16-color dyeing, and grass grazing wool
 //! regrowth; chicken periodic egg laying; `serverbound::ATTACK` damage,
 //! knockback, panic, death animation, and vanilla adult-only loot drops;
-//! natural passive spawning; spawn eggs & `/summon`; kept in the world's entity
+//! cats and ocelots (`cats`), wolves (`wolves`, `pack`) and what both have in
+//! common (`pets`); natural passive spawning; spawn eggs & `/summon`; kept in the world's entity
 //! files (`entity_files`). Only animals somebody sees move.
 //! What the world does to them, and how they keep clear of it: `harm::mobs`.
 //! TODO: pig saddling/carrot-on-a-stick riding, looting enchantments.
@@ -30,16 +31,20 @@ mod cats;
 mod family;
 mod graze;
 mod nap;
+mod pack;
 mod packets;
 mod persist;
+mod pets;
 pub(super) mod physics;
 mod prowl;
 mod species;
+mod wolves;
 
 use super::game_rules::GameRule;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+pub(super) use pack::Blow;
 use packets::{
     animal_metadata_packet, animal_spawn_packets, decode_attack, decode_interact, remove_entity,
 };
@@ -47,6 +52,7 @@ pub(super) use physics::is_passable_block;
 pub(super) use species::{Animal, AnimalTypeIds};
 pub use species::{AnimalKind, dye_color_of, wool_item_of};
 use species::{Doing, VoiceType};
+use wolves::Wolf;
 
 use super::Game;
 use super::combat::SoundSource;
@@ -116,6 +122,8 @@ pub const ENTITY_EVENT_LOVE_HEARTS: u8 = 18;
 
 /// In one of how many calls a tame cat purrs.
 const PURRS_SELDOM: u32 = 4;
+/// In one of how many calls a wolf pants or whines.
+const PANTS_SELDOM: u32 = 3;
 /// Ticks an animal is silent at least between two calls.
 const SILENCE: u32 = 120;
 /// How far a young animal sees grown ones, sideways and up, and how near it
@@ -160,6 +168,7 @@ impl Game {
             self.entity_work.note(entity_id, animal.chunk());
         }
         self.dress_cat(entity_id);
+        self.dress_wolf(entity_id);
         Some(entity_id)
     }
 
@@ -199,6 +208,7 @@ impl Game {
             meal_ticks: 0,
             egg_ticks: EGG_LAY_MIN_TICKS + self.random.next_int() % EGG_LAY_RANGE_TICKS,
             cat: None,
+            wolf: None,
             mind: Mind {
                 look: Look::along(mob.yaw),
                 ..Mind::default()
@@ -208,7 +218,7 @@ impl Game {
             other: Default::default(),
             saved_in,
         };
-        animal.read_tags(mob.other);
+        animal.read_tags(mob.other, |item| self.items.max_stack(item));
         self.animals.insert(entity_id, animal);
         entity_id
     }
@@ -270,7 +280,10 @@ impl Game {
         let wool_color = animal.wool_color;
         let can_breed = !is_baby && animal.breed_cooldown == 0 && animal.in_love_ticks == 0;
 
-        if self.use_on_cat(id, (slot, held_item.as_deref()), packet.entity_id) {
+        let click = (slot, held_item.as_deref());
+        if self.use_on_cat(id, click, packet.entity_id)
+            || self.use_on_wolf(id, click, packet.entity_id)
+        {
             return Ok(());
         }
         let Some(item) = held_item.as_deref() else {
@@ -391,6 +404,7 @@ impl Game {
         if animal.protection.is_over() {
             animal.velocity = knocked(animal.velocity, from, pos, force);
         }
+        self.note_blow(attacker, entity_id);
         let source = Source::Creature { id: attacker, from };
         let killed = self.hurt_animal(entity_id, damage, source) == Some(true);
         if killed && grown && by_player && self.game_rules.is_on(GameRule::MobDrops) {
@@ -414,10 +428,18 @@ impl Game {
             .get_mut(&entity_id)
             .filter(|animal| animal.is_alive())?;
         let (damage, fresh) = animal.protection.take(damage, &source)?;
-        animal.health = (animal.health - damage).max(0.0);
+        let is_kept_off = self.wear_wolf_armor(entity_id, damage, &source);
+        let animal = self.animals.get_mut(&entity_id)?;
+        if !is_kept_off {
+            animal.health = (animal.health - damage).max(0.0);
+        }
         match source {
             Source::Creature { .. } if fresh => {
-                animal.panic_ticks = PANIC_TICKS + self.random.next_int_bounded(PANIC_RANGE_TICKS);
+                // Wolves bite back.
+                if animal.wolf.is_none() {
+                    animal.panic_ticks =
+                        PANIC_TICKS + self.random.next_int_bounded(PANIC_RANGE_TICKS);
+                }
                 animal.on_ground = false;
                 animal.mind.jolted = true;
             }
@@ -464,7 +486,12 @@ impl Game {
             if !was_baby && self.game_rules.is_on(GameRule::MobDrops) {
                 self.drop_animal_loot(kind, wool_color, sheared, burning, pos);
             }
-        } else if fresh {
+            let armor = self.animals.get_mut(&entity_id);
+            let armor = armor.and_then(|animal| animal.wolf.as_mut()?.armor.take());
+            if let Some(armor) = armor {
+                self.spawn_entity_drop(armor, pos);
+            }
+        } else if fresh && !is_kept_off {
             self.play_voice(pos, voice, "hurt");
         }
         Some(killed)
@@ -474,7 +501,7 @@ impl Game {
     pub(super) fn heal_animal(&mut self, id: i32, amount: f32) {
         let animal = self.animals.get_mut(&id);
         if let Some(animal) = animal.filter(|animal| animal.is_alive()) {
-            animal.health = (animal.health + amount).min(animal.kind.max_health());
+            animal.health = (animal.health + amount).min(animal.max_health());
             animal.meta_dirty = true;
             self.entity_work.note(id, animal.chunk());
         }
@@ -504,6 +531,7 @@ impl Game {
             return;
         }
         self.maybe_spawn_natural_animal();
+        self.hear_blows();
 
         // Snapshot living players and their main/off-hand items for tempting.
         let holders: Vec<([f64; 3], Option<String>, Option<String>)> = self
@@ -535,7 +563,7 @@ impl Game {
         // Where which voice is heard, and what it does.
         let mut heard: Vec<([f64; 3], Speaker, &str)> = Vec::new();
         let herds = self.herds();
-        let people = self.cat_people();
+        let people = self.people_of_pets();
         let mut eggs: Vec<[f64; 3]> = Vec::new();
         // Those that moved, and from where.
         let mut stepped = Vec::new();
@@ -579,7 +607,7 @@ impl Game {
             }
             let voice = (animal.kind, animal.voice_type, animal.is_baby());
             if animal.mind.voice.calls(SILENCE, &mut self.random) {
-                let is_stray = |cat: &cats::Cat| cat.owner.is_none();
+                let is_stray = |cat: &cats::Cat| cat.pet.owner.is_none();
                 let is_stray =
                     animal.kind == AnimalKind::Cat && animal.cat.as_ref().is_some_and(is_stray);
                 let call = if is_stray {
@@ -588,6 +616,9 @@ impl Game {
                     && self.random.next_int_bounded(PURRS_SELDOM) == 0
                 {
                     "purreow"
+                } else if let Some(wolf) = &animal.wolf {
+                    let pants = self.random.next_int_bounded(PANTS_SELDOM) == 0;
+                    pack::call_of(wolf, animal.health, pants)
                 } else {
                     "ambient"
                 };
@@ -621,7 +652,10 @@ impl Game {
                 if animal.panic_ticks == 1 {
                     animal.wander_target = None;
                 }
-            } else if let Some(errand) = self.cat_errand(&mut animal, &people) {
+            } else if let Some(errand) = self
+                .cat_errand(&mut animal, &people)
+                .or_else(|| self.wolf_errand(&mut animal, &people))
+            {
                 (goal, watches) = errand.parts();
                 animal.wander_target = None;
             } else if let Some((mate_id, mate_pos)) = (!animal.is_baby()
@@ -756,6 +790,7 @@ impl Game {
             self.broadcast_animal_event(a, ENTITY_EVENT_LOVE_HEARTS);
             if let Some(young) = self.spawn_animal(kind, mid, true, Some(color)) {
                 self.inherit(young, [a, b]);
+                self.inherit_from_wolves(young, [a, b]);
             }
             let xp = 1 + (self.random.next_int() % 7);
             self.spawn_xp_orbs([mid[0], mid[1] + 0.5, mid[2]], xp);
@@ -916,7 +951,7 @@ impl Game {
                 let string = (self.random.next_int() % 3) as u16;
                 self.drop_item_stack("minecraft:string", string, drop_pos);
             }
-            AnimalKind::Ocelot => {}
+            AnimalKind::Ocelot | AnimalKind::Wolf => {}
             AnimalKind::Chicken => {
                 let feather = (self.random.next_int() % 3) as u16;
                 self.drop_item_stack("minecraft:feather", feather, drop_pos);
@@ -978,16 +1013,29 @@ impl Game {
                 .mind
                 .told
                 .get_or_insert_with(|| Told::new(&pose, tick));
+            let id = animal.entity_id;
             let mut news = told.news(&pose, tick, jolted);
             if std::mem::take(&mut animal.meta_dirty) {
                 news.push(animal_metadata_packet(animal));
             }
+            let gear = |wolf: &Wolf, changed| wolf.gear(id, changed, &self.ids, &self.dynamic_ids);
+            if let Some(wolf) = &mut animal.wolf
+                && std::mem::take(&mut wolf.gear_changed)
+            {
+                news.extend(gear(wolf, true));
+            }
             let news: Vec<_> = news.into_iter().map(Arc::new).collect();
             animal.shown = animal.exposure;
             animal.grew_up = false;
-            let id = animal.entity_id;
             show(&mut self.players, id, chunk, &news, || {
-                animal_spawn_packets(animal, entity_type).map_or(Vec::new(), Vec::from)
+                let spawn = animal_spawn_packets(animal, entity_type);
+                let mut packets = spawn.map_or(Vec::new(), Vec::from);
+                if let Some(wolf) = &animal.wolf
+                    && !packets.is_empty()
+                {
+                    packets.extend(gear(wolf, false));
+                }
+                packets
             });
         }
     }

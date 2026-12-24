@@ -223,7 +223,7 @@ impl Game {
         if !sees || witch.drinks.is_some() {
             return comes;
         }
-        let Some(player) = self.players.get(&prey.id) else {
+        let Some(player) = prey.player().and_then(|id| self.players.get(&id)) else {
             return comes;
         };
         let aim = eye_position(player.position, player.sneaking)[1] - BELOW_EYES;

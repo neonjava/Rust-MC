@@ -143,7 +143,7 @@ fn a_blow_makes_it_angry_until_the_player_is_gone() {
     assert_eq!(game.mood_of(&mut mob, &near), None);
     mob.provoked_ticks = PROVOKED_TICKS - 1;
     let prey = game.mood_of(&mut mob, &near).expect("prey");
-    assert_eq!((prey.id, prey.distance), (PLAYER, 4.0));
+    assert_eq!((prey.player(), prey.distance), (Some(PLAYER), 4.0));
     assert_eq!(mob.call(false), Some("minecraft:entity.enderman.scream"));
     mob.provoked_ticks -= 1;
     assert!(game.mood_of(&mut mob, &near).is_some());

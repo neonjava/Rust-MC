@@ -63,6 +63,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Endermen](provenance/endermen.md) | Gazes, teleports, and the blocks they carry |
 | [Witches](provenance/witches.md) | What they throw and drink, and what a splash does |
 | [Silverfish and endermites](provenance/silverfish.md) | Infested blocks, hiding, calling others, and the life of endermites |
+| [Wolves](provenance/wolves.md) | Coats, packs, taming, fights, armor, and who fears them or bites back |
 | [Cats and ocelots](provenance/cats.md) | Coats, taming, following, naps and gifts, what they hunt and what fears them |
 | [Phantoms](provenance/phantoms.md) | Flight, circles and dives, when they come, and the time without sleep |
 | [World spawn](provenance/world-spawn.md) | Where a new world starts players, how they are spread, and where compasses point |

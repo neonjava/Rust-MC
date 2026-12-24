@@ -168,6 +168,7 @@ impl Game {
             p.last_hurt = raw_damage;
         }
 
+        self.note_blow(attacker_eid, target_eid);
         let yaw = hurt_yaw(source_pos, target_pos);
         self.broadcast_player_damage(target_id, target_eid, attacker_eid, yaw);
 

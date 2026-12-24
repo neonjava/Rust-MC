@@ -1,0 +1,97 @@
+//! Whom a mob fights: a player, an animal or a monster.
+//!
+//! Why: wolves bite all three, and what they bite may turn on them; each of them is
+//! kept and hurt in its own way.
+//! Done: finding a foe by its entity, where it is, and blows at it.
+//! TODO: golems, which will fight monsters in the same way.
+//!
+//! Sources: wolves among ten kinds of monsters on the official 26.3 server
+//! (docs/provenance/wolves.md).
+
+use crate::server::connection::ConnectionId;
+use crate::server::game::Game;
+use crate::server::game::blocks::PLAYER_HEIGHT;
+use crate::server::game::health::{Cause, takes_damage};
+
+/// Half the width of a player.
+const PLAYER_HALF_WIDTH: f64 = 0.3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::server::game) enum Foe {
+    Player(ConnectionId),
+    Animal(i32),
+    Monster(i32),
+}
+
+/// Where a foe stands, and how large it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::server::game) struct FoeBody {
+    pub feet: [f64; 3],
+    pub half_width: f64,
+    pub height: f64,
+}
+
+impl Game {
+    /// The body of a foe that lives and can be hurt.
+    pub(in crate::server::game) fn body_of(&self, foe: Foe) -> Option<FoeBody> {
+        let (feet, (half_width, height)) = match foe {
+            Foe::Player(id) => {
+                let player = self.players.get(&id)?;
+                let can_hurt = !player.health.dead && takes_damage(player.game_mode);
+                can_hurt.then_some((player.position, (PLAYER_HALF_WIDTH, PLAYER_HEIGHT)))?
+            }
+            Foe::Animal(id) => {
+                let animal = self.animals.get(&id).filter(|animal| animal.is_alive())?;
+                (animal.position, animal.bounds())
+            }
+            Foe::Monster(id) => {
+                let mob = self.monsters.get(&id).filter(|mob| mob.is_alive())?;
+                (mob.position, mob.bounds())
+            }
+        };
+        Some(FoeBody {
+            feet,
+            half_width,
+            height,
+        })
+    }
+
+    /// Who the entity `id` is, if somebody can fight it.
+    pub(in crate::server::game) fn foe_called(&self, id: i32) -> Option<Foe> {
+        if self.animals.contains_key(&id) {
+            return Some(Foe::Animal(id));
+        }
+        if self.monsters.contains_key(&id) {
+            return Some(Foe::Monster(id));
+        }
+        let mut players = self.players.iter();
+        let (id, _) = players.find(|(_, player)| player.entity_id == id)?;
+        Some(Foe::Player(*id))
+    }
+
+    /// Hurts a foe by a blow from the animal `attacker`, which is called `name` and
+    /// pushes with `force`. A monster may turn on it.
+    pub(in crate::server::game) fn strike_foe(
+        &mut self,
+        foe: Foe,
+        damage: f32,
+        (attacker, name): ((i32, [f64; 3]), &'static str),
+        force: f64,
+    ) -> bool {
+        match foe {
+            Foe::Player(id) => {
+                let (entity_id, from) = attacker;
+                let cause = Cause::Mob(name);
+                self.damage_player_from_entity(id, damage, entity_id, from, None, cause)
+            }
+            Foe::Animal(id) => self.strike_animal(id, damage, attacker, force, false),
+            Foe::Monster(id) => {
+                let hurts = self.strike_monster(id, damage, attacker, force, false);
+                if hurts && let Some(mob) = self.monsters.get_mut(&id) {
+                    mob.turn_on(attacker.0);
+                }
+                hurts
+            }
+        }
+    }
+}

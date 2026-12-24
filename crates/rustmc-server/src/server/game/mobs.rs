@@ -5,7 +5,8 @@
 //! copy of this, and none of the copies was like the official server.
 //! Done: heads that turn by themselves (`look`), speeds and turns (`steer`),
 //! idle walks (`wander`), short packets for viewers (`show`),
-//! crowds that part (`crowd`), flight from what is feared (`fear`), voices and steps (`voice`).
+//! crowds that part (`crowd`), flight from what is feared (`fear`),
+//! whom they fight (`foe`), voices and steps (`voice`).
 //! TODO: goals of each kind in one place, senses such as hearing.
 //!
 //! Sources: recordings of the official 26.3 server
@@ -13,6 +14,7 @@
 
 mod crowd;
 mod fear;
+mod foe;
 mod look;
 mod show;
 mod steer;
@@ -20,9 +22,10 @@ mod voice;
 mod wander;
 
 pub(super) use fear::{CLOSE, Feared, away_from};
+pub(super) use foe::{Foe, FoeBody};
 pub(super) use look::{Gaze, Look};
 pub(super) use show::{Pose, Told, show};
-pub(super) use steer::{knocked, speed, turned, yaw_along};
+pub(super) use steer::{knocked, leap_towards, speed, turned, yaw_along};
 pub(super) use voice::{STEP_VOLUME, Voice, pitch};
 pub(super) use wander::{flight_from, wander_off};
 

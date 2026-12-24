@@ -1,9 +1,10 @@
-//! Running away from somebody: strays from players, creepers from cats.
+//! Running away from somebody: strays from players, creepers from cats,
+//! skeletons from wolves.
 //!
 //! Why: a mob that flees must end up farther away, not just somewhere else, and
 //! a farm of creepers must not ask each of them about every cat.
-//! Done: places away from what is feared; cats found through the square they are in.
-//! TODO: spiders and armadillos, rabbits and wolves.
+//! Done: places away from what is feared; cats and wolves found through the square they are in.
+//! TODO: spiders and armadillos, rabbits.
 //!
 //! Sources: strays beside a player, creepers and phantoms beside a cat on the
 //! official 26.3 server (docs/provenance/cats.md).

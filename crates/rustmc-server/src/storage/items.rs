@@ -2,8 +2,9 @@
 //!
 //! Why: inventories, item entities and containers all store stacks in the
 //! same compound, so one place translates it.
-//! Done: `id`, `count` and every component `item::ItemComponents` models.
-//! TODO: other components. A stack that has one is reported as [`Unread`], so
+//! Done: `id`, `count` and the components below.
+//! TODO: maps, fireworks and written books, which `item::ItemComponents` models but
+//! which are not saved yet; other components. A stack that has one is reported as [`Unread`], so
 //! its owner can keep the original tag instead of losing it.
 //!
 //! Sources: player files written by the official 26.3 server for items with
@@ -33,6 +34,7 @@ const TRIM: &str = "minecraft:trim";
 const STEW_EFFECTS: &str = "minecraft:suspicious_stew_effects";
 const INSTRUMENT: &str = "minecraft:instrument";
 const OMINOUS_AMPLIFIER: &str = "minecraft:ominous_bottle_amplifier";
+const DYED_COLOR: &str = "minecraft:dyed_color";
 
 fn string(text: &str) -> Tag {
     Tag::String(text.to_owned())
@@ -130,6 +132,7 @@ fn components_tag(components: &ItemComponents) -> BTreeMap<String, Tag> {
             .ominous_bottle_amplifier()
             .map(|amplifier| Tag::Int(i32::from(amplifier))),
     );
+    put(DYED_COLOR, components.dyed_color().map(Tag::Int));
     tags
 }
 
@@ -204,6 +207,7 @@ fn read_components(tags: &BTreeMap<String, Tag>) -> Result<ItemComponents, Unrea
                     .set_ominous_bottle_amplifier(Some(amplifier))
                     .map_err(|_| Unread)?;
             }
+            DYED_COLOR => components.set_dyed_color(Some(tag.as_i32().ok_or(Unread)?)),
             _ => return Err(Unread),
         }
     }

@@ -84,7 +84,7 @@ use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, drop_dared};
 use super::health::{Cause, takes_damage};
 use super::mobs::{
-    Gaze, Look, Mind, STEP_VOLUME, Told, knocked, pitch, show, turned, wander_off, yaw_along,
+    Foe, Gaze, Look, Mind, STEP_VOLUME, Told, knocked, pitch, show, turned, wander_off, yaw_along,
 };
 use super::potions::bottle_of;
 use super::stride::{Legs, Stance, made_no_way};
@@ -303,10 +303,12 @@ impl Game {
         let pos = mob.position;
         if by_player {
             mob.provoked_ticks = PROVOKED_TICKS;
+            mob.turn_from_animals();
         }
         if mob.protection.is_over() {
             mob.velocity = knocked(mob.velocity, from, pos, force);
         }
+        self.note_blow(attacker, entity_id);
         let source = Source::Creature { id: attacker, from };
         self.hurt_monster(entity_id, damage, source);
         true
@@ -443,6 +445,7 @@ impl Game {
         self.spawn_phantoms();
 
         let cats = self.feared_cats();
+        let wolves = self.feared_wolves();
         let targets: Vec<(ConnectionId, [f64; 3])> = self
             .players
             .iter()
@@ -454,7 +457,7 @@ impl Game {
 
         let ids: Vec<i32> = self.monsters.keys().copied().collect();
         let mut to_remove = Vec::new();
-        let mut melee_hits: Vec<(ConnectionId, i32, [f64; 3], MonsterKind, f32)> = Vec::new();
+        let mut melee_hits: Vec<(Foe, i32, [f64; 3], MonsterKind, f32)> = Vec::new();
         let mut shots: Vec<Shot> = Vec::new();
         let mut explosions: Vec<(i32, [f64; 3])> = Vec::new();
         let mut sounds: Vec<([f64; 3], &'static str, f32, f32)> = Vec::new();
@@ -498,7 +501,7 @@ impl Game {
                 let before = mob.position;
                 let flown = self.tick_phantom(&mut mob, &targets, &cats);
                 if let Some((player, damage)) = flown.hit {
-                    melee_hits.push((player, eid, mob.position, mob.kind, damage));
+                    melee_hits.push((Foe::Player(player), eid, mob.position, mob.kind, damage));
                 }
                 if let Some(high) = flown.swoops {
                     sounds.push((before, SWOOP_SOUND, SWOOP_VOLUME, high));
@@ -508,7 +511,10 @@ impl Game {
                 continue;
             }
 
-            let prey = if mob.ender.is_some() {
+            let biter = self.biter_of(&mut mob);
+            let prey = if biter.is_some() {
+                biter
+            } else if mob.ender.is_some() {
                 self.flee_enderman(&mut mob);
                 self.carry(&mut mob);
                 self.mood_of(&mut mob, &targets)
@@ -521,7 +527,7 @@ impl Game {
                 let before = mob.position;
                 let hopped = self.tick_slime(&mut mob, prey.as_ref(), &targets);
                 for player in hopped.hit {
-                    melee_hits.push((player, eid, mob.position, mob.kind, damage));
+                    melee_hits.push((Foe::Player(player), eid, mob.position, mob.kind, damage));
                 }
                 for (sound, high) in hopped.sounds {
                     sounds.push((mob.position, sound, volume, high));
@@ -551,7 +557,7 @@ impl Game {
             // Whether it goes sideways or back, with its face to the target.
             let mut faces = None;
             mob.hunt.hurries = false;
-            let flight = self.flee_cats(&mut mob, &cats);
+            let flight = self.flee_pets(&mut mob, &cats, &wolves);
             if let Some((place, pace)) = flight {
                 mob.wander_target = Some(place);
                 mob.calm_down();
@@ -600,7 +606,9 @@ impl Game {
                             ]);
                             comes = false;
                         }
-                        shots.extend(self.aim_bow(&mut mob, prey.id, prey.distance));
+                        if let Some(player) = prey.player() {
+                            shots.extend(self.aim_bow(&mut mob, player, prey.distance));
+                        }
                     }
                     Family::Witch => comes = self.throw_at(&mut mob, &prey),
                     // They never come here: `hopping` and `flying`.
@@ -698,7 +706,13 @@ impl Game {
         }
         self.harm_mobs(&stepped);
 
-        for (player, eid, pos, kind, damage) in melee_hits {
+        for (victim, eid, pos, kind, damage) in melee_hits {
+            let Foe::Player(player) = victim else {
+                if let Foe::Animal(id) = victim {
+                    self.strike_animal(id, damage, (eid, pos), PUNCH, false);
+                }
+                continue;
+            };
             let cause = Cause::Mob(kind.display_name());
             let hurt = self.damage_player_from_entity(player, damage, eid, pos, None, cause);
             if hurt && kind.family() == Family::Slime {

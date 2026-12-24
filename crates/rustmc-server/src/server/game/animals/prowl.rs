@@ -7,7 +7,8 @@
 //! Sources: ocelots 4, 9 and 14 blocks from a chicken on the official 26.3 server
 //! (docs/provenance/cats.md).
 
-use super::cats::{Cat, Errand};
+use super::cats::Cat;
+use super::pets::Errand;
 use super::species::Doing;
 use super::{Animal, AnimalKind};
 use crate::server::game::Game;

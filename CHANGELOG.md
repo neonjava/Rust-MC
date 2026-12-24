@@ -6,6 +6,9 @@
 - Lightning strikes in thunderstorms, as often as on the official server. It hurts whoever is near, lights fires, charges creepers, whose explosion is then twice as strong, and cleans copper. Lightning rods within 128 blocks draw it, and players, animals and monsters in the open do too. `/summon lightning_bolt` works.
 - Fire is alive: it gets older, spreads to wood, wool, leaves and plants, burns them away and goes out, as fast as on the official server. It lasts on netherrack and magma, and rain puts it out. Lava lights wood near it. The game rule `fire_spread_radius_around_player` limits or stops it.
 - Slimes in three sizes: they hop, hurt by touch and fall apart into smaller ones as on the official server. They appear in swamps, most at a full moon, and deep down in the slime chunks of the seed, so that farms work.
+- Wolves. Strike a wild one and its pack comes. One in three bones tames one, and it then follows, sits, begs, and bites whomever its owner fights, but no creepers. Wolf armor takes the blows until it breaks, and armadillo scutes mend it while the wolf sits. Skeletons run from wolves.
+- Zombies, creepers, endermen, silverfish and endermites turn on a wolf that bites them.
+- Dyed armor keeps its color when the world is saved.
 - Cats and ocelots. Strays creep up to a fish if you stand still, and one in three fish wins them over. Tame cats follow, sit, nap on chests and beds, sleep beside their owner and bring gifts. Creepers keep away from both, and a cat ends the dives of phantoms.
 - Pairs of all animals now take three seconds until the young one comes, as on the official server; it was one second.
 - Phantoms. They come at night to players who have not slept for three days, circle high above them and dive, all as measured on the official server. The time without sleep is kept in the statistics file of the player, `players/stats/<uuid>.json`, whose other counts stay as they are.

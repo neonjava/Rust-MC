@@ -4,7 +4,7 @@
 //! Why: a monster that knows of a player at once, runs into them in a straight
 //! line and stops there is no opponent.
 //! Done: noticing a player in sight after a moment, reach measured between the
-//! bodies, skeletons that circle and leaps of spiders.
+//! bodies, skeletons that circle, leaps of spiders, and going for a wolf that bit it.
 //! TODO: how long a monster looks for a player it lost, sneaking, invisible
 //! players and heads worn as a disguise.
 //!
@@ -15,7 +15,7 @@ use super::kinds::Family;
 use super::{Monster, MonsterKind, PROVOKED_TICKS};
 use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
-use crate::server::game::mobs::speed;
+use crate::server::game::mobs::{Foe, leap_towards, speed};
 use crate::server::game::reach::EYE_HEIGHT;
 use crate::vanilla::random::RandomSource;
 
@@ -48,17 +48,12 @@ const CIRCLE_PART: f64 = std::f64::consts::FRAC_1_SQRT_2;
 /// The speed attribute with which it does so.
 const CIRCLE_ATTRIBUTE: f64 = 0.25;
 
-/// From how far a spider leaps, in one of how many ticks, and how fast.
-const LEAP_FROM: std::ops::RangeInclusive<f64> = 2.0..=4.0;
-const LEAP_SELDOM: u32 = 5;
-const LEAP: f64 = 0.4;
-/// The part of its speed that it takes along.
-const LEAP_KEEPS: f64 = 0.2;
-
 /// What a monster knows of its target.
 #[derive(Debug, Clone, Default)]
 pub(in crate::server::game) struct Hunt {
     pub target: Option<ConnectionId>,
+    /// The animal that bit it, which it goes for before anybody else.
+    foe: Option<i32>,
     /// Ticks until it may set off, and whether it noticed someone by then.
     look_in: u32,
     is_alert: bool,
@@ -126,8 +121,8 @@ impl Hunt {
 
 /// Another body as a monster finds it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Prey {
-    pub id: ConnectionId,
+pub(in crate::server::game) struct Prey {
+    pub id: Foe,
     pub feet: [f64; 3],
     pub distance: f64,
 }
@@ -136,7 +131,19 @@ impl Prey {
     pub fn of(id: ConnectionId, feet: [f64; 3], from: [f64; 3]) -> Self {
         let square = |axis: usize| (feet[axis] - from[axis]).powi(2);
         let distance = (square(0) + square(1) + square(2)).sqrt();
-        Self { id, feet, distance }
+        Self {
+            id: Foe::Player(id),
+            feet,
+            distance,
+        }
+    }
+
+    /// The player it is, if it is no animal.
+    pub fn player(&self) -> Option<ConnectionId> {
+        match self.id {
+            Foe::Player(id) => Some(id),
+            _ => None,
+        }
     }
 
     /// Where its eyes are, which the monster looks at.
@@ -151,6 +158,23 @@ impl Prey {
 }
 
 impl Monster {
+    /// Lets it go for the animal that bit it, if its kind does that.
+    pub(in crate::server::game) fn turn_on(&mut self, animal: i32) {
+        let turns = matches!(
+            self.kind.family(),
+            Family::Zombie | Family::Creeper | Family::Enderman | Family::Vermin
+        );
+        if turns && self.hunt.foe != Some(animal) {
+            self.hunt.start(None);
+            (self.hunt.foe, self.hunt.sees) = (Some(animal), true);
+        }
+    }
+
+    /// Lets it forget the animal, because a player struck it.
+    pub(super) fn turn_from_animals(&mut self) {
+        self.hunt.foe = None;
+    }
+
     /// Whether it can hit a player whose feet are at `feet`.
     pub(super) fn reaches(&self, feet: [f64; 3]) -> bool {
         let (half_width, height) = self.bounds();
@@ -192,7 +216,7 @@ impl Monster {
 
     /// Whether those who see it see that it is angry now.
     pub(super) fn show_anger(&mut self) {
-        let is_angry = self.hunt.target.is_some()
+        let is_angry = (self.hunt.target.is_some() || self.hunt.foe.is_some())
             && match self.kind.family() {
                 Family::Zombie => self.hunt.ticks >= ARMS_UP && self.attack_cooldown == 0,
                 Family::Skeleton => true,
@@ -215,23 +239,13 @@ impl Monster {
     /// Lets a spider leap at its target. Returns whether it did.
     pub(super) fn leap(&mut self, prey: &Prey, random: &mut RandomSource) -> bool {
         let is_spider = self.kind.family() == Family::Spider;
-        if !is_spider
-            || !self.on_ground
-            || !LEAP_FROM.contains(&prey.distance)
-            || random.next_int_bounded(LEAP_SELDOM) != 0
-        {
+        if !is_spider || !self.on_ground {
             return false;
         }
-        let [dx, dz] = [0, 2].map(|axis| prey.feet[axis] - self.position[axis]);
-        let away = dx.hypot(dz);
-        if away < f64::EPSILON {
+        let Some(leap) = leap_towards(self.position, self.velocity, prey.feet, random) else {
             return false;
-        }
-        self.velocity = [
-            dx / away * LEAP + self.velocity[0] * LEAP_KEEPS,
-            LEAP,
-            dz / away * LEAP + self.velocity[2] * LEAP_KEEPS,
-        ];
+        };
+        self.velocity = leap;
         self.on_ground = false;
         self.mind.jolted = true;
         true
@@ -239,6 +253,31 @@ impl Monster {
 }
 
 impl Game {
+    /// The animal that a monster fights, while it lives and is not too far away.
+    pub(in crate::server::game) fn biter_of(&mut self, mob: &mut Monster) -> Option<Prey> {
+        let id = Foe::Animal(mob.hunt.foe?);
+        let body = self.body_of(id);
+        let square = |feet: [f64; 3], axis: usize| (feet[axis] - mob.position[axis]).powi(2);
+        let prey = body.map(|body| Prey {
+            id,
+            feet: body.feet,
+            distance: (0..3)
+                .map(|axis| square(body.feet, axis))
+                .sum::<f64>()
+                .sqrt(),
+        });
+        let prey = prey.filter(|prey| prey.distance <= mob.kind.chase_range());
+        let Some(prey) = prey else {
+            mob.hunt.foe = None;
+            return None;
+        };
+        let turn = self.tick.wrapping_add(mob.entity_id as u64);
+        let looks = turn.is_multiple_of(SIGHT_EVERY);
+        let looks = looks.then(|| self.is_line_free(mob.eyes(), prey.eyes()));
+        mob.hunt.follow(looks);
+        Some(prey)
+    }
+
     /// Whom a monster hunts in this tick, among the `players` that can be hurt.
     /// It keeps its target while that is in range.
     pub(super) fn prey_of(
@@ -290,7 +329,7 @@ impl Game {
             .into_iter()
             .take(SIGHT_LINES)
             .find(|prey| self.is_line_free(mob.eyes(), prey.eyes()))?;
-        mob.hunt.start(Some(prey.id));
+        mob.hunt.start(prey.player());
         Some(prey)
     }
 }
@@ -367,7 +406,7 @@ mod tests {
         assert!((0..100).all(|_| !spider.leap(&far, &mut random)));
         let near = prey([3.0, 0.0, 0.0], [0.0; 3]);
         assert!((0..100).any(|_| spider.leap(&near, &mut random)));
-        assert_eq!(spider.velocity, [LEAP, LEAP, 0.0]);
+        assert_eq!(spider.velocity, [0.4, 0.4, 0.0]);
         assert!(
             (0..100).all(|_| !spider.leap(&near, &mut random)),
             "in the air"

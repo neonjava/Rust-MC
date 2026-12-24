@@ -3,11 +3,13 @@
 //! Why: each kind has a pace of its own, by which players judge whether they can
 //! outrun it.
 //! Done: the pace from the speed attribute of a kind and what it is doing; the
-//! direction of the body; the flight from a blow.
+//! direction of the body; the flight from a blow; leaps.
 //!
 //! Sources: `movement_speed` of each kind from minecraft.wiki; all fourteen paces
 //! measured on the official 26.3 server fit `speed`, and the height of the
 //! flight from a blow `knocked` (docs/provenance/mob-behaviour.md).
+
+use crate::vanilla::random::RandomSource;
 
 /// Blocks a tick for the square of a speed attribute.
 const PACE: f64 = 2.2026;
@@ -16,6 +18,13 @@ const KEPT: f64 = 0.5;
 const HIGHEST: f64 = 0.4;
 /// Closer than this there is no direction to push in.
 const TOO_CLOSE: f64 = 0.001;
+
+/// From how far spiders and wolves leap, in one of how many ticks, and how fast.
+const LEAP_FROM: std::ops::RangeInclusive<f64> = 2.0..=4.0;
+const LEAP_SELDOM: u32 = 5;
+const LEAP: f64 = 0.4;
+/// The part of its speed that a leap takes along.
+const LEAP_KEEPS: f64 = 0.2;
 
 /// Blocks a tick of a mob with that speed `attribute` that hurries by `factor`.
 pub(in crate::server::game) fn speed(attribute: f64, factor: f64) -> f64 {
@@ -55,6 +64,29 @@ pub(in crate::server::game) fn knocked(
         (velocity[1] * KEPT + force).min(HIGHEST),
         velocity[2] * KEPT + z / length * force,
     ]
+}
+
+/// The speed of a mob on the ground at `at` that leaps at somebody at `feet`, now and
+/// then, if they are at the right distance.
+pub(in crate::server::game) fn leap_towards(
+    at: [f64; 3],
+    velocity: [f64; 3],
+    feet: [f64; 3],
+    random: &mut RandomSource,
+) -> Option<[f64; 3]> {
+    let [dx, dy, dz] = [0, 1, 2].map(|axis| feet[axis] - at[axis]);
+    let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+    if !LEAP_FROM.contains(&distance) || random.next_int_bounded(LEAP_SELDOM) != 0 {
+        return None;
+    }
+    let away = dx.hypot(dz);
+    (away >= f64::EPSILON).then(|| {
+        [
+            dx / away * LEAP + velocity[0] * LEAP_KEEPS,
+            LEAP,
+            dz / away * LEAP + velocity[2] * LEAP_KEEPS,
+        ]
+    })
 }
 
 #[cfg(test)]

@@ -10,7 +10,8 @@
 //! on the official 26.3 server (docs/provenance/cats.md);
 //! `loot_table/gameplay/cat_morning_gift.json` of its data.
 
-use super::cats::{Cat, Errand};
+use super::cats::Cat;
+use super::pets::Errand;
 use super::species::Doing;
 use super::{Animal, AnimalKind};
 use crate::server::connection::ConnectionId;
@@ -236,7 +237,7 @@ impl Game {
         };
         let owner = player.profile.uuid;
         let cats = self.animals.values().filter(|animal| {
-            let is_theirs = |cat: &Cat| cat.owner == Some(owner) && cat.rest.beside > 0;
+            let is_theirs = |cat: &Cat| cat.pet.owner == Some(owner) && cat.rest.beside > 0;
             animal.kind == AnimalKind::Cat && animal.cat.as_ref().is_some_and(is_theirs)
         });
         for position in cats.map(|cat| cat.position).collect::<Vec<_>>() {

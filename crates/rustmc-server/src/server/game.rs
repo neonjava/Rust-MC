@@ -275,6 +275,8 @@ pub struct Game {
     entity_work: entity_files::EntityWork,
     sign_writers: signs::SignWriters,
     animals: HashMap<i32, animals::Animal>,
+    /// The blows since wolves last heard of them.
+    blows: Vec<animals::Blow>,
     falling: BTreeMap<i32, falling::FallingBlock>,
     resting_heights: falling::heights::RestingHeights,
     /// Which blocks grow as time passes, and which chunks do now.
@@ -399,6 +401,7 @@ impl Game {
             entity_work: entity_files::EntityWork::default(),
             sign_writers: signs::SignWriters::default(),
             animals: HashMap::new(),
+            blows: Vec::new(),
             falling: BTreeMap::new(),
             resting_heights: Default::default(),
             growers: growing::Growers::new(&source.tables),

@@ -103,6 +103,11 @@ fn stacks_keep_every_component_the_official_server_wrote() {
             &[(OMINOUS_AMPLIFIER, Tag::Int(2))],
         ),
         stack(
+            "minecraft:iron_chestplate",
+            1,
+            &[(DYED_COLOR, Tag::Int(255))],
+        ),
+        stack(
             "minecraft:stone",
             1,
             &[(ITEM_NAME, compound(&[("translate", string("block.x"))]))],

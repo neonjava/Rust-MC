@@ -4,7 +4,8 @@
 //! Why: a cat that stays with its owner keeps creepers and phantoms away, and one
 //! that lets everybody come near would be no stray.
 //! Done: all of that, with the tags they are saved by.
-//! What they hunt: `prowl`. Where they rest, and gifts: `nap`.
+//! What they hunt: `prowl`. Where they rest, and gifts: `nap`. The way to their owner:
+//! `pets`.
 //! TODO: strays in swamp huts and villages, ocelots in jungles.
 //!
 //! Sources: cats and ocelots with a player who stood, walked, clicked and
@@ -13,6 +14,7 @@
 use std::collections::BTreeMap;
 
 use super::nap::Rest;
+use super::pets::{Errand, Person, Pet, distance, nearest, number};
 use super::species::Doing;
 use super::{Animal, AnimalKind, dye_color_of};
 use crate::server::connection::ConnectionId;
@@ -20,10 +22,7 @@ use crate::server::game::Game;
 use crate::server::game::entity_files::Kept;
 use crate::server::game::mobs::{CLOSE, Feared, away_from};
 use crate::server::game::monsters::fullness_of_moon;
-use crate::server::game::movement::room::Room;
-use crate::server::game::reach::EYE_HEIGHT;
 use crate::server::join::GameMode;
-use crate::server::world::view::chunk_of;
 use crate::storage::nbt::Tag;
 use crate::vanilla::random::RandomSource;
 use crate::world::inventory::OFF_HAND_SLOT;
@@ -46,13 +45,8 @@ const COATS: [&str; 11] = [
 const FULL_MOON: f64 = 0.9;
 /// The coat of a cat whose file names none, which clients take it for as well.
 pub(super) const PLAIN_COAT: u8 = 1;
-/// Its collar, unless somebody dyed it: red.
-pub(super) const PLAIN_COLLAR: u8 = 14;
 
 const COAT: &str = "variant";
-const COLLAR: &str = "CollarColor";
-const OWNER_TAG: &str = "Owner";
-const SITTING: &str = "Sitting";
 const TRUSTING: &str = "Trusting";
 const STAYS_FOREVER: &str = "PersistenceRequired";
 
@@ -64,16 +58,8 @@ const EVENT_TAMED: u8 = 7;
 const EVENT_NO_TRUST: u8 = 40;
 const EVENT_TRUST: u8 = 41;
 
-/// From how far it follows its owner, how near it comes, and from how far it
-/// teleports.
-const FOLLOWS_FROM: f64 = 10.0;
+/// How near its owner it comes when it follows.
 const FOLLOWS_TO: f64 = 5.0;
-const TELEPORTS_FROM: f64 = 12.0;
-/// How far from its owner it lands at most and at least, and how often it tries
-/// in a tick.
-const LANDS_WITHIN: i32 = 3;
-const LANDS_BEYOND: i32 = 2;
-const LANDINGS: usize = 10;
 
 /// From how far it smells a fish, and how near it creeps.
 const SMELLS: f64 = 10.0;
@@ -91,10 +77,7 @@ const SHY: [f64; 2] = [16.0, 3.0];
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Cat {
     pub coat: u8,
-    pub collar: u8,
-    pub owner: Option<[u8; 16]>,
-    /// Its owner told it to stay where it is.
-    pub sits: bool,
+    pub pet: Pet,
     /// An ocelot that is not afraid of players any more.
     pub trusts: bool,
     /// Whether it creeps up to a fish now.
@@ -103,8 +86,6 @@ pub(super) struct Cat {
     pub crept: bool,
     /// Whether it ever rested, for the same reason.
     pub rested: bool,
-    /// Whether it is on its way to its owner.
-    follows: bool,
     /// Where it runs.
     flees_to: Option<[f64; 2]>,
     /// Where the person with the fish stood and looked, and for how many ticks it is
@@ -118,75 +99,6 @@ pub(super) struct Cat {
     pub bites_in: u32,
 }
 
-/// A player as cats find them.
-#[derive(Debug, Clone)]
-pub(super) struct Person {
-    uuid: [u8; 16],
-    feet: [f64; 3],
-    is_feared: bool,
-    has_fish: bool,
-    /// Where they look.
-    look: [f32; 2],
-    /// The foot of the bed they sleep in.
-    bed: Option<(i32, i32, i32)>,
-}
-
-/// Where it goes and how.
-type Goal = ([f64; 3], Doing);
-
-/// What a cat does in a tick, if it is something only cats do.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub(super) struct Errand {
-    goal: Option<Goal>,
-    /// What it cannot take its eyes off.
-    watches: Option<[f64; 3]>,
-}
-
-impl Errand {
-    pub const STAYS: Self = Self {
-        goal: None,
-        watches: None,
-    };
-
-    /// Goes to a person or looks at them, if it is near enough already.
-    pub fn to(feet: [f64; 3], does: Option<Doing>) -> Self {
-        let [x, y, z] = feet;
-        Self {
-            goal: does.map(|does| (feet, does)),
-            watches: Some([x, y + EYE_HEIGHT, z]),
-        }
-    }
-
-    /// Goes somewhere and looks where it goes.
-    pub fn along(goal: [f64; 3], does: Doing) -> Self {
-        Self {
-            goal: Some((goal, does)),
-            watches: None,
-        }
-    }
-
-    pub fn parts(self) -> (Option<Goal>, Option<[f64; 3]>) {
-        (self.goal, self.watches)
-    }
-}
-
-fn number(tags: &BTreeMap<String, Tag>, name: &str) -> Option<i32> {
-    tags.get(name).and_then(Tag::as_i32)
-}
-
-fn uuid_of(tag: &Tag) -> Option<[u8; 16]> {
-    let Tag::IntArray(parts) = tag else {
-        return None;
-    };
-    let parts: [i32; 4] = parts.as_slice().try_into().ok()?;
-    parts.map(i32::to_be_bytes).as_flattened().try_into().ok()
-}
-
-fn uuid_tag(uuid: [u8; 16]) -> Tag {
-    let parts = uuid.as_chunks::<4>().0.iter();
-    Tag::IntArray(parts.map(|part| i32::from_be_bytes(*part)).collect())
-}
-
 impl Cat {
     pub fn read(kind: AnimalKind, tags: &BTreeMap<String, Tag>) -> Option<Self> {
         if !kind.is_feline() {
@@ -194,12 +106,9 @@ impl Cat {
         }
         let coat = tags.get(COAT).and_then(Tag::as_str);
         let coat = coat.and_then(|name| COATS.iter().position(|coat| *coat == name));
-        let collar = number(tags, COLLAR).and_then(|color| u8::try_from(color).ok());
         Some(Self {
             coat: coat.map_or(PLAIN_COAT, |coat| coat as u8),
-            collar: collar.filter(|color| *color < 16).unwrap_or(PLAIN_COLLAR),
-            owner: tags.get(OWNER_TAG).and_then(uuid_of),
-            sits: number(tags, SITTING) == Some(1),
+            pet: Pet::read(tags),
             trusts: number(tags, TRUSTING) == Some(1),
             ..Self::default()
         })
@@ -213,12 +122,10 @@ impl Cat {
         }
         let coat = COATS[usize::from(self.coat)];
         set(COAT, Tag::String(coat.to_owned()));
-        set(COLLAR, Tag::Byte(self.collar as i8));
-        set(SITTING, Tag::Byte(i8::from(self.sits)));
-        if let Some(owner) = self.owner {
-            set(OWNER_TAG, uuid_tag(owner));
+        if self.pet.owner.is_some() {
             set(STAYS_FOREVER, Tag::Byte(1));
         }
+        self.pet.write(tags);
     }
 
     /// The coat of a new cat under a moon that is so full.
@@ -249,13 +156,8 @@ impl Cat {
 
     /// Whether it runs from players.
     fn is_shy(&self) -> bool {
-        self.owner.is_none() && !self.trusts
+        self.pet.owner.is_none() && !self.trusts
     }
-}
-
-fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
-    let square = |axis: usize| (a[axis] - b[axis]).powi(2);
-    (square(0) + square(1) + square(2)).sqrt()
 }
 
 impl Game {
@@ -267,34 +169,6 @@ impl Game {
         {
             cat.coat = Cat::any_coat(moon, &mut self.random);
         }
-    }
-
-    /// The players that cats care about; nobody if there are no cats.
-    pub(super) fn cat_people(&self) -> Vec<Person> {
-        if !self.animals.values().any(|animal| animal.cat.is_some()) {
-            return Vec::new();
-        }
-        let players = self.players.values();
-        players
-            .filter(|player| !player.health.dead && player.game_mode != GameMode::Spectator)
-            .map(|player| {
-                let held = player.inventory.held_item();
-                let mut hands = [held, player.inventory.get_slot(OFF_HAND_SLOT)].into_iter();
-                Person {
-                    uuid: player.profile.uuid,
-                    feet: player.position,
-                    look: [player.yaw, player.pitch],
-                    bed: player
-                        .asleep
-                        .as_ref()
-                        .and_then(|asleep| self.foot_of_sleeper(asleep)),
-                    is_feared: player.game_mode != GameMode::Creative,
-                    has_fish: hands.any(|item| {
-                        item.is_some_and(|stack| AnimalKind::Cat.is_food(stack.item()))
-                    }),
-                }
-            })
-            .collect()
     }
 
     /// Lets the cats within `range` of `position` hiss. Returns whether there are any.
@@ -343,7 +217,7 @@ impl Game {
         people: &[Person],
     ) -> Option<Errand> {
         cat.creeps = false;
-        if cat.sits {
+        if cat.pet.sits {
             cat.rest.end(0);
             return Some(Errand::STAYS);
         }
@@ -358,13 +232,13 @@ impl Game {
             let does = (away > CREEPS_TO).then_some(Doing::Creeps);
             return Some(Errand::to(person.feet, does));
         }
-        if let Some(owner) = cat.owner {
+        if let Some(owner) = cat.pet.owner {
             let Some(owner) = people.iter().find(|person| person.uuid == owner) else {
                 return self.nap(cat, animal);
             };
             let errand = match owner.bed {
                 Some(foot) => self.lie_beside(cat, animal, foot),
-                None => self.follow(cat, animal, owner.feet),
+                None => self.follow(&mut cat.pet, animal, owner.feet, FOLLOWS_TO),
             };
             if errand.is_none() {
                 return self.nap(cat, animal);
@@ -380,58 +254,6 @@ impl Game {
             return Some(flight);
         }
         self.hunt_of(cat, animal)
-    }
-
-    /// Follows its owner, or lands beside them if they are too far away.
-    fn follow(&mut self, cat: &mut Cat, animal: &mut Animal, owner: [f64; 3]) -> Option<Errand> {
-        let away = distance(animal.position, owner);
-        if away >= TELEPORTS_FROM {
-            self.land_beside(animal, owner);
-            cat.follows = false;
-            return Some(Errand::STAYS);
-        }
-        cat.follows = away > FOLLOWS_FROM || cat.follows && away > FOLLOWS_TO;
-        cat.follows.then(|| Errand::to(owner, Some(Doing::Walks)))
-    }
-
-    /// Teleports it to a free place on the ground near its owner.
-    fn land_beside(&mut self, animal: &mut Animal, owner: [f64; 3]) {
-        let [x, y, z] = owner.map(|part| part.floor() as i32);
-        let (half_width, height) = animal.bounds();
-        for _ in 0..LANDINGS {
-            let mut by =
-                |most: i32| self.random.next_int_bounded(2 * most as u32 + 1) as i32 - most;
-            let [dx, dy, dz] = [by(LANDS_WITHIN), by(1), by(LANDS_WITHIN)];
-            if dx.abs().max(dz.abs()) < LANDS_BEYOND {
-                continue;
-            }
-            let [x, y, z] = [x + dx, y + dy, z + dz];
-            let place = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
-            if !self.store.is_loaded(chunk_of(place[0], place[2]))
-                || !self.is_solid_support(x, y - 1, z)
-                || self.is_leaves((x, y - 1, z))
-                || self.fluid_at((x, y, z)).is_some()
-                || self.has_block_in(&Room::of_body(place, half_width, height))
-            {
-                continue;
-            }
-            // The tick loop tells the files that it left its chunk.
-            animal.position = place;
-            animal.velocity = [0.0; 3];
-            animal.route = None;
-            animal.wander_target = None;
-            animal.mind.jolted = true;
-            animal.exposure.forget_fall();
-            return;
-        }
-    }
-
-    fn is_leaves(&self, (x, y, z): (i32, i32, i32)) -> bool {
-        let state = self.store.block(x, y, z);
-        state
-            .and_then(|state| self.source.tables.state_name(state))
-            .map(|name| name.split('[').next().unwrap_or(name))
-            .is_some_and(|name| self.block_tags.contains("minecraft:leaves", name))
     }
 
     /// Runs from the nearest player, until it is where it wanted to be.
@@ -476,7 +298,7 @@ impl Game {
             return false;
         };
         let is_fish = item.is_some_and(|item| kind.is_food(item));
-        let is_owner = cat.owner == Some(uuid);
+        let is_owner = cat.pet.owner == Some(uuid);
         // What they see of it, if it eats.
         let mut event = None;
         let mut eats = false;
@@ -491,22 +313,22 @@ impl Game {
             } else {
                 EVENT_NO_TRUST
             });
-        } else if cat.owner.is_none() {
+        } else if cat.pet.owner.is_none() {
             if !is_fish {
                 return false;
             }
             eats = true;
             if self.random.next_int_bounded(TAMED_SELDOM) == 0 {
-                (cat.owner, cat.sits, cat.creeps) = (Some(uuid), true, false);
+                (cat.pet.owner, cat.pet.sits, cat.creeps) = (Some(uuid), true, false);
                 event = Some(EVENT_TAMED);
             } else {
                 event = Some(EVENT_NOT_TAMED);
             }
         } else if is_owner && let Some(color) = item.and_then(dye_color_of) {
-            if cat.collar == color {
+            if cat.pet.collar == color {
                 return true;
             }
-            cat.collar = color;
+            cat.pet.collar = color;
             if survival {
                 self.consume_player_slot(id, slot);
             }
@@ -519,8 +341,8 @@ impl Game {
             // It may fall in love.
             return false;
         } else if slot != OFF_HAND_SLOT {
-            cat.sits = !cat.sits;
-            cat.follows = false;
+            cat.pet.sits = !cat.pet.sits;
+            cat.pet.follows = false;
             animal.wander_target = None;
             animal.route = None;
         } else {
@@ -553,30 +375,18 @@ impl Game {
         };
         let mut either = |a: u8, b: u8| if self.random.next_bool() { a } else { b };
         let coat = either(one.coat, other.coat);
-        let collar = either(one.collar, other.collar);
+        let collar = either(one.pet.collar, other.pet.collar);
         if let Some(animal) = self.animals.get_mut(&kitten)
             && let Some(cat) = &mut animal.cat
         {
             cat.coat = coat;
-            if one.owner.is_some() {
-                (cat.owner, cat.collar) = (one.owner, collar);
+            if one.pet.owner.is_some() {
+                (cat.pet.owner, cat.pet.collar) = (one.pet.owner, collar);
             }
             animal.meta_dirty = true;
         }
     }
 }
 
-/// The nearest of `people` that `counts`, and how far away they are.
-fn nearest(
-    people: &[Person],
-    position: [f64; 3],
-    counts: impl Fn(&Person) -> bool,
-) -> Option<(&Person, f64)> {
-    let people = people.iter().filter(|person| counts(person));
-    people
-        .map(|person| (person, distance(person.feet, position)))
-        .min_by(|(_, a), (_, b)| a.total_cmp(b))
-}
-
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

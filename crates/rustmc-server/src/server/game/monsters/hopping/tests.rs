@@ -38,7 +38,7 @@ fn hop(size: u8) -> Vec<[f64; 2]> {
     let mut mob = game.monsters.remove(&id).expect("slime");
     let feet = [24.5, FEET, 8.5];
     let prey = Prey {
-        id: 1,
+        id: crate::server::game::mobs::Foe::Player(1),
         feet,
         distance: 20.0,
     };

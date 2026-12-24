@@ -2,17 +2,20 @@
 //!
 //! Sources: docs/provenance/cats.md.
 
+use super::super::pets::{COLLAR, OWNER as OWNER_NAME, PLAIN_COLLAR, SITTING, uuid_tag};
 use super::*;
 use crate::server::game::falling::tests::test_game;
 use crate::server::game::fluids::tests::fill_floor;
 use crate::vanilla::feature::BlockTags;
 
 const GROUND: i32 = 70;
-const FEET: f64 = GROUND as f64 + 1.0;
-const OWNER: [u8; 16] = [9; 16];
+pub(in crate::server::game::animals) const FEET: f64 = GROUND as f64 + 1.0;
+pub(in crate::server::game::animals) const OWNER: [u8; 16] = [9; 16];
 
 /// A stone floor of three by three chunks with an animal in its middle.
-fn with_one(kind: AnimalKind) -> (Game, std::path::PathBuf, Animal) {
+pub(in crate::server::game::animals) fn with_one(
+    kind: AnimalKind,
+) -> (Game, std::path::PathBuf, Animal) {
     let chunks: Vec<_> = (0..3).flat_map(|x| (0..3).map(move |z| (x, z))).collect();
     let (mut game, dir) = test_game(&chunks);
     fill_floor(&mut game, GROUND, 0..48, 0..48);
@@ -24,24 +27,26 @@ fn with_one(kind: AnimalKind) -> (Game, std::path::PathBuf, Animal) {
     (game, dir, animal)
 }
 
-fn end(game: Game, dir: std::path::PathBuf) {
+pub(in crate::server::game::animals) fn end(game: Game, dir: std::path::PathBuf) {
     drop(game);
     std::fs::remove_dir_all(dir).expect("clean up");
 }
 
-fn person(x: f64, has_fish: bool) -> Person {
+pub(in crate::server::game::animals) fn person(x: f64, has_fish: bool) -> Person {
     Person {
+        id: 1,
         uuid: OWNER,
         feet: [x, FEET, 24.5],
         is_feared: true,
         has_fish,
+        has_treat: false,
         look: [0.0; 2],
         bed: None,
     }
 }
 
 fn does(errand: Option<Errand>) -> Option<Doing> {
-    errand?.goal.map(|(_, does)| does)
+    errand?.parts().0.map(|(_, does)| does)
 }
 
 fn cat(animal: &mut Animal) -> &mut Cat {
@@ -69,12 +74,12 @@ fn a_file_keeps_coat_collar_owner_and_trust() {
     let tags = BTreeMap::from([
         (COAT.to_owned(), Tag::String("minecraft:tabby".to_owned())),
         (COLLAR.to_owned(), Tag::Byte(11)),
-        (OWNER_TAG.to_owned(), uuid_tag(OWNER)),
+        (OWNER_NAME.to_owned(), uuid_tag(OWNER)),
         (SITTING.to_owned(), Tag::Byte(1)),
     ]);
     let read = Cat::read(AnimalKind::Cat, &tags).expect("a cat");
-    assert_eq!((read.coat, read.collar, read.sits), (9, 11, true));
-    assert_eq!(read.owner, Some(OWNER));
+    assert_eq!((read.coat, read.pet.collar, read.pet.sits), (9, 11, true));
+    assert_eq!(read.pet.owner, Some(OWNER));
     let mut written = BTreeMap::new();
     read.write(AnimalKind::Cat, &mut written);
     assert_eq!(written.remove(STAYS_FOREVER), Some(Tag::Byte(1)));
@@ -91,12 +96,12 @@ fn a_file_keeps_coat_collar_owner_and_trust() {
     // Nonsense in a file does no harm.
     let odd = BTreeMap::from([
         (COLLAR.to_owned(), Tag::Byte(-3)),
-        (OWNER_TAG.to_owned(), Tag::IntArray(vec![1, 2])),
+        (OWNER_NAME.to_owned(), Tag::IntArray(vec![1, 2])),
         (COAT.to_owned(), Tag::String("minecraft:plaid".to_owned())),
     ]);
     let read = Cat::read(AnimalKind::Cat, &odd).expect("a cat");
-    assert_eq!((read.coat, read.collar), (PLAIN_COAT, PLAIN_COLLAR));
-    assert_eq!(read.owner, None);
+    assert_eq!((read.coat, read.pet.collar), (PLAIN_COAT, PLAIN_COLLAR));
+    assert_eq!(read.pet.owner, None);
 }
 
 #[test]
@@ -152,16 +157,16 @@ fn a_stray_runs_from_whom_it_fears() {
 #[test]
 fn a_tame_cat_follows_and_lands_beside_its_owner() {
     let (mut game, dir, mut pet) = with_one(AnimalKind::Cat);
-    cat(&mut pet).owner = Some(OWNER);
+    cat(&mut pet).pet.owner = Some(OWNER);
     let mut at = |pet: &mut Animal, x| does(game.cat_errand(pet, &[person(x, false)]));
     assert_eq!(at(&mut pet, 24.5 + 9.9), None);
     assert_eq!(at(&mut pet, 24.5 + 10.1), Some(Doing::Walks));
     assert_eq!(at(&mut pet, 24.5 + 5.1), Some(Doing::Walks));
     assert_eq!(at(&mut pet, 24.5 + 4.9), None);
-    cat(&mut pet).sits = true;
+    cat(&mut pet).pet.sits = true;
     assert_eq!(at(&mut pet, 44.5), None);
     assert_eq!(pet.position[0], 24.5);
-    cat(&mut pet).sits = false;
+    cat(&mut pet).pet.sits = false;
     for _ in 0..50 {
         pet.position = [24.5, FEET, 24.5];
         // Not every tick finds a free place.
@@ -187,7 +192,7 @@ fn a_cat_naps_on_a_chest_until_its_owner_leaves() {
         .state("minecraft:gravel")
         .expect("a seat");
     game.store.set_block(27, GROUND + 1, 24, seat.id);
-    cat(&mut pet).owner = Some(OWNER);
+    cat(&mut pet).pet.owner = Some(OWNER);
     pet.on_ground = true;
     let mut at = |pet: &mut Animal, x| does(game.cat_errand(pet, &[person(x, false)]));
     let first = (0..100).position(|_| at(&mut pet, 25.5).is_some());

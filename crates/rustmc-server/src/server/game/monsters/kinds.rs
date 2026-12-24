@@ -516,6 +516,11 @@ impl MonsterKind {
         speed(attribute, if hunts { 1.0 } else { idle })
     }
 
+    /// Whether it is a skeleton, which wolves hunt.
+    pub(in crate::server::game) fn is_skeleton(self) -> bool {
+        self.family() == Family::Skeleton
+    }
+
     pub(super) fn melee_damage(self, difficulty: Difficulty) -> f32 {
         if self == Self::Silverfish {
             return match difficulty {

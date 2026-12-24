@@ -140,13 +140,19 @@ fn clothes_in(biome: &str) -> u32 {
 impl Game {
     /// The villager that a new zombie villager at `position` was.
     pub(super) fn new_villager(&mut self, position: [f64; 3]) -> Villager {
+        let biome = self.biome_name(position).to_owned();
+        Villager::of_biome(&biome, &mut self.random)
+    }
+
+    /// The biome at `position`, or nothing if it is not loaded.
+    pub(in crate::server::game) fn biome_name(&self, position: [f64; 3]) -> &str {
         let [x, y, z] = position.map(|part| part.floor() as i32);
         let biomes = &self.manifest.registries;
         let biome = self.store.biome((x, y, z)).and_then(|id| {
             let (_, names) = biomes.iter().find(|(name, _)| name == BIOMES)?;
             names.get(id as usize)
         });
-        Villager::of_biome(biome.map_or("", String::as_str), &mut self.random)
+        biome.map_or("", String::as_str)
     }
 }
 

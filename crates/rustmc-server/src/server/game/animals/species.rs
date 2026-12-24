@@ -1,5 +1,5 @@
 //! Species definitions, constants, dye/wool tables, and `Animal` state for
-//! farm animals (`cow`, `pig`, `sheep`, `chicken`), cats and ocelots.
+//! farm animals (`cow`, `pig`, `sheep`, `chicken`), cats, ocelots and wolves.
 //!
 //! Why: separating species metadata, bounds, food/sound tables, and state from
 //! the AI tick loop keeps both files concise and readable.
@@ -14,6 +14,7 @@
 use std::collections::BTreeMap;
 
 use super::cats::Cat;
+use super::wolves::{self, Wolf};
 use crate::server::ProtocolIds;
 use crate::server::game::entity_files::ChunkPos;
 use crate::server::game::harm::{EASY_DROP, Exposure, Frailty, MobBody, Protection, Shape};
@@ -30,6 +31,7 @@ pub enum AnimalKind {
     Chicken,
     Cat,
     Ocelot,
+    Wolf,
 }
 
 /// 16 vanilla dye/wool color names indexed by sheep `Color` (`0..=15`).
@@ -168,19 +170,42 @@ static TRAITS: [Traits; AnimalKind::ALL.len()] = [
         volume: 1.0,
         falls: true,
     },
+    Traits {
+        name: "Wolf",
+        id: "minecraft:wolf",
+        spawn_egg: "minecraft:wolf_spawn_egg",
+        health: 8.0,
+        speed: 0.3,
+        paces: [1.0, 1.1, 1.5],
+        size: (0.3, 0.85, 0.68),
+        young: (0.15, 0.425, 0.34375),
+        food: wolves::FOOD,
+        voices: &[
+            VoiceType::Angry,
+            VoiceType::Big,
+            VoiceType::Classic,
+            VoiceType::Cute,
+            VoiceType::Grumpy,
+            VoiceType::Puglin,
+            VoiceType::Sad,
+        ],
+        volume: 0.4,
+        falls: true,
+    },
 ];
 
 /// What cats and ocelots eat.
 const FISH: &[&str] = &["minecraft:cod", "minecraft:salmon"];
 
 impl AnimalKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Cow,
         Self::Pig,
         Self::Sheep,
         Self::Chicken,
         Self::Cat,
         Self::Ocelot,
+        Self::Wolf,
     ];
     /// Those of a farm, which appear on grass.
     pub(super) const OF_FARMS: [Self; 4] = [Self::Cow, Self::Pig, Self::Sheep, Self::Chicken];
@@ -274,6 +299,11 @@ pub(in crate::server::game) enum VoiceType {
     Mini,
     Picky,
     Royal,
+    Angry,
+    Cute,
+    Grumpy,
+    Puglin,
+    Sad,
 }
 
 impl VoiceType {
@@ -286,6 +316,11 @@ impl VoiceType {
             Self::Mini => "minecraft:mini",
             Self::Picky => "minecraft:picky",
             Self::Royal => "minecraft:royal",
+            Self::Angry => "minecraft:angry",
+            Self::Cute => "minecraft:cute",
+            Self::Grumpy => "minecraft:grumpy",
+            Self::Puglin => "minecraft:puglin",
+            Self::Sad => "minecraft:sad",
         }
     }
 }
@@ -383,6 +418,8 @@ pub(in crate::server::game) struct Animal {
     pub egg_ticks: u32,
     /// What only cats and ocelots have.
     pub(super) cat: Option<Cat>,
+    /// What only wolves have.
+    pub(super) wolf: Option<Wolf>,
     pub mind: Mind,
     pub meta_dirty: bool,
     pub grew_up: bool,
@@ -514,6 +551,7 @@ impl Animal {
             meal_ticks: 0,
             egg_ticks: 6_000,
             cat: Cat::read(kind, &BTreeMap::new()),
+            wolf: Wolf::read(kind, &BTreeMap::new(), |_| None),
             mind: Mind::default(),
             meta_dirty: false,
             grew_up: false,

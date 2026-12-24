@@ -1,0 +1,372 @@
+//! Wolves in a fight: whom they bite and for whom, their hunts, begging, and shaking
+//! off water.
+//!
+//! Why: hitting one wild wolf brings the whole pack, and a tame one stands up for its
+//! owner. That is why players keep them, and why they leave wild ones alone.
+//! Done: anger and how long it lasts, the pack, fights for the owner, hunting sheep and
+//! skeletons, the leap.
+//! TODO: rabbits and foxes, which wolves hunt as well, and young turtles.
+//!
+//! Sources: wild and tame wolves that were struck, whose owner fought and was struck, on
+//! the official 26.3 server (docs/provenance/wolves.md).
+
+use super::pets::{Errand, Person, distance, nearest};
+use super::species::Doing;
+use super::wolves::Wolf;
+use super::{Animal, AnimalKind};
+use crate::server::game::Game;
+use crate::server::game::combat::Difficulty;
+use crate::server::game::mobs::{Feared, Foe, FoeBody, Gaze, leap_towards};
+use crate::server::game::monsters::MonsterKind;
+
+/// How far a wolf calls the others of its pack: to the sides, and up and down.
+const CALLS: [f64; 2] = [16.0, 10.0];
+/// It stays angry for so many ticks at least, and up to so many more.
+const ANGRY: u32 = 400;
+const ANGRY_MORE: u32 = 401;
+/// While it sees its foe it gets angry anew when fewer ticks than this are left.
+const RENEWS_AT: u64 = 200;
+
+/// How far it goes after a foe.
+const SEES: f64 = 16.0;
+/// Ticks before a new one looks for prey.
+const FIRST_LOOK: u32 = 22;
+/// In one of how many ticks it looks for prey, and at how many of them.
+const LOOKS_SELDOM: u32 = 10;
+const SIGHT_LINES: usize = 4;
+/// The gap between two bodies over which it bites, how hard, how it pushes, and ticks
+/// between two bites.
+const REACH: f64 = 0.83;
+const DAMAGE: f32 = 4.0;
+const PUSH: f64 = 0.4;
+const BITES_EVERY: u32 = 20;
+
+/// How near its owner it comes when it follows.
+const FOLLOWS_TO: f64 = 2.0;
+/// How near somebody with a treat has to be, and ticks until it notices them.
+const BEGS_WITHIN: f64 = 8.0;
+const NOTICES: u32 = 40;
+/// Entity Event: it shakes off water.
+const EVENT_SHAKES: u8 = 8;
+/// At most so many blows are remembered in a tick.
+const BLOWS: usize = 256;
+
+/// Somebody struck somebody, by their entities.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::server::game) struct Blow {
+    pub attacker: i32,
+    pub victim: i32,
+}
+
+/// The damage of a bite to a player.
+fn bite(difficulty: Difficulty) -> f32 {
+    match difficulty {
+        Difficulty::Peaceful => 0.0,
+        Difficulty::Easy => DAMAGE / 2.0 + 1.0,
+        Difficulty::Normal => DAMAGE,
+        Difficulty::Hard => DAMAGE * 1.5,
+    }
+}
+
+impl Game {
+    /// Remembers a blow until the wolves hear of it.
+    pub(in crate::server::game) fn note_blow(&mut self, attacker: i32, victim: i32) {
+        if self.blows.len() < BLOWS {
+            self.blows.push(Blow { attacker, victim });
+        }
+    }
+
+    /// Lets wolves take sides in the blows since the last tick.
+    pub(super) fn hear_blows(&mut self) {
+        let blows = std::mem::take(&mut self.blows);
+        if blows.is_empty() || !self.animals.values().any(|animal| animal.wolf.is_some()) {
+            return;
+        }
+        for blow in blows {
+            self.take_sides(blow);
+        }
+    }
+
+    fn take_sides(&mut self, Blow { attacker, victim }: Blow) {
+        let uuid_of = |entity: i32| {
+            let mut players = self.players.values();
+            let player = players.find(|player| player.entity_id == entity);
+            player.map(|player| player.profile.uuid)
+        };
+        let (striker, struck) = (uuid_of(attacker), uuid_of(victim));
+        let (Some(attacker_foe), victim_foe) = (self.foe_called(attacker), self.foe_called(victim))
+        else {
+            return;
+        };
+        // The pack of a wolf that was struck: whose it is, and where.
+        let pack = self.animals.get(&victim).and_then(|animal| {
+            let wolf = animal.wolf.as_ref()?;
+            Some((wolf.pet.owner, animal.position))
+        });
+        let mut angry = Vec::new();
+        for (id, animal) in self.animals.iter().filter(|(_, animal)| animal.is_alive()) {
+            let Some(wolf) = &animal.wolf else {
+                continue;
+            };
+            let owner = wolf.pet.owner;
+            let is_near = |place: [f64; 3]| {
+                let [dx, dy, dz] =
+                    [0, 1, 2].map(|axis| (place[axis] - animal.position[axis]).abs());
+                dx <= CALLS[0] && dz <= CALLS[0] && dy <= CALLS[1]
+            };
+            let is_called = pack.is_some_and(|(of, place)| of == owner && is_near(place));
+            let foe = if *id == victim || is_called && !wolf.pet.sits {
+                // It never bites its owner.
+                (owner.is_none() || owner != striker).then_some(attacker_foe)
+            } else if owner.is_none() || wolf.pet.sits {
+                None
+            } else if owner == struck {
+                Some(attacker_foe)
+            } else if owner == striker {
+                victim_foe
+            } else {
+                None
+            };
+            let is_enemy = |foe: &Foe| *id == victim || is_called || self.is_enemy(owner, *foe);
+            if let Some(foe) = foe.filter(is_enemy).filter(|foe| *foe != Foe::Animal(*id)) {
+                angry.push((*id, foe));
+            }
+        }
+        let stands_up = self.animals.get_mut(&victim);
+        if let Some(animal) = stands_up
+            && let Some(wolf) = &mut animal.wolf
+            && wolf.pet.sits
+        {
+            wolf.pet.sits = false;
+            animal.meta_dirty = true;
+        }
+        for (id, foe) in angry {
+            if let Some(wolf) = self
+                .animals
+                .get_mut(&id)
+                .and_then(|animal| animal.wolf.as_mut())
+            {
+                wolf.foe = Some(foe);
+            }
+        }
+    }
+
+    /// Whether a wolf of `owner` fights `foe` for them: no creepers, and no pets of theirs.
+    fn is_enemy(&self, owner: Option<[u8; 16]>, foe: Foe) -> bool {
+        match foe {
+            Foe::Player(id) => {
+                let player = self.players.get(&id);
+                player.is_some_and(|player| Some(player.profile.uuid) != owner)
+            }
+            Foe::Monster(id) => {
+                let mob = self.monsters.get(&id);
+                mob.is_some_and(|mob| mob.kind != MonsterKind::Creeper)
+            }
+            Foe::Animal(id) => self.animals.get(&id).is_some_and(|animal| {
+                let cat = animal.cat.as_ref().and_then(|cat| cat.pet.owner);
+                let wolf = animal.wolf.as_ref().and_then(|wolf| wolf.pet.owner);
+                cat.or(wolf).is_none_or(|theirs| Some(theirs) != owner)
+            }),
+        }
+    }
+
+    /// What a wolf does now that other animals do not; none if nothing.
+    pub(super) fn wolf_errand(&mut self, animal: &mut Animal, people: &[Person]) -> Option<Errand> {
+        let mut wolf = animal.wolf.take()?;
+        let before = (wolf.begs, wolf.angry_until);
+        wolf.bites_in = wolf.bites_in.saturating_sub(1);
+        self.shake_off(&mut wolf, animal);
+        self.beg(&mut wolf, animal, people);
+        let errand = self.pack_errand(&mut wolf, animal, people);
+        animal.meta_dirty |= (wolf.begs, wolf.angry_until) != before;
+        wolf.was_angry |= wolf.angry_until.is_some();
+        wolf.begged |= wolf.begs;
+        animal.wolf = Some(wolf);
+        errand
+    }
+
+    fn pack_errand(
+        &mut self,
+        wolf: &mut Wolf,
+        animal: &mut Animal,
+        people: &[Person],
+    ) -> Option<Errand> {
+        if wolf.angry_until.is_some_and(|until| self.tick >= until) {
+            wolf.calm_down();
+        }
+        if wolf.pet.sits && wolf.foe.is_none() {
+            return Some(Errand::STAYS);
+        }
+        wolf.age = wolf.age.saturating_add(1);
+        if wolf.age > FIRST_LOOK
+            && wolf.foe.is_none()
+            && !animal.is_baby()
+            && animal.in_love_ticks == 0
+        {
+            wolf.foe = self.look_for_game(wolf, animal);
+        }
+        if let Some(foe) = wolf.foe {
+            match self.body_of(foe) {
+                None => wolf.calm_down(),
+                Some(body) if distance(body.feet, animal.position) <= SEES => {
+                    self.stay_angry(wolf, foe);
+                    return Some(self.fight(wolf, animal, foe, body));
+                }
+                // It waits for a player whom it is angry with, and forgets the rest.
+                Some(_) if wolf.angry_until.is_none() => wolf.foe = None,
+                Some(_) => {}
+            }
+        }
+        let owner = wolf.pet.owner?;
+        let owner = people.iter().find(|person| person.uuid == owner)?;
+        self.follow(&mut wolf.pet, animal, owner.feet, FOLLOWS_TO)
+    }
+
+    /// Renews the anger of a wolf that sees its foe. Hunting makes it not angry.
+    fn stay_angry(&mut self, wolf: &mut Wolf, foe: Foe) {
+        if !matches!(foe, Foe::Player(_)) {
+            return;
+        }
+        let left = wolf.angry_until.map_or(0, |until| until - self.tick);
+        if left < RENEWS_AT {
+            let ticks = ANGRY + self.random.next_int_bounded(ANGRY_MORE);
+            wolf.angry_until = Some(self.tick + u64::from(ticks));
+        }
+    }
+
+    /// Goes at a foe, leaps and bites.
+    fn fight(&mut self, wolf: &mut Wolf, animal: &mut Animal, foe: Foe, body: FoeBody) -> Errand {
+        let (half_width, height) = animal.bounds();
+        let gap = half_width + body.half_width + REACH;
+        let [dx, dy, dz] = [0, 1, 2].map(|axis| body.feet[axis] - animal.position[axis]);
+        let is_level = (-body.height..=height).contains(&dy);
+        let reaches = dx.abs() <= gap && dz.abs() <= gap && is_level;
+        let [x, y, z] = body.feet;
+        let face = [x, y + body.height * 0.85, z];
+        if reaches && wolf.bites_in == 0 {
+            let [x, y, z] = animal.position;
+            if self.is_line_free([x, y + animal.eye_height(), z], face) {
+                wolf.bites_in = BITES_EVERY;
+                let damage = match foe {
+                    Foe::Player(_) => bite(self.difficulty),
+                    _ => DAMAGE,
+                };
+                let who = (
+                    (animal.entity_id, animal.position),
+                    animal.kind.display_name(),
+                );
+                self.strike_foe(foe, damage, who, PUSH);
+            }
+        }
+        if animal.on_ground
+            && let Some(leap) = leap_towards(
+                animal.position,
+                animal.velocity,
+                body.feet,
+                &mut self.random,
+            )
+        {
+            animal.velocity = leap;
+            animal.on_ground = false;
+            animal.mind.jolted = true;
+        }
+        let is_there = dx.hypot(dz) <= half_width + body.half_width;
+        Errand::at(body.feet, face, (!is_there).then_some(Doing::Walks))
+    }
+
+    /// The nearest sheep or skeleton in sight, once in a while. Tame wolves leave sheep
+    /// alone.
+    fn look_for_game(&mut self, wolf: &Wolf, animal: &Animal) -> Option<Foe> {
+        if self.random.next_int_bounded(LOOKS_SELDOM) != 0 {
+            return None;
+        }
+        let away = |at: [f64; 3]| distance(at, animal.position);
+        let sheep = self
+            .animals
+            .values()
+            .filter(|prey| !wolf.is_tame() && prey.kind == AnimalKind::Sheep && prey.is_alive());
+        let sheep = sheep.map(|prey| {
+            (
+                Foe::Animal(prey.entity_id),
+                prey.position,
+                prey.eye_height(),
+            )
+        });
+        let bony = self.monsters.values();
+        let bony = bony.filter(|mob| mob.kind.is_skeleton() && mob.is_alive());
+        let bony = bony.map(|mob| (Foe::Monster(mob.entity_id), mob.position, mob.bounds().1));
+        let mut near: Vec<_> = sheep
+            .chain(bony)
+            .filter(|(_, at, _)| away(*at) <= SEES)
+            .collect();
+        near.sort_unstable_by(|a, b| away(a.1).total_cmp(&away(b.1)));
+        let [x, y, z] = animal.position;
+        let eyes = [x, y + animal.eye_height(), z];
+        near.into_iter()
+            .take(SIGHT_LINES)
+            .find(|(_, [x, y, z], high)| self.is_line_free(eyes, [*x, y + high, *z]))
+            .map(|(foe, ..)| foe)
+    }
+
+    /// Lets it look at somebody with a bone or meat and tilt its head.
+    fn beg(&mut self, wolf: &mut Wolf, animal: &mut Animal, people: &[Person]) {
+        let holder = nearest(people, animal.position, |person| person.has_treat)
+            .filter(|(_, away)| *away <= BEGS_WITHIN && wolf.foe.is_none());
+        let Some((person, _)) = holder else {
+            (wolf.begs, wolf.notices_in) = (false, 0);
+            return;
+        };
+        if !wolf.begs {
+            if wolf.notices_in == 0 {
+                wolf.notices_in = 1 + self.random.next_int_bounded(NOTICES);
+            }
+            wolf.notices_in -= 1;
+            wolf.begs = wolf.notices_in == 0;
+        }
+        if wolf.begs {
+            animal.mind.look.start(Gaze::Player(person.id), 1);
+        }
+    }
+
+    /// Lets a wolf that got out of the water shake itself.
+    fn shake_off(&mut self, wolf: &mut Wolf, animal: &Animal) {
+        let [x, y, z] = animal.position.map(|part| part.floor() as i32);
+        if self.is_wet_at(animal.position) || self.rains_at((x, y, z)) {
+            wolf.is_wet = true;
+        } else if wolf.is_wet && animal.on_ground {
+            wolf.is_wet = false;
+            self.broadcast_animal_event(animal.entity_id, EVENT_SHAKES);
+            let voice = (animal.kind, animal.voice_type, animal.is_baby());
+            self.play_voice(animal.position, voice, "shake");
+        }
+    }
+
+    /// Where wolves are, which skeletons fear.
+    pub(in crate::server::game) fn feared_wolves(&self) -> Feared {
+        let mut feared = Feared::default();
+        let wolves = self.animals.values();
+        for wolf in wolves.filter(|animal| animal.wolf.is_some() && animal.is_alive()) {
+            feared.add(wolf.position);
+        }
+        feared
+    }
+}
+
+/// What a wolf says when it is not hurt: it growls while it is angry, whines when a
+/// tame one is weak, and pants now and then.
+pub(super) fn call_of(wolf: &Wolf, health: f32, pants: bool) -> &'static str {
+    /// Below this a tame wolf whines.
+    const WEAK: f32 = 20.0;
+    if wolf.angry_until.is_some() {
+        "growl"
+    } else if !pants {
+        "ambient"
+    } else if wolf.is_tame() && health < WEAK {
+        "whine"
+    } else {
+        "pant"
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -16,12 +16,15 @@ fn tags(pairs: &[(&str, Tag)]) -> BTreeMap<String, Tag> {
 #[test]
 fn an_animal_keeps_its_own_tags_and_those_rustmc_does_not_know() {
     let mut sheep = Animal::new_for_test(AnimalKind::Sheep, 5, [12.5, 64.0, -3.25], 0, 0, false);
-    sheep.read_tags(tags(&[
-        ("Age", Tag::Int(-1200)),
-        ("Color", Tag::Byte(14)),
-        ("Sheared", Tag::Byte(1)),
-        ("CustomName", Tag::String("Dolly".to_owned())),
-    ]));
+    sheep.read_tags(
+        tags(&[
+            ("Age", Tag::Int(-1200)),
+            ("Color", Tag::Byte(14)),
+            ("Sheared", Tag::Byte(1)),
+            ("CustomName", Tag::String("Dolly".to_owned())),
+        ]),
+        |_| Some(1),
+    );
     assert!(sheep.is_baby() && sheep.sheared);
     assert_eq!(sheep.wool_color, 14);
     sheep.sheared = false;
@@ -34,7 +37,7 @@ fn an_animal_keeps_its_own_tags_and_those_rustmc_does_not_know() {
     );
 
     // Above zero, the age is the time until it can breed again.
-    sheep.read_tags(tags(&[("Age", Tag::Int(600))]));
+    sheep.read_tags(tags(&[("Age", Tag::Int(600))]), |_| Some(1));
     assert!(!sheep.is_baby());
     assert_eq!(sheep.breed_cooldown, 600);
     let tag = sheep.tag().expect("alive");
@@ -83,13 +86,13 @@ fn animals_of_an_earlier_version_move_into_the_entity_files() {
 fn an_animal_keeps_its_voice() {
     let mut pig = Animal::new_for_test(AnimalKind::Pig, 5, [0.5, 64.0, 0.5], 0, 0, false);
     let voice = |name: &str| tags(&[("sound_variant", Tag::String(name.to_owned()))]);
-    pig.read_tags(voice("minecraft:mini"));
+    pig.read_tags(voice("minecraft:mini"), |_| Some(1));
     let saved = pig.tag().expect("alive");
     let mini = Tag::String("minecraft:mini".to_owned());
     assert_eq!(saved.get("sound_variant"), Some(&mini));
     // Pigs have no such voice, and one of a data pack is not known.
     for other in ["minecraft:moody", "pack:deep"] {
-        pig.read_tags(voice(other));
+        pig.read_tags(voice(other), |_| Some(1));
         assert_eq!(pig.voice_type.name(), "minecraft:mini");
     }
     let sheep = Animal::new_for_test(AnimalKind::Sheep, 6, [0.5, 64.0, 0.5], 0, 0, false);
