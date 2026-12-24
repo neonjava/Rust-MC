@@ -155,6 +155,7 @@ which can be a whole family or school. If they found a hole in RustMC, please
 | Where | What |
 | --- | --- |
 | `world/players/data/<uuid>.dat` | Place, inventory, health, experience and game mode |
+| `world/players/stats/<uuid>.json` | How long the player has not slept, and what the official server counted before |
 | `ops.json`, `whitelist.json`, `banned-players.json` | Name and UUID; for bans also who banned them, when and why |
 | `banned-ips.json` | Banned IP addresses, who banned them, when and why |
 | The log | Name, UUID and IP address at every join, chat messages and commands |

@@ -112,5 +112,5 @@ to 39 ms, and 30 to 33 ms before with at most 24 monsters.
 
 ## Not done
 
-Patrols, phantoms, spawners, `spawn_costs` (Nether only), and animals,
+Patrols, spawners, `spawn_costs` (Nether only), and animals,
 which still appear by a rule of RustMC's own.

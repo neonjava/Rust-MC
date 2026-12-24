@@ -153,7 +153,11 @@ impl Game {
 
     /// Whether nothing is where the body would be: no wall and, unless it lives
     /// there, no water or lava.
-    fn has_room(&mut self, kind: MonsterKind, (x, y, z): Pos) -> bool {
+    pub(in crate::server::game::monsters) fn has_room(
+        &mut self,
+        kind: MonsterKind,
+        (x, y, z): Pos,
+    ) -> bool {
         let (half_width, height, _) = kind.size(false);
         let feet = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
         // A slime needs the room of a large one, whatever its size will be.

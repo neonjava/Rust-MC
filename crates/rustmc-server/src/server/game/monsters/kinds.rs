@@ -2,8 +2,8 @@
 //!
 //! Why: a husk is a zombie in most ways. One table with a family for each kind
 //! keeps the behaviour in one place and the differences in another.
-//! Done: the four first monsters and their relatives, slimes, endermen, witches, silverfish and
-//! endermites.
+//! Done: the four first monsters and their relatives, slimes, endermen, witches, silverfish,
+//! endermites and phantoms.
 //! TODO: the higher step of drowned and endermen (one block), that they swim, their tridents;
 //! giants and wither skeletons.
 //!
@@ -29,6 +29,7 @@ pub(in crate::server::game) enum Family {
     Witch,
     /// Silverfish and endermites.
     Vermin,
+    Phantom,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -49,6 +50,7 @@ pub enum MonsterKind {
     Witch,
     Silverfish,
     Endermite,
+    Phantom,
 }
 
 /// Half the width, the height, and the height of the eyes.
@@ -367,13 +369,33 @@ static TRAITS: [Traits; MonsterKind::ALL.len()] = [
         },
         bow: None,
     },
+    Traits {
+        name: "Phantom",
+        id: "minecraft:phantom",
+        spawn_egg: "minecraft:phantom_spawn_egg",
+        family: Family::Phantom,
+        health: 20.0,
+        // That of the smallest; `flying` makes the others of it.
+        size: (0.45, 0.5, 0.175),
+        young: None,
+        burns_by_day: true,
+        stands_frost: false,
+        // Clients let its wings flap.
+        voice: Voice {
+            ambient: Some("minecraft:entity.phantom.ambient"),
+            step: None,
+            hurt: "minecraft:entity.phantom.hurt",
+            death: "minecraft:entity.phantom.death",
+        },
+        bow: None,
+    },
 ];
 
 /// How much faster young ones are.
 const YOUNG_PACE: f64 = 1.5;
 
 impl MonsterKind {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Zombie,
         Self::Skeleton,
         Self::Spider,
@@ -390,6 +412,7 @@ impl MonsterKind {
         Self::Witch,
         Self::Silverfish,
         Self::Endermite,
+        Self::Phantom,
     ];
 
     fn traits(self) -> &'static Traits {
@@ -479,8 +502,8 @@ impl MonsterKind {
             Family::Spider => (0.3, 0.8),
             Family::Creeper => (0.25, 0.8),
             Family::Witch | Family::Vermin => (0.25, 1.0),
-            // It hops: `hopping`.
-            Family::Slime => (0.0, 0.0),
+            // One hops, the other flies: `hopping` and `flying`.
+            Family::Slime | Family::Phantom => (0.0, 0.0),
             // Its anger adds to its speed.
             Family::Enderman if hunts => (0.45, 1.0),
             Family::Enderman => (0.3, 1.0),
@@ -516,12 +539,15 @@ impl MonsterKind {
 
     /// Whether healing hurts it and harm heals it.
     pub(in crate::server::game) fn is_undead(self) -> bool {
-        matches!(self.family(), Family::Zombie | Family::Skeleton)
+        matches!(
+            self.family(),
+            Family::Zombie | Family::Skeleton | Family::Phantom
+        )
     }
 
     pub(super) fn frailty(self) -> Frailty {
         Frailty {
-            falls: true,
+            falls: self.family() != Family::Phantom,
             drowns: !self.is_undead(),
             freezes: !self.traits().stands_frost,
             burns_in_sunlight: self.traits().burns_by_day,

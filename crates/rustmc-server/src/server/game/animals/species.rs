@@ -341,6 +341,7 @@ impl Animal {
             pitch: self.pitch,
             head: self.mind.look.head,
             on_ground: self.on_ground,
+            glides: false,
         }
     }
 

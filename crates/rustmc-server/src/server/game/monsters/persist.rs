@@ -77,6 +77,9 @@ impl Monster {
         if let Some(vermin) = &self.vermin {
             vermin.write(&mut mob.other);
         }
+        if let Some(flyer) = &self.flyer {
+            flyer.write(&mut mob.other);
+        }
         self.turning.write(self.kind, &mut mob.other);
         self.exposure.write(&mut mob.other, self.position[1]);
         mob

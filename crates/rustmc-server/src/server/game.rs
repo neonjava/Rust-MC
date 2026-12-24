@@ -194,6 +194,8 @@ struct Player {
     kept: Vec<KeptStack>,
     /// The other tags of their file, for those RustMC does not model.
     other_tags: Arc<std::collections::BTreeMap<String, crate::storage::nbt::Tag>>,
+    /// What was counted of them, such as the time without sleep.
+    statistics: crate::storage::statistics::Statistics,
     /// The items the journal or the player's file has.
     recorded: persist::Recorded,
     view: View,
@@ -265,6 +267,8 @@ pub struct Game {
     spawn_lists: Option<SpawnLists>,
     /// What the blocks looked at so far mean to a monster that wants to appear.
     spawn_spots: monsters::spawning::place::Spots,
+    /// Ticks until phantoms may come to players who do not sleep.
+    phantoms_in: u32,
     game_rules: GameRules,
     recipes: Option<Recipes>,
     drops: HashMap<i32, drops::Dropped>,
@@ -388,6 +392,7 @@ impl Game {
             loot: rules.loot,
             spawn_lists: rules.spawn_lists,
             spawn_spots: Default::default(),
+            phantoms_in: 0,
             game_rules,
             recipes: rules.recipes,
             drops: HashMap::new(),
@@ -559,6 +564,7 @@ impl Game {
         self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
         let teleport_id = 1;
         let saved = self.load_player(&profile);
+        let statistics = self.load_statistics(&profile);
         let data = saved.unwrap_or_else(|| {
             let mode = self.config.game_mode;
             PlayerData::new(self.arrival(mode), mode)
@@ -652,6 +658,7 @@ impl Game {
                 inventory: data.inventory,
                 kept: data.kept,
                 other_tags: data.other,
+                statistics,
                 held: clicks::Held::default(),
                 window_state: 0,
                 open_window: None,

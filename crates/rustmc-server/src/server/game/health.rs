@@ -251,6 +251,7 @@ impl Game {
             return;
         };
         player.health.dead = true;
+        player.statistics.time_since_rest = 0;
         player.in_use = None;
         player.health.exposure.reset_fall();
         let message = cause.message(&player.profile.name);

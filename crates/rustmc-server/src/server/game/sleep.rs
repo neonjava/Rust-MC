@@ -424,6 +424,7 @@ impl Game {
             ticks: 0,
             gets_up: false,
         }));
+        player.statistics.time_since_rest = 0;
         player.sprinting = false;
         let turns = [player.yaw, player.pitch].map(Turn::To);
         self.teleport_player(id, bed.lying_place(), turns);
@@ -560,6 +561,11 @@ impl Game {
     /// Wakes who can sleep no longer, and skips the night once enough players
     /// have slept for long enough.
     pub(super) fn tick_sleep(&mut self) {
+        for player in self.players.values_mut() {
+            if player.asleep.is_none() {
+                player.statistics.stay_awake();
+            }
+        }
         if self.players.values().all(|player| player.asleep.is_none()) {
             return;
         }

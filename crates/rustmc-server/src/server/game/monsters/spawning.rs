@@ -13,7 +13,8 @@
 //! Done: the kinds and groups of each biome (`lists`), the ground, room and light
 //! they need (`place`), the distances to players and to the spawn of the world, and
 //! the limits.
-//! TODO: patrols and phantoms, spawners; animals still appear by
+//! Phantoms come by a rule of their own: `sleepless`.
+//! TODO: patrols, spawners; animals still appear by
 //! their own rule (`animals.rs`).
 //!
 //! Sources: measurements on the official Java 26.3 server; minecraft.wiki

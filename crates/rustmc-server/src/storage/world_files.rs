@@ -38,7 +38,7 @@ use crate::server::world::column::Column;
 
 /// Largest player or level file accepted, so a damaged file cannot exhaust
 /// memory; real ones are a few kilobytes.
-const MAX_SMALL_FILE: u64 = 1024 * 1024;
+pub(super) const MAX_SMALL_FILE: u64 = 1024 * 1024;
 /// The level name written to `level.dat`.
 pub const LEVEL_NAME: &str = "RustMC world";
 

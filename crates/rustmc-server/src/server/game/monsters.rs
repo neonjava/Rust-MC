@@ -19,7 +19,8 @@
 //! them, sunlight among it: `harm::mobs`.
 //! Whom they hunt and how they come near: `hunt`. Slimes: `hopping`. Endermen:
 //! `enderman`, and the blocks they take: `carrying`. Witches: `witch`.
-//! Silverfish and endermites: `infesting`.
+//! Silverfish and endermites: `infesting`. Phantoms: `flying`, and when they come:
+//! `sleepless`.
 //! TODO: mob heads that charged creepers leave, and monsters that ride others.
 //!
 //! Sources: entity type IDs (`zombie=154`, `skeleton=118`, `spider=127`,
@@ -33,6 +34,7 @@ mod archer;
 mod carrying;
 mod despawn;
 mod enderman;
+mod flying;
 mod hopping;
 mod hunt;
 mod infesting;
@@ -40,6 +42,7 @@ mod kinds;
 mod packets;
 mod persist;
 mod shearing;
+pub(super) mod sleepless;
 pub mod spawning;
 mod species;
 mod turning;
@@ -52,6 +55,7 @@ use std::sync::Arc;
 
 use afflict::effect_of_hit;
 use enderman::Ender;
+use flying::{Flyer, SWOOP_SOUND, SWOOP_VOLUME};
 use hopping::Hopper;
 use hunt::Hunt;
 use infesting::{ENTITY_EVENT_POOF, Vermin};
@@ -159,6 +163,10 @@ impl Game {
             mob.other.insert(name, size);
             mob.health = Hopper::of(kind, &mob.other, yaw)?.health();
         }
+        if kind.family() == Family::Phantom {
+            let (name, anchor) = flying::first_anchor(position);
+            mob.other.insert(name, anchor);
+        }
         let entity_id = self.add_monster(kind, mob, None)?;
         self.entity_work
             .note(entity_id, chunk_of(position[0], position[2]));
@@ -214,6 +222,7 @@ impl Game {
             ender,
             witch: Witch::of(kind),
             vermin: Vermin::of(kind, &mob.other),
+            flyer: Flyer::of(kind, &mob.other),
             turning: Turning::of(kind, &mob.other),
             provoked_ticks: 0,
             hunt: Hunt::new(kind),
@@ -427,6 +436,7 @@ impl Game {
         }
         self.despawn_far_monsters();
         self.spawn_natural_monsters();
+        self.spawn_phantoms();
 
         let targets: Vec<(ConnectionId, [f64; 3])> = self
             .players
@@ -477,6 +487,20 @@ impl Game {
             {
                 let high = pitch(mob.is_young, &mut self.random);
                 sounds.push((mob.position, call, 1.0, high));
+            }
+
+            if mob.flyer.is_some() {
+                let before = mob.position;
+                let flown = self.tick_phantom(&mut mob, &targets);
+                if let Some((player, damage)) = flown.hit {
+                    melee_hits.push((player, eid, mob.position, mob.kind, damage));
+                }
+                if let Some(high) = flown.swoops {
+                    sounds.push((before, SWOOP_SOUND, SWOOP_VOLUME, high));
+                }
+                self.put_back(mob, before);
+                stepped.push((eid, before));
+                continue;
             }
 
             let prey = if mob.ender.is_some() {
@@ -563,8 +587,8 @@ impl Game {
                         shots.extend(self.aim_bow(&mut mob, prey.id, prey.distance));
                     }
                     Family::Witch => comes = self.throw_at(&mut mob, &prey),
-                    // It never comes here: `hopping`.
-                    Family::Slime => comes = false,
+                    // They never come here: `hopping` and `flying`.
+                    Family::Slime | Family::Phantom => comes = false,
                     Family::Creeper => {
                         if !mob.swelling && prey.distance <= CREEPER_IGNITE_RANGE {
                             mob.swelling = true;

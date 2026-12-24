@@ -39,6 +39,8 @@ const META_SHEARED: u8 = 16;
 const META_ZOMBIE_TURNS: u8 = 18;
 /// The size of a slime, which clients take for 1 if they are not told.
 const META_SIZE: u8 = 18;
+/// The size of a phantom, which clients take for 0 if they are not told.
+const META_PHANTOM_SIZE: u8 = 16;
 /// The block an enderman carries, whether it is angry, and whether somebody
 /// looks at it.
 const META_CARRIED: u8 = 16;
@@ -139,6 +141,11 @@ pub(super) fn monster_metadata_packet(mob: &Monster) -> Packet {
         body.push(META_SIZE);
         put_varint(META_TYPE_VARINT, &mut body);
         put_varint(u32::from(hopper.size), &mut body);
+    }
+    if let Some(flyer) = mob.flyer.as_ref().filter(|flyer| flyer.size > 0) {
+        body.push(META_PHANTOM_SIZE);
+        put_varint(META_TYPE_VARINT, &mut body);
+        put_varint(u32::from(flyer.size), &mut body);
     }
     if let Some(villager) = &mob.villager {
         villager.put_entries(&mut body);

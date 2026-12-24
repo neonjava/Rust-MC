@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use super::enderman::Ender;
+use super::flying::Flyer;
 use super::hopping::Hopper;
 use super::hunt::Hunt;
 use super::infesting::Vermin;
@@ -67,6 +68,8 @@ pub(in crate::server::game) struct Monster {
     pub witch: Option<Witch>,
     /// How a silverfish calls others, and how old an endermite is.
     pub vermin: Option<Vermin>,
+    /// The size of a phantom, and where it flies.
+    pub flyer: Option<Flyer>,
     /// How far it is on its way to become another kind.
     pub turning: Turning,
     pub provoked_ticks: u32,
@@ -91,10 +94,11 @@ impl Monster {
     /// Half its width, its height, and the height of its eyes.
     fn size(&self) -> (f64, f64, f64) {
         let (half_width, height, eyes) = self.kind.size(self.is_young);
-        let times = self
-            .hopper
-            .as_ref()
-            .map_or(1.0, |hopper| f64::from(hopper.size));
+        let times = match (&self.hopper, &self.flyer) {
+            (Some(hopper), _) => f64::from(hopper.size),
+            (None, Some(flyer)) => flyer.times(),
+            (None, None) => 1.0,
+        };
         (half_width * times, height * times, eyes * times)
     }
 
@@ -162,6 +166,7 @@ impl Monster {
             pitch: self.pitch,
             head: self.mind.look.head,
             on_ground: self.on_ground,
+            glides: self.flyer.is_some(),
         }
     }
 
@@ -245,6 +250,7 @@ impl Monster {
             ender: Ender::of(kind),
             witch: Witch::of(kind),
             vermin: Vermin::of(kind, &BTreeMap::new()),
+            flyer: Flyer::of(kind, &BTreeMap::new()),
             turning: Turning::default(),
             provoked_ticks: 0,
             hunt: Hunt::default(),

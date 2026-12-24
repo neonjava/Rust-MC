@@ -44,6 +44,9 @@ pub(in crate::server::game) struct Pose {
     pub pitch: f32,
     pub head: f32,
     pub on_ground: bool,
+    /// Whether viewers are told its speed with every move, so that they see it glide
+    /// on between two reports.
+    pub glides: bool,
 }
 
 /// What viewers know of a mob.
@@ -54,6 +57,7 @@ pub(in crate::server::game) struct Told {
     pub pitch: u8,
     pub head: u8,
     on_ground: bool,
+    velocity: [f64; 3],
     /// The tick of the last report, and of the last whole position.
     at: u64,
     whole_at: u64,
@@ -75,6 +79,7 @@ impl Told {
             pitch: angle(pose.pitch),
             head: angle(pose.head),
             on_ground: pose.on_ground,
+            velocity: pose.velocity,
             at: tick,
             whole_at: tick,
         }
@@ -100,7 +105,8 @@ impl Told {
             write(&mut body);
             Packet { id, body }
         };
-        if jolted {
+        if jolted || pose.glides && pose.velocity != self.velocity {
+            self.velocity = pose.velocity;
             packets.push(packet(clientbound::SET_ENTITY_MOTION, &|body| {
                 put_velocity(pose.velocity, body);
             }));
@@ -212,6 +218,7 @@ mod tests {
             pitch: 0.0,
             head: 0.0,
             on_ground: true,
+            glides: false,
         }
     }
 
@@ -280,6 +287,24 @@ mod tests {
                 assert!(off.abs() < 1.0 / UNITS, "{tick}: {off}");
             }
         }
+    }
+
+    #[test]
+    fn the_speed_of_one_that_glides_is_told_with_its_moves() {
+        let mut bird = pose([0.0, 80.0, 0.0]);
+        let mut told = Told::new(&bird, 0);
+        for (tick, glides) in [(3, false), (6, true)] {
+            bird.position[0] += 0.5;
+            bird.velocity[0] += 0.5;
+            bird.glides = glides;
+            let mut expected = vec![clientbound::MOVE_ENTITY_POS];
+            if glides {
+                expected.insert(0, clientbound::SET_ENTITY_MOTION);
+            }
+            assert_eq!(ids(&told.news(&bird, tick, false)), expected);
+        }
+        // The same speed is not told again.
+        assert!(ids(&told.news(&bird, 9, false)).is_empty());
     }
 
     #[test]

@@ -30,6 +30,7 @@ use crate::storage::furnaces::furnace_tag;
 use crate::storage::journal::{Edit, Subject};
 use crate::storage::nbt::Tag;
 use crate::storage::players::{PlayerData, player_file};
+use crate::storage::statistics::Statistics;
 use crate::storage::world_files::{BlockEntitySaveView, LevelData, StorageError};
 use crate::world::inventory::PlayerInventory;
 
@@ -487,7 +488,11 @@ impl Game {
     /// Saves one player's state; `false` when it could not be written.
     pub(super) fn save_player(&self, player: &Player) -> bool {
         let data = self.player_data(player);
-        match self.source.files.save_player(&player.profile.uuid, &data) {
+        let (files, uuid) = (&self.source.files, &player.profile.uuid);
+        let saved = files
+            .save_player(uuid, &data)
+            .and_then(|()| files.save_statistics(uuid, &player.statistics));
+        match saved {
             Ok(()) => true,
             Err(error) => {
                 log::event(
@@ -501,6 +506,19 @@ impl Game {
                 false
             }
         }
+    }
+
+    /// What was counted of a player so far. A damaged file is logged, and the
+    /// counts start anew.
+    pub(super) fn load_statistics(&self, profile: &GameProfile) -> Statistics {
+        let loaded = self.source.files.load_statistics(&profile.uuid);
+        loaded.unwrap_or_else(|error| {
+            log::event(
+                "statistics_load_failed",
+                &[("uuid", &uuid_text(&profile.uuid)), ("error", &error)],
+            );
+            Statistics::default()
+        })
     }
 
     /// A returning player's saved state. A damaged file is logged and the
