@@ -14,6 +14,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use super::armadillos::Armadillo;
 use super::cats::Cat;
 use super::foxes::Fox;
 use super::goats::{self, Goat};
@@ -109,6 +110,9 @@ impl Kept for Animal {
         if let Some(goat) = &self.goat {
             goat.write(self.voice_type == VoiceType::Screaming, &mut mob.other);
         }
+        if let Some(armadillo) = &self.armadillo {
+            armadillo.write(&mut mob.other);
+        }
         Some(mob.tag())
     }
 }
@@ -142,6 +146,7 @@ impl Animal {
         self.wolf = Wolf::read(self.kind, &tags, &max_stack);
         self.fox = Fox::read(self.kind, &tags, max_stack);
         self.goat = Goat::read(self.kind, &tags);
+        self.armadillo = Armadillo::read(self.kind, &tags);
         if self.goat.is_some() {
             self.voice_type = goats::voice_of(&tags);
         }

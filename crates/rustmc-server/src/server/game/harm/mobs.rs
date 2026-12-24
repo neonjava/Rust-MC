@@ -137,7 +137,16 @@ impl Protection {
 
     /// Whether a blow of `amount` counts at all.
     pub fn lets_through(&self, amount: f32) -> bool {
-        counted(amount, self.ticks, self.last).is_some()
+        self.counts(amount, self.ticks).is_some()
+    }
+
+    /// The part of a hit of `amount` that counts while `protected` ticks remain. One that
+    /// takes no health, like a fist on the shell of an armadillo, still scares.
+    fn counts(&self, amount: f32, protected: u32) -> Option<f32> {
+        let is_harmless = protected == 0 && amount == 0.0;
+        is_harmless
+            .then_some(0.0)
+            .or_else(|| counted(amount, protected, self.last))
     }
 
     /// Whether the mob still flies from a blow.
@@ -154,7 +163,7 @@ impl Protection {
         } else {
             self.ticks
         };
-        let above = counted(amount, protected, self.last)?;
+        let above = self.counts(amount, protected)?;
         self.last = amount;
         let fresh = protected == 0;
         if fresh {

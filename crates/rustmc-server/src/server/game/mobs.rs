@@ -22,7 +22,7 @@ mod voice;
 mod wander;
 
 pub(super) use fear::{CLOSE, Feared, away_from};
-pub(super) use foe::{Foe, FoeBody};
+pub(super) use foe::{Foe, FoeBody, PLAYER_HALF_WIDTH};
 pub(super) use look::{Gaze, Look};
 pub(super) use show::{Pose, Told, show};
 pub(super) use steer::{PACE, knocked, leap_towards, speed, turned, yaw_along};

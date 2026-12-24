@@ -1,6 +1,6 @@
 //! Species definitions, constants, dye/wool tables, and `Animal` state for
-//! farm animals (`cow`, `pig`, `sheep`, `chicken`), cats, ocelots, wolves, rabbits, foxes
-//! and goats.
+//! farm animals (`cow`, `pig`, `sheep`, `chicken`), cats, ocelots, wolves, rabbits, foxes,
+//! goats and armadillos.
 //!
 //! Why: separating species metadata, bounds, food/sound tables, and state from
 //! the AI tick loop keeps both files concise and readable.
@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 
+use super::armadillos::Armadillo;
 use super::cats::Cat;
 use super::foxes::Fox;
 use super::goats::Goat;
@@ -39,6 +40,7 @@ pub enum AnimalKind {
     Rabbit,
     Fox,
     Goat,
+    Armadillo,
 }
 
 /// 16 vanilla dye/wool color names indexed by sheep `Color` (`0..=15`).
@@ -245,13 +247,27 @@ static TRAITS: [Traits; AnimalKind::ALL.len()] = [
         volume: 1.0,
         falls: true,
     },
+    Traits {
+        name: "Armadillo",
+        id: "minecraft:armadillo",
+        spawn_egg: "minecraft:armadillo_spawn_egg",
+        health: 12.0,
+        speed: 0.14,
+        paces: [1.25, 1.25, 2.0],
+        size: (0.35, 0.65, 0.26),
+        young: (0.21, 0.39, 0.21875),
+        food: &["minecraft:spider_eye"],
+        voices: &[VoiceType::Classic],
+        volume: 1.0,
+        falls: true,
+    },
 ];
 
 /// What cats and ocelots eat.
 const FISH: &[&str] = &["minecraft:cod", "minecraft:salmon"];
 
 impl AnimalKind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Cow,
         Self::Pig,
         Self::Sheep,
@@ -262,6 +278,7 @@ impl AnimalKind {
         Self::Rabbit,
         Self::Fox,
         Self::Goat,
+        Self::Armadillo,
     ];
     /// Those of a farm, which appear on grass.
     pub(super) const OF_FARMS: [Self; 4] = [Self::Cow, Self::Pig, Self::Sheep, Self::Chicken];
@@ -490,6 +507,8 @@ pub(in crate::server::game) struct Animal {
     pub(super) fox: Option<Fox>,
     /// What only goats have.
     pub(super) goat: Option<Goat>,
+    /// What only armadillos have.
+    pub(super) armadillo: Option<Armadillo>,
     pub mind: Mind,
     pub meta_dirty: bool,
     pub grew_up: bool,
@@ -634,6 +653,7 @@ impl Animal {
             rabbit: Rabbit::read(kind, &BTreeMap::new()),
             fox: Fox::read(kind, &BTreeMap::new(), |_| None),
             goat: Goat::read(kind, &BTreeMap::new()),
+            armadillo: Armadillo::read(kind, &BTreeMap::new()),
             mind: Mind::default(),
             meta_dirty: false,
             grew_up: false,

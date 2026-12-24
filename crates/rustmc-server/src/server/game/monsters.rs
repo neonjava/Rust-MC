@@ -446,6 +446,7 @@ impl Game {
 
         let cats = self.feared_cats();
         let wolves = self.feared_wolves();
+        let armadillos = self.feared_armadillos();
         let targets: Vec<(ConnectionId, [f64; 3])> = self
             .players
             .iter()
@@ -557,7 +558,7 @@ impl Game {
             // Whether it goes sideways or back, with its face to the target.
             let mut faces = None;
             mob.hunt.hurries = false;
-            let flight = self.flee_pets(&mut mob, &cats, &wolves);
+            let flight = self.flee_from(&mut mob, [&cats, &wolves, &armadillos]);
             if let Some((place, pace)) = flight {
                 mob.wander_target = Some(place);
                 mob.calm_down();

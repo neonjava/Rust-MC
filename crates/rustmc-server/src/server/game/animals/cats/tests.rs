@@ -35,6 +35,7 @@ pub(in crate::server::game::animals) fn end(game: Game, dir: std::path::PathBuf)
 pub(in crate::server::game::animals) fn person(x: f64, has_fish: bool) -> Person {
     Person {
         id: 1,
+        entity_id: 9_999,
         uuid: OWNER,
         feet: [x, FEET, 24.5],
         is_feared: true,
@@ -42,6 +43,7 @@ pub(in crate::server::game::animals) fn person(x: f64, has_fish: bool) -> Person
         has_treat: false,
         has_carrot: false,
         sneaks: false,
+        sprints: false,
         look: [0.0; 2],
         bed: None,
     }

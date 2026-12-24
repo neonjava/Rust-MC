@@ -1,13 +1,13 @@
-//! Creepers that keep away from cats and ocelots, and skeletons from wolves.
+//! Creepers that keep away from cats and ocelots, skeletons from wolves, and spiders from
+//! armadillos.
 //!
 //! Why: a cat beside a player is a guard: a creeper that comes for the player turns
 //! round before it is near enough to hiss. A wolf keeps the archers busy.
 //! Done: running from the nearest of them, faster when it is close.
-//! TODO: spiders that run from armadillos.
 //!
-//! Sources: creepers beside a cat, and on their way to a player with one, and
-//! skeletons beside a wolf on the official 26.3 server (docs/provenance/cats.md,
-//! docs/provenance/wolves.md).
+//! Sources: creepers beside a cat, and on their way to a player with one, skeletons
+//! beside a wolf and spiders beside an armadillo on the official 26.3 server
+//! (docs/provenance/cats.md, docs/provenance/wolves.md, docs/provenance/armadillos.md).
 
 use super::kinds::Family;
 use super::{Monster, REACHED};
@@ -16,9 +16,9 @@ use crate::server::game::mobs::{CLOSE, Feared, away_from, speed};
 
 /// From how far a monster sees whom it fears: to the sides, and up and down.
 const WARY: [f64; 2] = [6.0, 3.0];
-/// The speed attribute of both kinds, and how much faster they run from somebody who
-/// is close.
+/// The speed attributes, and how much faster they run from somebody who is close.
 const ATTRIBUTE: f64 = 0.25;
+const SPIDER_ATTRIBUTE: f64 = 0.3;
 const HURRY: f64 = 1.2;
 
 impl Monster {
@@ -34,18 +34,18 @@ impl Monster {
 }
 
 impl Game {
-    /// Where a creeper runs from one of the `cats`, or a skeleton from one of the
-    /// `wolves`, and how fast. It goes on until
-    /// it is there.
-    pub(super) fn flee_pets(
+    /// Where a creeper runs from one of the `cats`, a skeleton from one of the `wolves`,
+    /// or a spider from one of the `armadillos`, and how fast. It goes on until it is
+    /// there.
+    pub(super) fn flee_from(
         &mut self,
         mob: &mut Monster,
-        cats: &Feared,
-        wolves: &Feared,
+        [cats, wolves, armadillos]: [&Feared; 3],
     ) -> Option<([f64; 2], f64)> {
-        let feared = match mob.kind.family() {
-            Family::Creeper => cats,
-            Family::Skeleton => wolves,
+        let (feared, attribute) = match mob.kind.family() {
+            Family::Creeper => (cats, ATTRIBUTE),
+            Family::Skeleton => (wolves, ATTRIBUTE),
+            Family::Spider => (armadillos, SPIDER_ATTRIBUTE),
             _ => return None,
         };
         let [x, _, z] = mob.position;
@@ -65,6 +65,6 @@ impl Game {
         }
         let is_close = near.is_some_and(|pet| (pet[0] - x).hypot(pet[2] - z) < CLOSE);
         let factor = if is_close { HURRY } else { 1.0 };
-        Some((mob.wander_target?, speed(ATTRIBUTE, factor)))
+        Some((mob.wander_target?, speed(attribute, factor)))
     }
 }

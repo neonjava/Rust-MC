@@ -86,6 +86,7 @@ impl Pet {
 #[derive(Debug, Clone)]
 pub(super) struct Person {
     pub id: ConnectionId,
+    pub entity_id: i32,
     pub uuid: [u8; 16],
     pub feet: [f64; 3],
     pub is_feared: bool,
@@ -95,6 +96,7 @@ pub(super) struct Person {
     /// Whether they hold what rabbits eat.
     pub has_carrot: bool,
     pub sneaks: bool,
+    pub sprints: bool,
     /// Where they look.
     pub look: [f32; 2],
     /// The foot of the bed they sleep in.
@@ -196,12 +198,13 @@ pub(super) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 impl Game {
-    /// The players that cats, wolves, rabbits and foxes care about; nobody if there are
-    /// none of those.
+    /// The players that cats, wolves, rabbits, foxes and armadillos care about; nobody
+    /// if there are none of those.
     pub(super) fn people_of_pets(&self) -> Vec<Person> {
         let minds = |animal: &Animal| {
             let is_pet = animal.cat.is_some() || animal.wolf.is_some();
-            is_pet || animal.rabbit.is_some() || animal.fox.is_some()
+            let is_shy = animal.rabbit.is_some() || animal.fox.is_some();
+            is_pet || is_shy || animal.armadillo.is_some()
         };
         if !self.animals.values().any(minds) {
             return Vec::new();
@@ -218,6 +221,7 @@ impl Game {
                 };
                 Person {
                     id: *id,
+                    entity_id: player.entity_id,
                     uuid: player.profile.uuid,
                     feet: player.position,
                     look: [player.yaw, player.pitch],
@@ -230,6 +234,7 @@ impl Game {
                     has_treat: holds(is_treat),
                     has_carrot: holds(|item| AnimalKind::Rabbit.is_food(item)),
                     sneaks: player.sneaking,
+                    sprints: player.sprinting,
                 }
             })
             .collect()

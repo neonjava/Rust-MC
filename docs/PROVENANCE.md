@@ -67,6 +67,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Rabbits](provenance/rabbits.md) | Hops, coats, whom they run from, and stolen carrots |
 | [Foxes](provenance/foxes.md) | Coats, what they carry, rest, fear, trust, the pounce, and berries |
 | [Goats](provenance/goats.md) | Horns, screamers, rams, and the speeds of long jumps |
+| [Armadillos](provenance/armadillos.md) | When they roll up and for how long, what blows do then, scutes, and spiders that fear them |
 | [Cats and ocelots](provenance/cats.md) | Coats, taming, following, naps and gifts, what they hunt and what fears them |
 | [Phantoms](provenance/phantoms.md) | Flight, circles and dives, when they come, and the time without sleep |
 | [World spawn](provenance/world-spawn.md) | Where a new world starts players, how they are spread, and where compasses point |

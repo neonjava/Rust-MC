@@ -15,7 +15,7 @@ use crate::server::game::health::{Cause, takes_damage};
 use crate::server::game::stride::kept;
 
 /// Half the width of a player.
-const PLAYER_HALF_WIDTH: f64 = 0.3;
+pub(in crate::server::game) const PLAYER_HALF_WIDTH: f64 = 0.3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::server::game) enum Foe {

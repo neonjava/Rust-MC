@@ -14,8 +14,8 @@
 //! regrowth; chicken periodic egg laying; `serverbound::ATTACK` damage,
 //! knockback, panic, death animation, and vanilla adult-only loot drops;
 //! cats and ocelots (`cats`), wolves (`wolves`, `pack`), what both have in
-//! common (`pets`), rabbits (`rabbits`), foxes (`foxes`, `pounce`) and goats (`goats`,
-//! `ram`, `vault`);
+//! common (`pets`), rabbits (`rabbits`), foxes (`foxes`, `pounce`), goats (`goats`,
+//! `ram`, `vault`) and armadillos (`armadillos`);
 //! natural passive spawning; spawn eggs & `/summon`; kept in the world's entity files
 //! (`entity_files`). Only animals somebody sees move.
 //! What the world does to them, and how they keep clear of it: `harm::mobs`.
@@ -29,6 +29,7 @@
 //! `data/minecraft/loot_table/entities/{cow,pig,sheep,chicken}.json`;
 //! minecraft.wiki `Cow`, `Pig`, `Sheep`, `Chicken`.
 
+mod armadillos;
 mod cats;
 mod family;
 mod foxes;
@@ -186,6 +187,7 @@ impl Game {
         self.dress_rabbit(entity_id);
         self.dress_fox(entity_id);
         self.dress_goat(entity_id);
+        self.dress_armadillo(entity_id);
         Some(entity_id)
     }
 
@@ -229,6 +231,7 @@ impl Game {
             rabbit: None,
             fox: None,
             goat: None,
+            armadillo: None,
             mind: Mind {
                 look: Look::along(mob.yaw),
                 ..Mind::default()
@@ -297,6 +300,7 @@ impl Game {
         let kind = animal.kind;
         let pos = animal.position;
         let is_baby = animal.is_baby();
+        let is_rolled_up = animal.is_rolled_up();
         let voice = animal.voice_type;
         let sheared = animal.sheared;
         let wool_color = animal.wool_color;
@@ -305,6 +309,7 @@ impl Game {
         let click = (slot, held_item.as_deref());
         if self.use_on_cat(id, click, packet.entity_id)
             || self.use_on_wolf(id, click, packet.entity_id)
+            || self.brush_armadillo(id, click, packet.entity_id)
         {
             return Ok(());
         }
@@ -313,9 +318,12 @@ impl Game {
         };
 
         if kind.is_food(item) {
+            if is_rolled_up {
+                return Ok(());
+            }
             // Goats are heard twice, as on the official server.
             let times = match kind {
-                AnimalKind::Cat => 1,
+                AnimalKind::Cat | AnimalKind::Armadillo => 1,
                 AnimalKind::Goat => 2,
                 _ => 0,
             };
@@ -413,7 +421,7 @@ impl Game {
             return Ok(());
         };
         if !animal.is_alive()
-            || !animal.protection.lets_through(damage)
+            || !animal.protection.lets_through(animal.softened(damage))
             || animal.distance_sq_to_eye(eye) > ATTACK_REACH * ATTACK_REACH
         {
             return Ok(());
@@ -436,7 +444,7 @@ impl Game {
         let Some(animal) = self.animals.get_mut(&entity_id) else {
             return false;
         };
-        if !animal.is_alive() || !animal.protection.lets_through(damage) {
+        if !animal.is_alive() || !animal.protection.lets_through(animal.softened(damage)) {
             return false;
         }
         let pos = animal.position;
@@ -474,16 +482,24 @@ impl Game {
             .animals
             .get_mut(&entity_id)
             .filter(|animal| animal.is_alive())?;
+        let damage = animal.softened(damage);
         let (damage, fresh) = animal.protection.take(damage, &source)?;
         let is_kept_off = self.wear_wolf_armor(entity_id, damage, &source);
         let animal = self.animals.get_mut(&entity_id)?;
         if !is_kept_off {
             animal.health = (animal.health - damage).max(0.0);
         }
+        let rolls = match source {
+            Source::Creature { id, .. } if fresh && animal.health > 0.0 => {
+                self.roll_up_from(entity_id, id)
+            }
+            _ => false,
+        };
+        let animal = self.animals.get_mut(&entity_id)?;
         match source {
             Source::Creature { .. } if fresh => {
                 // Wolves bite back.
-                if animal.wolf.is_none() {
+                if animal.wolf.is_none() && !rolls {
                     animal.panic_ticks =
                         PANIC_TICKS + self.random.next_int_bounded(PANIC_RANGE_TICKS);
                 }
@@ -492,6 +508,9 @@ impl Game {
             }
             Source::World(hazard) if hazard.scares() => {
                 animal.panic_ticks = PANIC_TICKS + self.random.next_int_bounded(PANIC_RANGE_TICKS);
+                if let Some(armadillo) = &mut animal.armadillo {
+                    armadillo.startle();
+                }
             }
             _ => {}
         }
@@ -509,6 +528,7 @@ impl Game {
         let kind = animal.kind;
         let was_baby = animal.is_baby();
         let voice = (kind, animal.voice_type, was_baby);
+        let is_rolled_up = animal.is_rolled_up();
         let sheared = animal.sheared;
         let wool_color = animal.wool_color;
         let burning = animal.exposure.is_burning();
@@ -547,7 +567,8 @@ impl Game {
                 self.spawn_entity_drop(left, pos);
             }
         } else if fresh && !is_kept_off {
-            self.play_voice(pos, voice, "hurt");
+            let cry = if is_rolled_up { "hurt_reduced" } else { "hurt" };
+            self.play_voice(pos, voice, cry);
         }
         Some(killed)
     }
@@ -620,6 +641,7 @@ impl Game {
         let herds = self.herds();
         let people = self.people_of_pets();
         let dangers = self.dangers();
+        let threats = self.threats();
         let mut eggs: Vec<[f64; 3]> = Vec::new();
         // Those that moved, and from where.
         let mut stepped = Vec::new();
@@ -662,7 +684,7 @@ impl Game {
                 animal.mate_ticks = 0;
             }
             let voice = (animal.kind, animal.voice_type, animal.is_baby());
-            if animal.mind.voice.calls(SILENCE, &mut self.random) {
+            if animal.mind.voice.calls(SILENCE, &mut self.random) && !animal.is_rolled_up() {
                 let is_stray = |cat: &cats::Cat| cat.pet.owner.is_none();
                 let is_stray =
                     animal.kind == AnimalKind::Cat && animal.cat.as_ref().is_some_and(is_stray);
@@ -695,6 +717,8 @@ impl Game {
                 }
             }
 
+            self.shed(&mut animal);
+
             // The first of these that applies: flee, find a partner, follow
             // food, stay with the grown, eat grass, wander.
             let mut goal: Option<([f64; 3], Doing)> = None;
@@ -716,6 +740,7 @@ impl Game {
                 .or_else(|| self.wolf_errand(&mut animal, &people))
                 .or_else(|| self.rabbit_errand(&mut animal, &people, &dangers))
                 .or_else(|| self.fox_errand(&mut animal, &people, &dangers.wolves))
+                .or_else(|| self.armadillo_errand(&mut animal, &people, &threats))
                 .or_else(|| {
                     animal.goat.as_ref()?;
                     let at = (animal.kind, animal.position);
@@ -818,13 +843,17 @@ impl Game {
             }
             let [x, y, z] = animal.position;
             let eyes = [x, y + animal.eye_height(), z];
+            let is_rolled_up = animal.is_rolled_up();
             let head = (animal.yaw, &mut animal.pitch);
-            self.look_around(
-                &mut animal.mind,
-                eyes,
-                head,
-                (LOOK_RANGE, heading.is_some()),
-            );
+            // The head of one that is rolled up is in its shell.
+            if !is_rolled_up {
+                self.look_around(
+                    &mut animal.mind,
+                    eyes,
+                    head,
+                    (LOOK_RANGE, heading.is_some()),
+                );
+            }
 
             let before = animal.position;
             let runs = animal.goat.as_ref().and_then(Goat::runs).is_some();
@@ -1055,7 +1084,11 @@ impl Game {
                 let item = meat("minecraft:rabbit", "minecraft:cooked_rabbit");
                 self.drop_item_stack(item, 1, drop_pos);
             }
-            AnimalKind::Ocelot | AnimalKind::Wolf | AnimalKind::Fox | AnimalKind::Goat => {}
+            AnimalKind::Ocelot
+            | AnimalKind::Wolf
+            | AnimalKind::Fox
+            | AnimalKind::Goat
+            | AnimalKind::Armadillo => {}
             AnimalKind::Chicken => {
                 let feather = (self.random.next_int() % 3) as u16;
                 self.drop_item_stack("minecraft:feather", feather, drop_pos);

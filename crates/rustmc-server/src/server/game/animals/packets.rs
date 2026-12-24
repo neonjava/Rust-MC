@@ -56,6 +56,8 @@ const META_FRIENDS: u8 = 20;
 /// Whether a goat screams, and the first of its horns.
 const META_SCREAMS: u8 = 18;
 const META_HORNS: u8 = 19;
+/// How far an armadillo is rolled up.
+const META_ROLLED_UP: (u8, u32) = (18, 0x24);
 /// The coat of a rabbit.
 const META_RABBIT_COAT: u8 = 18;
 const META_TYPE_LONG: u32 = 2;
@@ -175,6 +177,11 @@ pub(super) fn animal_metadata_packet(animal: &Animal) -> Packet {
     if let Some(goat) = &animal.goat {
         put_goat(goat, animal.voice_type, &mut body);
     }
+    if let Some(armadillo) = animal.armadillo.as_ref().filter(|one| one.was_rolled_up) {
+        body.push(META_ROLLED_UP.0);
+        put_varint(META_ROLLED_UP.1, &mut body);
+        put_varint(armadillo.state as u32, &mut body);
+    }
     let voice = match animal.kind {
         AnimalKind::Cow => Some(META_COW_VOICE),
         AnimalKind::Pig => Some(META_PIG_VOICE),
@@ -185,7 +192,8 @@ pub(super) fn animal_metadata_packet(animal: &Animal) -> Packet {
         | AnimalKind::Ocelot
         | AnimalKind::Rabbit
         | AnimalKind::Fox
-        | AnimalKind::Goat => None,
+        | AnimalKind::Goat
+        | AnimalKind::Armadillo => None,
     };
     let types = animal.kind.voice_types();
     if animal.voice_type != VoiceType::Classic
