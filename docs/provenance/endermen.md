@@ -23,7 +23,9 @@ with `/attribute`, `/data get` and players who looked at them at known angles.
   after that.
 - While its target goes on looking at it from at most 16 blocks away, it stands still. If
   that is nearer than 4 blocks, it teleports.
-- When the player changes to Creative it is calm again.
+- When the player changes to Creative it is calm again. A player who hides behind obsidian or
+  goes 130 blocks away stays its target: its `anger_end_time`, 400 to 780 ticks ahead, was
+  set anew all the time, for up to 850 ticks.
 
 ## Teleports
 
@@ -74,7 +76,8 @@ The blocks lay in all nine places around them, 13 of 53 in the one where they st
 
 ## Not done
 
-- How long an official enderman stays angry at a player it does not see.
+- Anger that lasts over a restart: RustMC keeps `anger_end_time` in the file and does not use
+  it.
 - The step up a whole block without a jump.
 - Splash bottles of water, which RustMC does not have yet.
 - The End and its spawning there.

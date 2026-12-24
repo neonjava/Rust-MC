@@ -148,6 +148,9 @@ fn a_blow_makes_it_angry_until_the_player_is_gone() {
     mob.provoked_ticks -= 1;
     assert!(game.mood_of(&mut mob, &near).is_some());
     let far = [(PLAYER, [56.5 + NOTICES_WITHIN + 1.0, FEET, 56.5])];
+    assert!(game.mood_of(&mut mob, &far).is_some());
+    // They left, died or turned Creative.
+    assert_eq!(game.mood_of(&mut mob, &[]), None);
     assert_eq!(game.mood_of(&mut mob, &far), None);
     assert_eq!(mob.call(false), Some("minecraft:entity.enderman.ambient"));
     end(game, dir);

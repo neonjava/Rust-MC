@@ -5,7 +5,7 @@
 //! Done: gazes with the official angle, distance and pumpkin, anger, freezing,
 //! teleports from harm, water, projectiles and daylight, and after a target.
 //! What they carry: `carrying`.
-//! TODO: an end to their anger after some time without a sight of the player.
+//! TODO: anger that lasts over a restart (`anger_end_time`).
 //!
 //! Sources: stares, chases, hits, rain and daylight on the official Java 26.3
 //! server (docs/provenance/endermen.md).
@@ -149,9 +149,12 @@ impl Game {
         let seen = |(id, feet): &(ConnectionId, [f64; 3])| {
             Some(Prey::of(*id, *feet, place)).filter(|prey| prey.distance <= NOTICES_WITHIN)
         };
-        let near = |id: ConnectionId| seen(players.iter().find(|(other, _)| *other == id)?);
+        let find = |id: ConnectionId| players.iter().find(|(other, _)| *other == id);
+        let near = |id: ConnectionId| find(id).and_then(seen);
         let had_target = mob.hunt.target.is_some();
-        let mut prey = mob.hunt.target.and_then(near);
+        // However far its target goes, it comes after them.
+        let kept = mob.hunt.target.and_then(find);
+        let mut prey = kept.map(|(id, feet)| Prey::of(*id, *feet, place));
         let was_hit = mob.provoked_ticks == PROVOKED_TICKS - 1;
         if prey.is_none() && was_hit {
             let all = players.iter().filter_map(seen);
