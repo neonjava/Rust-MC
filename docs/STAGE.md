@@ -75,6 +75,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [x] Phantoms that dive at players who have not slept for three days
 - [x] Wolves: packs, taming, fights for the owner, armor, and monsters that bite back
 - [x] Rabbits: hops, coats by biome, flight, and carrots they steal
+- [x] Foxes: coats, items in the mouth, sleep by day, trust, the pounce, and berries
 - [x] Cats and ocelots: taming, trust, naps, gifts, and creepers and phantoms that fear them
 - [x] Crops, farmland, saplings and other plants that grow, with bone meal and hoes
 - [x] Bows with arrows you can collect again, and shields that stop blows, arrows and explosions

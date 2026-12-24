@@ -1,0 +1,98 @@
+# Foxes
+
+Measured on the official Java 26.3 server on 24 December 2026, and how RustMC compares.
+They were summoned on a plateau of stone and followed by their packets, tick by tick for
+the pounce, and with `/data get`, `/attribute`, `/fillbiome`, roofs and berry bushes.
+
+## Body
+
+- Health 10, damage 2, speed 0.3, no armor. They are 0.6 wide and 0.7 high with eyes at
+  0.4, the young 0.36, 0.42 and 0.344. They fall 5 blocks unhurt, others 3.
+- Entity data: 18 the coat, 19 flags (1 sits, 4 crouches, 8 aims, 16 leaps, 32 sleeps), 20
+  and 21 whom they trust. World files keep `Type`, `Trusted`, `Sitting`, `Sleeping`,
+  `Crouching`, `CanPickUpLoot`, and what they carry in `equipment.mainhand`.
+- They are white in the biomes of `spawns_snow_foxes`, red elsewhere. Of 60 young ones of a
+  red and a white fox 32 had the coat of the one and 28 of the other.
+
+## What they carry
+
+| Item | Of 75 that carried something, among 400 | RustMC, in 100 |
+| --- | --- | --- |
+| Feather | 15 | 20 |
+| Leather | 13 | 20 |
+| Wheat | 12 | 20 |
+| Egg | 12 | 15 |
+| Rabbit's foot | 9 | 10 |
+| Rabbit hide | 9 | 10 |
+| Emerald | 5 | 5 |
+
+- One in five new ones carries something. The shares are those of the minecraft.wiki page
+  `Fox`, which the counts agree with.
+- With an empty mouth they go to items up to 8 blocks away and take one of the stack. They
+  never swap what they carry. One from `/summon` takes nothing, one from an egg does.
+- They eat food 600 ticks after they took it, and are seen and heard chewing (entity event
+  45) from tick 560 on. All they carry falls when they die.
+
+## Rest
+
+| | Official | RustMC |
+| --- | --- | --- |
+| Ticks they sit | 170 to 196, 260 to 278, 336 to 370 | 168 to 186, 250 to 282, 339 to 376 |
+| Times that 24 of them got up again in 40 seconds | 47, 34 | 41, 41 |
+| Calls at night that are screeches | 68 of 207 | one in three |
+
+- By day they sleep under a roof, on a block of grass or in light of 12 or more, after up to
+  140 ticks. They do not in the open.
+- They wake at night, and when a creature that is no fox comes within 12 blocks. A player who
+  sneaks does not wake them. A cow woke them after 3 to 4 ticks, and after 0 to 3 in RustMC.
+
+## Fear and trust
+
+| Runs from | Official | RustMC |
+| --- | --- | --- |
+| A player 10 and 14 blocks away | yes | yes |
+| A player 17 blocks away | no | no |
+| A player who sneaks, 4 blocks away | no | no |
+| A wolf 6 blocks away | yes | yes |
+
+- A young one trusts the players who fed its parents. It does not run from them, and goes for
+  whoever strikes them, with a bite every 20 ticks.
+- They breed for sweet berries and glow berries, and do not follow a player who holds some.
+
+## The pounce
+
+- They hunt rabbits and chickens. Up to 6 blocks away they run at them, leap a little and
+  bite, as wolves do. Those further away they run up to, crouch for 26 ticks, and pounce.
+
+| | Official | RustMC |
+| --- | --- | --- |
+| First step of the leap, up and ahead | 0.82, 0.8 | 0.82, 0.8 |
+| Highest point | 4.17 | 4.1 to 4.25 |
+| Ticks from the leap to the bite | 17 to 33 | 21 to 37 |
+| Bite when they land, and the next | at once, 10 to 12 ticks | at once, 12 to 19 ticks |
+
+## Berries
+
+- They go to a bush of sweet berries with fruit, sniff on the way, wait beside it for 40
+  ticks, and leave it at age 1. Age 2 gives one or two berries, age 3 two or three; one goes
+  into an empty mouth, the rest falls. The game rule `mob_griefing` forbids it.
+
+| | Official | RustMC |
+| --- | --- | --- |
+| Ticks until the first bush was picked | 152 to 158 | 150 to 165 |
+| Ticks from one to the next | 246 to 442 | 240 to 440 by its constants |
+
+## World files
+
+A white fox with two friends and two eggs, a young one, and one with a stick went from the
+official server to RustMC and back: coat, friends, items, age, and `CanPickUpLoot` were
+kept, as was one more from RustMC.
+
+## Not done
+
+- Foxes do not appear by themselves.
+- Fish and young turtles, which they hunt; polar bears, which they run from.
+- Glow berries on cave vines, and chorus fruit, which teleports a fox that eats it.
+- By day they do not look for a roof, and at night they do not visit villages.
+- Whether one that defends a friend runs away when it is struck was not measured; in RustMC
+  it runs for a moment.

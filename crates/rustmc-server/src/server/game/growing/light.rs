@@ -75,7 +75,7 @@ impl Cube {
 impl Game {
     /// Whether the light at `pos` is at least `level`. A block that is not
     /// loaded gives none.
-    pub(super) fn is_lit(&self, pos: Pos, level: u8) -> bool {
+    pub(in crate::server::game) fn is_lit(&self, pos: Pos, level: u8) -> bool {
         // Only the flat world of the tests has no light.
         self.store.light_blocks().is_none_or(|blocks| {
             self.is_lit_from_above(blocks, pos, level)

@@ -2,6 +2,7 @@
 //!
 //! Sources: docs/provenance/wolves.md.
 
+use super::super::pets::{DROP_CHANCES, EQUIPMENT};
 use super::*;
 use crate::server::game::animals::cats::tests::{FEET, OWNER, end, with_one};
 use crate::server::game::animals::packets::animal_metadata_packet;

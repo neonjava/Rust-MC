@@ -14,8 +14,9 @@
 //! regrowth; chicken periodic egg laying; `serverbound::ATTACK` damage,
 //! knockback, panic, death animation, and vanilla adult-only loot drops;
 //! cats and ocelots (`cats`), wolves (`wolves`, `pack`), what both have in
-//! common (`pets`), and rabbits (`rabbits`); natural passive spawning; spawn eggs & `/summon`; kept in the world's entity
-//! files (`entity_files`). Only animals somebody sees move.
+//! common (`pets`), rabbits (`rabbits`) and foxes (`foxes`, `pounce`);
+//! natural passive spawning; spawn eggs & `/summon`; kept in the world's entity files
+//! (`entity_files`). Only animals somebody sees move.
 //! What the world does to them, and how they keep clear of it: `harm::mobs`.
 //! TODO: pig saddling/carrot-on-a-stick riding, looting enchantments.
 //!
@@ -29,6 +30,7 @@
 
 mod cats;
 mod family;
+mod foxes;
 mod graze;
 mod nap;
 mod pack;
@@ -36,6 +38,7 @@ mod packets;
 mod persist;
 mod pets;
 pub(super) mod physics;
+mod pounce;
 mod prowl;
 mod rabbits;
 mod species;
@@ -45,6 +48,7 @@ use super::game_rules::GameRule;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use foxes::Fox;
 pub(super) use pack::Blow;
 use packets::{
     animal_metadata_packet, animal_spawn_packets, decode_attack, decode_interact, remove_entity,
@@ -125,6 +129,8 @@ pub const ENTITY_EVENT_LOVE_HEARTS: u8 = 18;
 const PURRS_SELDOM: u32 = 4;
 /// One of how many rabbits that a player kills leaves a foot.
 const FEET_SELDOM: u32 = 10;
+/// In one of how many calls at night a fox screeches.
+const SCREECHES_SELDOM: u32 = 3;
 /// In one of how many calls a wolf pants or whines.
 const PANTS_SELDOM: u32 = 3;
 /// Ticks an animal is silent at least between two calls.
@@ -173,6 +179,7 @@ impl Game {
         self.dress_cat(entity_id);
         self.dress_wolf(entity_id);
         self.dress_rabbit(entity_id);
+        self.dress_fox(entity_id);
         Some(entity_id)
     }
 
@@ -214,6 +221,7 @@ impl Game {
             cat: None,
             wolf: None,
             rabbit: None,
+            fox: None,
             mind: Mind {
                 look: Look::along(mob.yaw),
                 ..Mind::default()
@@ -269,6 +277,7 @@ impl Game {
         };
         let held_item = player.inventory.get_slot(slot).map(|s| s.item().to_owned());
         let survival = player.game_mode == GameMode::Survival;
+        let feeder = Some(player.profile.uuid);
 
         let Some(animal) = self.animals.get(&packet.entity_id) else {
             self.use_on_monster(id, slot, packet.entity_id);
@@ -302,6 +311,9 @@ impl Game {
             if can_breed {
                 if let Some(a) = self.animals.get_mut(&packet.entity_id) {
                     a.in_love_ticks = LOVE_DURATION_TICKS;
+                    if let Some(fox) = &mut a.fox {
+                        fox.fed_by = feeder;
+                    }
                 }
                 self.broadcast_animal_event(packet.entity_id, ENTITY_EVENT_LOVE_HEARTS);
                 if survival {
@@ -460,6 +472,9 @@ impl Game {
             }
             _ => {}
         }
+        if let Some(fox) = &mut animal.fox {
+            fox.startle();
+        }
         animal.wander_target = None;
         animal.meta_dirty = true;
 
@@ -498,10 +513,12 @@ impl Game {
             if !was_baby && self.game_rules.is_on(GameRule::MobDrops) {
                 self.drop_animal_loot(kind, wool_color, sheared, burning, pos);
             }
-            let armor = self.animals.get_mut(&entity_id);
-            let armor = armor.and_then(|animal| animal.wolf.as_mut()?.armor.take());
-            if let Some(armor) = armor {
-                self.spawn_entity_drop(armor, pos);
+            let left = self.animals.get_mut(&entity_id).and_then(|animal| {
+                let armor = animal.wolf.as_mut().and_then(|wolf| wolf.armor.take());
+                armor.or_else(|| animal.fox.as_mut()?.mouth.take())
+            });
+            if let Some(left) = left {
+                self.spawn_entity_drop(left, pos);
             }
         } else if fresh && !is_kept_off {
             self.play_voice(pos, voice, "hurt");
@@ -632,6 +649,9 @@ impl Game {
                 } else if let Some(wolf) = &animal.wolf {
                     let pants = self.random.next_int_bounded(PANTS_SELDOM) == 0;
                     pack::call_of(wolf, animal.health, pants)
+                } else if let Some(fox) = &animal.fox {
+                    let screeches = self.random.next_int_bounded(SCREECHES_SELDOM) == 0;
+                    foxes::call_of(fox, screeches && self.sky_light() < foxes::DAY)
                 } else {
                     "ambient"
                 };
@@ -669,6 +689,7 @@ impl Game {
                 .cat_errand(&mut animal, &people)
                 .or_else(|| self.wolf_errand(&mut animal, &people))
                 .or_else(|| self.rabbit_errand(&mut animal, &people, &dangers))
+                .or_else(|| self.fox_errand(&mut animal, &people, &dangers.wolves))
             {
                 (goal, watches) = errand.parts();
                 animal.wander_target = None;
@@ -810,6 +831,7 @@ impl Game {
                 self.inherit(young, [a, b]);
                 self.inherit_from_wolves(young, [a, b]);
                 self.inherit_from_rabbits(young, [a, b]);
+                self.inherit_from_foxes(young, [a, b]);
             }
             let xp = 1 + (self.random.next_int() % 7);
             self.spawn_xp_orbs([mid[0], mid[1] + 0.5, mid[2]], xp);
@@ -983,7 +1005,7 @@ impl Game {
                 let item = meat("minecraft:rabbit", "minecraft:cooked_rabbit");
                 self.drop_item_stack(item, 1, drop_pos);
             }
-            AnimalKind::Ocelot | AnimalKind::Wolf => {}
+            AnimalKind::Ocelot | AnimalKind::Wolf | AnimalKind::Fox => {}
             AnimalKind::Chicken => {
                 let feather = (self.random.next_int() % 3) as u16;
                 self.drop_item_stack("minecraft:feather", feather, drop_pos);
@@ -1056,6 +1078,12 @@ impl Game {
             {
                 news.extend(gear(wolf, true));
             }
+            let mouthful = |fox: &Fox| fox.mouthful(id, &self.ids, &self.dynamic_ids);
+            if let Some(fox) = &mut animal.fox
+                && std::mem::take(&mut fox.mouth_changed)
+            {
+                news.extend(mouthful(fox));
+            }
             let news: Vec<_> = news.into_iter().map(Arc::new).collect();
             animal.shown = animal.exposure;
             animal.grew_up = false;
@@ -1066,6 +1094,11 @@ impl Game {
                     && !packets.is_empty()
                 {
                     packets.extend(gear(wolf, false));
+                }
+                if let Some(fox) = animal.fox.as_ref().filter(|fox| fox.mouth.is_some())
+                    && !packets.is_empty()
+                {
+                    packets.extend(mouthful(fox));
                 }
                 packets
             });
@@ -1175,6 +1208,10 @@ fn closest_food_holder(
     holders: &[([f64; 3], Option<String>, Option<String>)],
     max_range: f64,
 ) -> Option<[f64; 3]> {
+    // Foxes keep away even from their food.
+    if kind == AnimalKind::Fox {
+        return None;
+    }
     let mut best = None;
     let mut best_sq = max_range * max_range;
     for (pos, main, off) in holders {

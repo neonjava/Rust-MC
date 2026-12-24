@@ -52,9 +52,11 @@ pub(in crate::server::game) const EASY_DROP: i32 = 3;
 const HEALTH_KEPT: f32 = 1.0 / 3.0;
 
 /// What a kind of mob can suffer from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Frailty {
     pub falls: bool,
+    /// How many blocks further than others it falls before that hurts.
+    pub falls_further: f32,
     pub drowns: bool,
     pub freezes: bool,
     pub burns_in_sunlight: bool,
@@ -66,6 +68,7 @@ impl Default for Frailty {
     fn default() -> Self {
         Self {
             falls: true,
+            falls_further: 0.0,
             drowns: true,
             freezes: true,
             burns_in_sunlight: false,
@@ -321,7 +324,9 @@ impl Game {
             }
             let fall = landing
                 .and_then(|landing| landing.hit)
-                .filter(|_| body.frailty.falls);
+                .filter(|_| body.frailty.falls)
+                .map(|(amount, hazard)| (amount - body.frailty.falls_further, hazard))
+                .filter(|(amount, _)| *amount > 0.0);
             if at.in_lava {
                 exposure.slow_fall(position[1]);
             }

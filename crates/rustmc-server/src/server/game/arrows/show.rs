@@ -120,23 +120,6 @@ impl Game {
         }
     }
 
-    /// Shows how a player picks an arrow up.
-    pub(super) fn show_taken(&self, entity_id: i32, taker: i32) {
-        let mut body = Vec::new();
-        for number in [entity_id as u32, taker as u32, 1] {
-            put_varint(number, &mut body);
-        }
-        let packet = Arc::new(Packet {
-            id: clientbound::TAKE_ITEM_ENTITY,
-            body,
-        });
-        for viewer in self.players.values() {
-            if viewer.seen.contains(&entity_id) {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
-            }
-        }
-    }
-
     /// Tells everybody who sees an arrow what is new about it.
     pub(super) fn show_arrow(&mut self, arrow: &mut Arrow) {
         let entity_type = self.arrow_type(arrow.is.stack.item());

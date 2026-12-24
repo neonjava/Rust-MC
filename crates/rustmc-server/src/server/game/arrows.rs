@@ -369,7 +369,7 @@ impl Game {
             return false;
         }
         let taker = player.entity_id;
-        self.show_taken(arrow.entity_id, taker);
+        self.show_taken(arrow.entity_id, taker, 1);
         true
     }
 

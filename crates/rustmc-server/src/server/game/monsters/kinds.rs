@@ -552,6 +552,7 @@ impl MonsterKind {
 
     pub(super) fn frailty(self) -> Frailty {
         Frailty {
+            falls_further: 0.0,
             falls: self.family() != Family::Phantom,
             drowns: !self.is_undead(),
             freezes: !self.traits().stands_frost,

@@ -84,10 +84,10 @@ pub(super) struct Rabbit {
     looks_in: Option<u32>,
 }
 
-/// Whom rabbits run from, besides players.
+/// Whom rabbits run from, besides players; foxes only fear the wolves.
 #[derive(Debug, Default)]
 pub(super) struct Dangers {
-    wolves: Feared,
+    pub wolves: Feared,
     monsters: Feared,
 }
 
@@ -201,13 +201,17 @@ impl Game {
         }
     }
 
-    /// Where those are that rabbits run from; nowhere if there are no rabbits.
+    /// Where those are that rabbits and foxes run from, if there are any of these.
     pub(super) fn dangers(&self) -> Dangers {
         let mut dangers = Dangers::default();
-        if !self.animals.values().any(|animal| animal.rabbit.is_some()) {
+        let any = |minds: fn(&Animal) -> bool| self.animals.values().any(minds);
+        let has_rabbits = any(|animal| animal.rabbit.is_some());
+        if has_rabbits || any(|animal| animal.fox.is_some()) {
+            dangers.wolves = self.feared_wolves();
+        }
+        if !has_rabbits {
             return dangers;
         }
-        dangers.wolves = self.feared_wolves();
         for mob in self.monsters.values().filter(|mob| mob.is_alive()) {
             dangers.monsters.add(mob.position);
         }

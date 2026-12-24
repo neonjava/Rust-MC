@@ -4,8 +4,8 @@
 //! Why: hitting one wild wolf brings the whole pack, and a tame one stands up for its
 //! owner. That is why players keep them, and why they leave wild ones alone.
 //! Done: anger and how long it lasts, the pack, fights for the owner, hunting sheep,
-//! rabbits and skeletons, the leap.
-//! TODO: foxes, which wolves hunt as well, and young turtles.
+//! rabbits, foxes and skeletons, the leap.
+//! TODO: young turtles, which wolves hunt as well.
 //!
 //! Sources: wild and tame wolves that were struck, whose owner fought and was struck, on
 //! the official 26.3 server (docs/provenance/wolves.md).
@@ -58,13 +58,13 @@ pub(in crate::server::game) struct Blow {
     pub victim: i32,
 }
 
-/// The damage of a bite to a player.
-fn bite(difficulty: Difficulty) -> f32 {
+/// What is left of the damage of a bite to a player.
+fn bite(damage: f32, difficulty: Difficulty) -> f32 {
     match difficulty {
         Difficulty::Peaceful => 0.0,
-        Difficulty::Easy => DAMAGE / 2.0 + 1.0,
-        Difficulty::Normal => DAMAGE,
-        Difficulty::Hard => DAMAGE * 1.5,
+        Difficulty::Easy => (damage / 2.0 + 1.0).min(damage),
+        Difficulty::Normal => damage,
+        Difficulty::Hard => damage * 1.5,
     }
 }
 
@@ -79,11 +79,13 @@ impl Game {
     /// Lets wolves take sides in the blows since the last tick.
     pub(super) fn hear_blows(&mut self) {
         let blows = std::mem::take(&mut self.blows);
-        if blows.is_empty() || !self.animals.values().any(|animal| animal.wolf.is_some()) {
+        let takes_sides = |animal: &Animal| animal.wolf.is_some() || animal.fox.is_some();
+        if blows.is_empty() || !self.animals.values().any(takes_sides) {
             return;
         }
         for blow in blows {
             self.take_sides(blow);
+            self.stand_by_friends(blow);
         }
     }
 
@@ -210,7 +212,8 @@ impl Game {
                 None => wolf.calm_down(),
                 Some(body) if distance(body.feet, animal.position) <= SEES => {
                     self.stay_angry(wolf, foe);
-                    return Some(self.fight(wolf, animal, foe, body));
+                    let whom = (foe, body, DAMAGE);
+                    return Some(self.fight(&mut wolf.bites_in, animal, whom, Doing::Walks));
                 }
                 // It waits for a player whom it is angry with, and forgets the rest.
                 Some(_) if wolf.angry_until.is_none() => wolf.foe = None,
@@ -234,8 +237,29 @@ impl Game {
         }
     }
 
-    /// Goes at a foe, leaps and bites.
-    fn fight(&mut self, wolf: &mut Wolf, animal: &mut Animal, foe: Foe, body: FoeBody) -> Errand {
+    /// Bites a foe. Returns whether it was hurt.
+    pub(super) fn bite(
+        &mut self,
+        foe: Foe,
+        damage: f32,
+        who: ((i32, [f64; 3]), &'static str),
+    ) -> bool {
+        let damage = match foe {
+            Foe::Player(_) => bite(damage, self.difficulty),
+            _ => damage,
+        };
+        self.strike_foe(foe, damage, who, PUSH)
+    }
+
+    /// Goes at a foe, leaps and bites for `damage`, if there are no more ticks until it
+    /// can.
+    pub(super) fn fight(
+        &mut self,
+        bites_in: &mut u32,
+        animal: &mut Animal,
+        (foe, body, damage): (Foe, FoeBody, f32),
+        does: Doing,
+    ) -> Errand {
         let (half_width, height) = animal.bounds();
         let gap = half_width + body.half_width + REACH;
         let [dx, dy, dz] = [0, 1, 2].map(|axis| body.feet[axis] - animal.position[axis]);
@@ -243,19 +267,15 @@ impl Game {
         let reaches = dx.abs() <= gap && dz.abs() <= gap && is_level;
         let [x, y, z] = body.feet;
         let face = [x, y + body.height * 0.85, z];
-        if reaches && wolf.bites_in == 0 {
+        if reaches && *bites_in == 0 {
             let [x, y, z] = animal.position;
             if self.is_line_free([x, y + animal.eye_height(), z], face) {
-                wolf.bites_in = BITES_EVERY;
-                let damage = match foe {
-                    Foe::Player(_) => bite(self.difficulty),
-                    _ => DAMAGE,
-                };
+                *bites_in = BITES_EVERY;
                 let who = (
                     (animal.entity_id, animal.position),
                     animal.kind.display_name(),
                 );
-                self.strike_foe(foe, damage, who, PUSH);
+                self.bite(foe, damage, who);
             }
         }
         if animal.on_ground
@@ -271,10 +291,10 @@ impl Game {
             animal.mind.jolted = true;
         }
         let is_there = dx.hypot(dz) <= half_width + body.half_width;
-        Errand::at(body.feet, face, (!is_there).then_some(Doing::Walks))
+        Errand::at(body.feet, face, (!is_there).then_some(does))
     }
 
-    /// The nearest sheep, rabbit or skeleton in sight, once in a while. Tame wolves only
+    /// The nearest sheep, rabbit, fox or skeleton in sight, once in a while. Tame wolves only
     /// hunt skeletons.
     fn look_for_game(&mut self, wolf: &Wolf, animal: &Animal) -> Option<Foe> {
         if self.random.next_int_bounded(LOOKS_SELDOM) != 0 {
@@ -283,7 +303,10 @@ impl Game {
         let away = |at: [f64; 3]| distance(at, animal.position);
         let sheep = self.animals.values().filter(|prey| {
             !wolf.is_tame()
-                && matches!(prey.kind, AnimalKind::Sheep | AnimalKind::Rabbit)
+                && matches!(
+                    prey.kind,
+                    AnimalKind::Sheep | AnimalKind::Rabbit | AnimalKind::Fox
+                )
                 && prey.is_alive()
         });
         let sheep = sheep.map(|prey| {

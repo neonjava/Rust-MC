@@ -132,5 +132,8 @@ fn bites_hurt_players_by_difficulty() {
         Difficulty::Normal,
         Difficulty::Hard,
     ];
-    assert_eq!(all.map(bite), [0.0, 3.0, 4.0, 6.0]);
+    let of = |damage| all.map(|difficulty| bite(damage, difficulty));
+    assert_eq!(of(DAMAGE), [0.0, 3.0, 4.0, 6.0]);
+    // One of a fox is no worse where it is easy.
+    assert_eq!(of(2.0), [0.0, 2.0, 2.0, 3.0]);
 }

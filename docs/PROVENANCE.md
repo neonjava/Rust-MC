@@ -65,6 +65,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Silverfish and endermites](provenance/silverfish.md) | Infested blocks, hiding, calling others, and the life of endermites |
 | [Wolves](provenance/wolves.md) | Coats, packs, taming, fights, armor, and who fears them or bites back |
 | [Rabbits](provenance/rabbits.md) | Hops, coats, whom they run from, and stolen carrots |
+| [Foxes](provenance/foxes.md) | Coats, what they carry, rest, fear, trust, the pounce, and berries |
 | [Cats and ocelots](provenance/cats.md) | Coats, taming, following, naps and gifts, what they hunt and what fears them |
 | [Phantoms](provenance/phantoms.md) | Flight, circles and dives, when they come, and the time without sleep |
 | [World spawn](provenance/world-spawn.md) | Where a new world starts players, how they are spread, and where compasses point |

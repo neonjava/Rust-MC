@@ -15,6 +15,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::cats::Cat;
+use super::foxes::Fox;
 use super::rabbits::Rabbit;
 use super::wolves::Wolf;
 use super::{Animal, AnimalKind, BABY_AGE_TICKS};
@@ -101,6 +102,9 @@ impl Kept for Animal {
         if let Some(rabbit) = &self.rabbit {
             rabbit.write(&mut mob.other);
         }
+        if let Some(fox) = &self.fox {
+            fox.write(&mut mob.other);
+        }
         Some(mob.tag())
     }
 }
@@ -131,7 +135,8 @@ impl Animal {
         }
         self.cat = Cat::read(self.kind, &tags);
         self.rabbit = Rabbit::read(self.kind, &tags);
-        self.wolf = Wolf::read(self.kind, &tags, max_stack);
+        self.wolf = Wolf::read(self.kind, &tags, &max_stack);
+        self.fox = Fox::read(self.kind, &tags, max_stack);
         self.other = tags;
     }
 }

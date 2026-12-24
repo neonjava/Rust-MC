@@ -356,8 +356,10 @@ impl Game {
             return Err("Cannot summon outside the world".to_owned());
         }
         if let Some(kind) = super::animals::AnimalKind::parse(entity) {
-            self.spawn_animal(kind, pos, false, None)
+            let id = self
+                .spawn_animal(kind, pos, false, None)
                 .ok_or_else(|| format!("{} entity type is not registered", kind.display_name()))?;
+            self.has_summoned(id);
             return Ok(format!("Summoned new {}", kind.display_name()));
         }
         if let Some(kind) = super::monsters::MonsterKind::parse(entity) {

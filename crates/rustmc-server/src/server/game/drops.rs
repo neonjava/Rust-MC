@@ -497,26 +497,45 @@ impl Game {
         };
         player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
         let taken = count - left;
-        let collector_entity = player.entity_id;
+        let collector = player.entity_id;
+        self.show_taken(entity_id, collector, taken);
+        self.leave(entity_id, left);
+    }
+
+    /// Lets the mob `collector` take one of an item on the ground.
+    pub(super) fn take_one(&mut self, entity_id: i32, collector: i32) -> Option<ItemStack> {
+        let stack = self.drops.get(&entity_id)?.item.stack.clone();
+        let (one, rest) = stack.split(1).ok()?;
+        self.show_taken(entity_id, collector, 1);
+        self.leave(entity_id, rest.map_or(0, |rest| rest.count()));
+        Some(one)
+    }
+
+    /// Lets everybody who sees an item see how somebody takes so many of it.
+    pub(super) fn show_taken(&self, entity_id: i32, collector: i32, taken: u16) {
         let mut collect = Vec::new();
         put_varint(entity_id as u32, &mut collect);
-        put_varint(collector_entity as u32, &mut collect);
+        put_varint(collector as u32, &mut collect);
         put_varint(u32::from(taken), &mut collect);
         let collect = Arc::new(Packet {
             id: clientbound::TAKE_ITEM_ENTITY,
             body: collect,
         });
         for viewer in self.players.values() {
-            if viewer.seen.contains(&entity_id) || viewer.entity_id == collector_entity {
+            if viewer.seen.contains(&entity_id) || viewer.entity_id == collector {
                 viewer.handle.send(Outgoing::Shared(Arc::clone(&collect)));
             }
         }
+    }
+
+    /// Leaves so many of an item on the ground.
+    fn leave(&mut self, entity_id: i32, left: u16) {
         if left == 0 {
             self.remove_drop(entity_id);
         } else if let Some(item) = self.drops.get_mut(&entity_id)
-            && let Ok((rest, _)) = item.item.stack.clone().split(left)
+            && let Ok((rest, taken)) = item.item.stack.clone().split(left)
         {
-            if taken > 0 {
+            if taken.is_some() {
                 self.entity_work.note(entity_id, item.chunk());
             }
             item.item.stack = rest;

@@ -94,6 +94,7 @@ pub(super) struct Person {
     pub has_treat: bool,
     /// Whether they hold what rabbits eat.
     pub has_carrot: bool,
+    pub sneaks: bool,
     /// Where they look.
     pub look: [f32; 2],
     /// The foot of the bed they sleep in.
@@ -151,12 +152,37 @@ pub(super) fn number(tags: &BTreeMap<String, Tag>, name: &str) -> Option<i32> {
     tags.get(name).and_then(Tag::as_i32)
 }
 
-fn uuid_of(tag: &Tag) -> Option<[u8; 16]> {
+pub(super) fn uuid_of(tag: &Tag) -> Option<[u8; 16]> {
     let Tag::IntArray(parts) = tag else {
         return None;
     };
     let parts: [i32; 4] = parts.as_slice().try_into().ok()?;
     parts.map(i32::to_be_bytes).as_flattened().try_into().ok()
+}
+
+pub(super) const EQUIPMENT: &str = "equipment";
+pub(super) const DROP_CHANCES: &str = "drop_chances";
+
+/// What an animal wears or holds in the slot called `slot`.
+pub(super) fn slot_of<'a>(tags: &'a BTreeMap<String, Tag>, slot: &str) -> Option<&'a Tag> {
+    tags.get(EQUIPMENT)?.get(slot)
+}
+
+/// Notes what an animal wears or holds in a slot, and the chance that it falls.
+pub(super) fn put_slot(tags: &mut BTreeMap<String, Tag>, slot: &str, item: Option<(Tag, f32)>) {
+    let (item, chance) = item.unzip();
+    for (name, what) in [(EQUIPMENT, item), (DROP_CHANCES, chance.map(Tag::Float))] {
+        // What else it holds stays.
+        let mut all = match tags.remove(name) {
+            Some(Tag::Compound(all)) => all,
+            _ => Default::default(),
+        };
+        all.retain(|other, _| other != slot);
+        all.extend(what.map(|what| (slot.to_owned(), what)));
+        if !all.is_empty() {
+            tags.insert(name.to_owned(), Tag::Compound(all));
+        }
+    }
 }
 
 pub(super) fn uuid_tag(uuid: [u8; 16]) -> Tag {
@@ -170,14 +196,14 @@ pub(super) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 impl Game {
-    /// The players that cats, wolves and rabbits care about; nobody if there are none of
-    /// those.
+    /// The players that cats, wolves, rabbits and foxes care about; nobody if there are
+    /// none of those.
     pub(super) fn people_of_pets(&self) -> Vec<Person> {
-        if !self
-            .animals
-            .values()
-            .any(|animal| animal.cat.is_some() || animal.wolf.is_some() || animal.rabbit.is_some())
-        {
+        let minds = |animal: &Animal| {
+            let is_pet = animal.cat.is_some() || animal.wolf.is_some();
+            is_pet || animal.rabbit.is_some() || animal.fox.is_some()
+        };
+        if !self.animals.values().any(minds) {
             return Vec::new();
         }
         let players = self.players.iter();
@@ -203,6 +229,7 @@ impl Game {
                     has_fish: holds(|item| AnimalKind::Cat.is_food(item)),
                     has_treat: holds(is_treat),
                     has_carrot: holds(|item| AnimalKind::Rabbit.is_food(item)),
+                    sneaks: player.sneaking,
                 }
             })
             .collect()

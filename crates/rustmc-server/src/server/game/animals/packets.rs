@@ -11,6 +11,7 @@
 //! Sources: Official Java 26.3 packet captures (`docs/PROVENANCE.md`).
 
 use super::cats::{Cat, PLAIN_COAT};
+use super::foxes::Fox;
 use super::pets::PLAIN_COLLAR;
 use super::wolves::{self, Wolf};
 use super::{Animal, AnimalKind, VoiceType};
@@ -47,6 +48,10 @@ const META_WOLF_COLLAR: u8 = 21;
 const META_ANGRY_UNTIL: u8 = 22;
 const META_WOLF_COAT: u8 = 23;
 const META_WOLF_VOICE: (u8, u32) = (24, 0x1a);
+/// The coat of a fox, what it does, and the first of the two whom it trusts.
+const META_FOX_COAT: u8 = 18;
+const META_FOX_FLAGS: u8 = 19;
+const META_FRIENDS: u8 = 20;
 /// The coat of a rabbit.
 const META_RABBIT_COAT: u8 = 18;
 const META_TYPE_LONG: u32 = 2;
@@ -151,13 +156,16 @@ pub(super) fn animal_metadata_packet(animal: &Animal) -> Packet {
         put_varint(META_TYPE_VARINT, &mut body);
         put_varint(rabbit.coat as u32, &mut body);
     }
+    if let Some(fox) = &animal.fox {
+        put_fox(fox, &mut body);
+    }
     let voice = match animal.kind {
         AnimalKind::Cow => Some(META_COW_VOICE),
         AnimalKind::Pig => Some(META_PIG_VOICE),
         AnimalKind::Chicken => Some(META_CHICKEN_VOICE),
         AnimalKind::Cat => Some(META_CAT_VOICE),
         AnimalKind::Wolf => Some(META_WOLF_VOICE),
-        AnimalKind::Sheep | AnimalKind::Ocelot | AnimalKind::Rabbit => None,
+        AnimalKind::Sheep | AnimalKind::Ocelot | AnimalKind::Rabbit | AnimalKind::Fox => None,
     };
     let types = animal.kind.voice_types();
     if animal.voice_type != VoiceType::Classic
@@ -245,6 +253,25 @@ fn put_wolf(wolf: &Wolf, body: &mut Vec<u8>) {
     }
     if wolf.coat != wolves::PLAIN_COAT {
         put(META_WOLF_COAT, META_TYPE_WOLF_COAT, &[wolf.coat]);
+    }
+}
+
+/// What only foxes have.
+fn put_fox(fox: &Fox, body: &mut Vec<u8>) {
+    let mut put = |index: u8, kind: u32, value: &[u8]| {
+        body.push(index);
+        put_varint(kind, body);
+        body.extend(value);
+    };
+    if fox.is_snowy {
+        put(META_FOX_COAT, META_TYPE_VARINT, &[1]);
+    }
+    if fox.was_flagged || fox.flags() != 0 {
+        put(META_FOX_FLAGS, META_TYPE_BYTE, &[fox.flags()]);
+    }
+    for (index, friend) in (META_FRIENDS..).zip(fox.friends()) {
+        let value = [&[1], &friend[..]].concat();
+        put(index, META_TYPE_OPTIONAL_UUID, &value);
     }
 }
 

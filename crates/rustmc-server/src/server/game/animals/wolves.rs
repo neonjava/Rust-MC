@@ -14,7 +14,7 @@
 
 use std::collections::BTreeMap;
 
-use super::pets::Pet;
+use super::pets::{Pet, put_slot, slot_of};
 use super::{Animal, AnimalKind, dye_color_of};
 use crate::item::ItemStack;
 use crate::net::framing::Packet;
@@ -51,8 +51,6 @@ const COAT: &str = "variant";
 const ANGRY_UNTIL: &str = "anger_end_time";
 /// Who made it angry; RustMC keeps the time only.
 const ANGRY_AT: &str = "angry_at";
-const EQUIPMENT: &str = "equipment";
-const DROP_CHANCES: &str = "drop_chances";
 const BODY: &str = "body";
 const ATTRIBUTES: &str = "attributes";
 const MAX_HEALTH: &str = "minecraft:max_health";
@@ -211,7 +209,7 @@ impl Wolf {
         }
         let coat = tags.get(COAT).and_then(Tag::as_str);
         let coat = coat.and_then(|name| COATS.iter().position(|coat| *coat == name));
-        let worn = tags.get(EQUIPMENT).and_then(|worn| worn.get(BODY));
+        let worn = slot_of(tags, BODY);
         let armor = worn.and_then(|worn| read_stack(worn, max_stack).ok());
         let armor = armor.filter(|worn| worn.item() == ARMOR);
         Some(Self {
@@ -236,21 +234,12 @@ impl Wolf {
         if self.wears_unknown {
             return;
         }
-        let mut put = |name: &str, what: Option<Tag>| {
-            // What else it holds stays.
-            let mut all = match tags.remove(name) {
-                Some(Tag::Compound(all)) => all,
-                _ => Default::default(),
-            };
-            all.retain(|slot, _| slot != BODY);
-            all.extend(what.map(|what| (BODY.to_owned(), what)));
-            if !all.is_empty() {
-                tags.insert(name.to_owned(), Tag::Compound(all));
-            }
-        };
         let armor = self.armor.as_ref();
-        put(EQUIPMENT, armor.map(stack_tag));
-        put(DROP_CHANCES, armor.map(|_| Tag::Float(ALWAYS_DROPS)));
+        put_slot(
+            tags,
+            BODY,
+            armor.map(|armor| (stack_tag(armor), ALWAYS_DROPS)),
+        );
     }
 
     pub fn is_tame(&self) -> bool {
