@@ -10,6 +10,7 @@
 //!
 //! Sources: Official Java 26.3 packet captures (`docs/PROVENANCE.md`).
 
+use super::cats::{Cat, PLAIN_COAT, PLAIN_COLLAR};
 use super::{Animal, AnimalKind, VoiceType};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_varint, read_varint};
@@ -29,6 +30,22 @@ const META_SHEEP_WOOL: u8 = 18;
 const META_COW_VOICE: (u8, u32) = (19, 0x18);
 const META_PIG_VOICE: (u8, u32) = (20, 0x1d);
 const META_CHICKEN_VOICE: (u8, u32) = (19, 0x1f);
+const META_CAT_VOICE: (u8, u32) = (24, 0x16);
+/// Whether a cat sits and is tame, whose it is, its coat and its collar.
+const META_TAME: u8 = 18;
+const META_OWNER: u8 = 19;
+const META_COAT: u8 = 20;
+/// Whether it lies beside its owner, and whether it is about to.
+const META_LIES: u8 = 21;
+const META_SETTLES: u8 = 22;
+const META_COLLAR: u8 = 23;
+const FLAG_SITS: u8 = 1;
+const FLAG_TAME: u8 = 4;
+/// Whether an ocelot trusts players.
+const META_TRUSTS: u8 = 18;
+const META_TYPE_VARINT: u32 = 1;
+const META_TYPE_OPTIONAL_UUID: u32 = 13;
+const META_TYPE_COAT: u32 = 21;
 const META_TYPE_BYTE: u32 = 0;
 const META_TYPE_FLOAT: u32 = 3;
 const META_TYPE_BOOLEAN: u32 = 8;
@@ -80,6 +97,15 @@ pub(super) fn animal_metadata_packet(animal: &Animal) -> Packet {
         body.push(META_POSE);
         put_varint(META_TYPE_POSE, &mut body);
         put_varint(pose::DYING as u32, &mut body);
+    } else if let Some(cat) = animal.cat.as_ref().filter(|cat| cat.crept) {
+        let pose = if cat.creeps {
+            pose::CROUCHING
+        } else {
+            pose::STANDING
+        };
+        body.push(META_POSE);
+        put_varint(META_TYPE_POSE, &mut body);
+        put_varint(pose as u32, &mut body);
     }
     animal.exposure.put_entries(&animal.shown, &mut body);
     body.push(META_HEALTH);
@@ -102,11 +128,15 @@ pub(super) fn animal_metadata_packet(animal: &Animal) -> Packet {
             body.push(wool_byte);
         }
     }
+    if let Some(cat) = &animal.cat {
+        put_cat(animal.kind, cat, &mut body);
+    }
     let voice = match animal.kind {
         AnimalKind::Cow => Some(META_COW_VOICE),
         AnimalKind::Pig => Some(META_PIG_VOICE),
         AnimalKind::Chicken => Some(META_CHICKEN_VOICE),
-        AnimalKind::Sheep => None,
+        AnimalKind::Cat => Some(META_CAT_VOICE),
+        AnimalKind::Sheep | AnimalKind::Ocelot => None,
     };
     let types = animal.kind.voice_types();
     if animal.voice_type != VoiceType::Classic
@@ -121,6 +151,47 @@ pub(super) fn animal_metadata_packet(animal: &Animal) -> Packet {
     Packet {
         id: clientbound::SET_ENTITY_DATA,
         body,
+    }
+}
+
+/// What only cats and ocelots have.
+fn put_cat(kind: AnimalKind, cat: &Cat, body: &mut Vec<u8>) {
+    let mut put = |index: u8, kind: u32, value: &[u8]| {
+        body.push(index);
+        put_varint(kind, body);
+        body.extend(value);
+    };
+    if kind == AnimalKind::Ocelot {
+        if cat.trusts {
+            put(META_TRUSTS, META_TYPE_BOOLEAN, &[1]);
+        }
+        return;
+    }
+    if let Some(owner) = cat.owner {
+        let sits = cat.sits || cat.rest.is_there;
+        let flags = FLAG_TAME | if sits { FLAG_SITS } else { 0 };
+        put(META_TAME, META_TYPE_BYTE, &[flags]);
+        // There is an owner, and who.
+        put(
+            META_OWNER,
+            META_TYPE_OPTIONAL_UUID,
+            &[&[1], &owner[..]].concat(),
+        );
+    }
+    // Both numbers are below 128, which is one byte.
+    if cat.coat != PLAIN_COAT {
+        put(META_COAT, META_TYPE_COAT, &[cat.coat]);
+    }
+    if cat.rested {
+        put(META_LIES, META_TYPE_BOOLEAN, &[u8::from(cat.rest.lies())]);
+        put(
+            META_SETTLES,
+            META_TYPE_BOOLEAN,
+            &[u8::from(cat.rest.settles())],
+        );
+    }
+    if cat.collar != PLAIN_COLLAR {
+        put(META_COLLAR, META_TYPE_VARINT, &[cat.collar]);
     }
 }
 

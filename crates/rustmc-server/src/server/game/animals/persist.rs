@@ -14,6 +14,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use super::cats::Cat;
 use super::{Animal, AnimalKind, BABY_AGE_TICKS};
 use crate::server::game::Game;
 use crate::server::game::entity_files::{ChunkPos, Kept};
@@ -84,10 +85,13 @@ impl Kept for Animal {
             AnimalKind::Chicken => {
                 set(EGG_TIME, Tag::Int(ticks(self.egg_ticks)));
             }
-            AnimalKind::Cow | AnimalKind::Pig => {}
+            _ => {}
         }
         if self.kind.voice_types().len() > 1 {
             set(VOICE, Tag::String(self.voice_type.name().to_owned()));
+        }
+        if let Some(cat) = &self.cat {
+            cat.write(self.kind, &mut mob.other);
         }
         Some(mob.tag())
     }
@@ -113,6 +117,7 @@ impl Animal {
         if let Some(voice) = voice.and_then(|name| types.find(|voice| voice.name() == name)) {
             self.voice_type = *voice;
         }
+        self.cat = Cat::read(self.kind, &tags);
         self.other = tags;
     }
 }

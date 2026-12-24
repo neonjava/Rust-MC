@@ -280,6 +280,11 @@ impl Player {
 }
 
 impl Game {
+    /// The half of the bed for the feet of a player who sleeps.
+    pub(super) fn foot_of_sleeper(&self, asleep: &Asleep) -> Option<BlockPos> {
+        self.bed_at(asleep.bed).map(|bed| bed.foot)
+    }
+
     /// The bed one half of which is at `pos`, if both are there.
     fn bed_at(&self, pos: BlockPos) -> Option<Bed> {
         let state = self.state_name_at(pos)?;
@@ -591,6 +596,7 @@ impl Game {
                 self.weather.wake_up();
             }
             for (id, _) in waking {
+                self.bring_gifts(id);
                 self.get_up(id);
             }
             return;

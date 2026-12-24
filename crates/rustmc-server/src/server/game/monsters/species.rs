@@ -70,6 +70,8 @@ pub(in crate::server::game) struct Monster {
     pub vermin: Option<Vermin>,
     /// The size of a phantom, and where it flies.
     pub flyer: Option<Flyer>,
+    /// Whether a creeper runs from a cat now.
+    pub flees: bool,
     /// How far it is on its way to become another kind.
     pub turning: Turning,
     pub provoked_ticks: u32,
@@ -251,6 +253,7 @@ impl Monster {
             witch: Witch::of(kind),
             vermin: Vermin::of(kind, &BTreeMap::new()),
             flyer: Flyer::of(kind, &BTreeMap::new()),
+            flees: false,
             turning: Turning::default(),
             provoked_ticks: 0,
             hunt: Hunt::default(),

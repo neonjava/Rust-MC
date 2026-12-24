@@ -95,5 +95,4 @@ and `PersistenceRequired` were kept, as were a third one from RustMC and the sta
 
 ## Not done
 
-- Cats, which phantoms keep away from.
 - Counting other statistics, and the statistics screen.

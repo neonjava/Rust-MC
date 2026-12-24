@@ -17,8 +17,9 @@
 //! loot, and `5 XP` orb drops.
 //! Kept in the world's entity files (`entity_files`). What the world does to
 //! them, sunlight among it: `harm::mobs`.
-//! Whom they hunt and how they come near: `hunt`. Slimes: `hopping`. Endermen:
-//! `enderman`, and the blocks they take: `carrying`. Witches: `witch`.
+//! Whom they hunt and how they come near: `hunt`. Creepers and cats: `wary`.
+//! Slimes: `hopping`. Endermen: `enderman`, and the blocks they take: `carrying`.
+//! Witches: `witch`.
 //! Silverfish and endermites: `infesting`. Phantoms: `flying`, and when they come:
 //! `sleepless`.
 //! TODO: mob heads that charged creepers leave, and monsters that ride others.
@@ -47,6 +48,7 @@ pub mod spawning;
 mod species;
 mod turning;
 mod villager;
+mod wary;
 mod witch;
 
 use super::game_rules::GameRule;
@@ -54,6 +56,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use afflict::effect_of_hit;
+pub(super) use afflict::fullness_of_moon;
 use enderman::Ender;
 use flying::{Flyer, SWOOP_SOUND, SWOOP_VOLUME};
 use hopping::Hopper;
@@ -223,6 +226,7 @@ impl Game {
             witch: Witch::of(kind),
             vermin: Vermin::of(kind, &mob.other),
             flyer: Flyer::of(kind, &mob.other),
+            flees: false,
             turning: Turning::of(kind, &mob.other),
             provoked_ticks: 0,
             hunt: Hunt::new(kind),
@@ -438,6 +442,7 @@ impl Game {
         self.spawn_natural_monsters();
         self.spawn_phantoms();
 
+        let cats = self.feared_cats();
         let targets: Vec<(ConnectionId, [f64; 3])> = self
             .players
             .iter()
@@ -491,7 +496,7 @@ impl Game {
 
             if mob.flyer.is_some() {
                 let before = mob.position;
-                let flown = self.tick_phantom(&mut mob, &targets);
+                let flown = self.tick_phantom(&mut mob, &targets, &cats);
                 if let Some((player, damage)) = flown.hit {
                     melee_hits.push((player, eid, mob.position, mob.kind, damage));
                 }
@@ -546,7 +551,18 @@ impl Game {
             // Whether it goes sideways or back, with its face to the target.
             let mut faces = None;
             mob.hunt.hurries = false;
-            if let Some(prey) = prey {
+            let flight = self.flee_cats(&mut mob, &cats);
+            if let Some((place, pace)) = flight {
+                mob.wander_target = Some(place);
+                mob.calm_down();
+                let goal = [place[0], mob.position[1], place[1]];
+                let who = mob.traveller(pace, EASY_DROP, WANDER_RANGE);
+                let step = self.step_towards(&mut mob.route, &who, goal);
+                (way, is_checked) = (step.by, step.is_checked);
+                if step.is_stuck {
+                    mob.wander_target = None;
+                }
+            } else if let Some(prey) = prey {
                 mob.wander_target = None;
                 mob.mind.look.start(Gaze::Place(prey.eyes()), 1);
                 let mut comes = true;
@@ -628,13 +644,7 @@ impl Game {
                 }
             } else {
                 mob.lower_bow();
-                // Cancel swelling if target vanished.
-                if mob.swelling {
-                    mob.swelling = false;
-                    mob.swell_changed = true;
-                    mob.meta_dirty = true;
-                }
-                mob.fuse_ticks = mob.fuse_ticks.saturating_sub(1);
+                mob.calm_down();
                 if let Some(target) = mob.wander_target {
                     let dx = target[0] - mob.position[0];
                     let dz = target[1] - mob.position[2];

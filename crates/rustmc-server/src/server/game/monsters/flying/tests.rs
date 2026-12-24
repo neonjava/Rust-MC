@@ -6,6 +6,7 @@ use super::super::super::falling::tests::test_game;
 use super::super::super::fluids::tests::fill_floor;
 use super::super::MonsterTypeIds;
 use super::*;
+use crate::server::game::animals::AnimalKind;
 use crate::server::game::harm::{Hazard, Source};
 
 const GROUND: i32 = 70;
@@ -141,7 +142,7 @@ fn it_dives_bites_and_comes_again_after_three_seconds() {
     let players = [(PLAYER, [24.5, FEET, 24.5])];
     let (mut swoops, mut bites) = (Vec::new(), Vec::new());
     for tick in 1..=500 {
-        let flown = game.tick_phantom(&mut mob, &players);
+        let flown = game.tick_phantom(&mut mob, &players, &Feared::default());
         if flown.swoops.is_some() {
             swoops.push(tick);
             let up = flyer(&mob).anchor.expect("above the player")[1] - GROUND - 1;
@@ -167,7 +168,7 @@ fn a_blow_ends_a_dive() {
     let players = [(PLAYER, [24.5, FEET, 24.5])];
     let wait = |game: &mut Game, mob: &mut Monster, ticks: u32| {
         for _ in 0..ticks {
-            game.tick_phantom(mob, &players);
+            game.tick_phantom(mob, &players, &Feared::default());
         }
     };
     wait(&mut game, &mut mob, DIVES + THINKS_EVERY);
@@ -179,11 +180,30 @@ fn a_blow_ends_a_dive() {
 }
 
 #[test]
+fn a_cat_ends_each_dive() {
+    let (mut game, dir, mut mob) = with_phantom(15.0);
+    game.animal_types.set(AnimalKind::Cat, 1);
+    let cat = [24.5, FEET, 26.5];
+    game.spawn_animal(AnimalKind::Cat, cat, false, None);
+    let players = [(PLAYER, [24.5, FEET, 24.5])];
+    let (mut swoops, mut bites) = (0, 0);
+    for tick in 0..600 {
+        game.tick = tick;
+        let cats = game.feared_cats();
+        let flown = game.tick_phantom(&mut mob, &players, &cats);
+        swoops += u32::from(flown.swoops.is_some());
+        bites += u32::from(flown.hit.is_some());
+    }
+    assert!(swoops >= 3 && bites == 0, "{swoops} {bites}");
+    end(game, dir);
+}
+
+#[test]
 fn it_takes_the_highest_player_near_by() {
     let (mut game, dir, mut mob) = with_phantom(15.0);
     let far = [(PLAYER, [45.5, FEET, 24.5])];
     for _ in 0..LOOKS {
-        game.tick_phantom(&mut mob, &far);
+        game.tick_phantom(&mut mob, &far, &Feared::default());
     }
     assert_eq!(mob.hunt.target, None);
     let near = [
@@ -192,7 +212,7 @@ fn it_takes_the_highest_player_near_by() {
         (3, [21.5, FEET + 2.0, 21.5]),
     ];
     for _ in 0..(LOOKS_EVERY + 1) * THINKS_EVERY {
-        game.tick_phantom(&mut mob, &near);
+        game.tick_phantom(&mut mob, &near, &Feared::default());
     }
     assert_eq!(mob.hunt.target, Some(2));
     end(game, dir);
@@ -203,7 +223,7 @@ fn it_never_flies_through_the_ground() {
     let (mut game, dir, mut mob) = with_phantom(1.0);
     let mut lowest = f64::INFINITY;
     for _ in 0..600 {
-        game.tick_phantom(&mut mob, &[]);
+        game.tick_phantom(&mut mob, &[], &Feared::default());
         lowest = lowest.min(mob.position[1]);
     }
     assert!(lowest >= FEET - 1.0e-6, "{lowest}");

@@ -4,7 +4,8 @@
 //! a glider, which cannot stop, and so its victims have a chance to strike back.
 //! Done: circles that grow and move up and down, looking for the highest player,
 //! dives and what ends them, bodies of every size, their files.
-//! TODO: cats, which keep phantoms from diving; the wind and web that slow them down.
+//! Cats end a dive.
+//! TODO: the wind and web that slow them down.
 //!
 //! Sources: phantoms followed tick by tick on the official Java 26.3 server, circling
 //! and hunting, below roofs and near the ground (docs/provenance/phantoms.md).
@@ -20,7 +21,7 @@ use crate::server::game::Game;
 use crate::server::game::blocks::PLAYER_HEIGHT;
 use crate::server::game::combat::Difficulty;
 use crate::server::game::fluids::FluidKind;
-use crate::server::game::mobs::turned;
+use crate::server::game::mobs::{Feared, turned};
 use crate::server::game::movement::WorldBlocks;
 use crate::server::game::movement::room::{Room, walls_in};
 use crate::storage::nbt::Tag;
@@ -80,6 +81,10 @@ const DIVES_AFTER: u32 = 5;
 const ABOVE_VICTIM: i32 = 20;
 const ABOVE_GROUND: i32 = 10;
 const ABOVE_MORE: u32 = 20;
+/// How near a cat keeps it from diving, to the sides and up and down, and ticks
+/// between two looks for one.
+const FEARS_CATS: [f64; 2] = [16.0, 16.0];
+const MINDS_CATS_EVERY: u64 = 20;
 /// The gap between two bodies over which it bites.
 const BITES: f64 = 0.2;
 const PLAYER_HALF_WIDTH: f64 = 0.3;
@@ -131,6 +136,8 @@ pub(in crate::server::game) struct Flyer {
     /// Whether it is time to dive, and whether it does.
     is_diving: bool,
     chases: bool,
+    /// The tick from which it looks for cats again.
+    minds_cats_at: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -221,6 +228,7 @@ impl Flyer {
             dives_in: None,
             is_diving: false,
             chases: false,
+            minds_cats_at: 0,
         })
     }
 
@@ -363,6 +371,7 @@ impl Game {
         &mut self,
         mob: &mut Monster,
         players: &[(ConnectionId, [f64; 3])],
+        cats: &Feared,
     ) -> Flown {
         let mut flown = Flown::default();
         // A copy, because the size of the monster is asked for meanwhile.
@@ -372,7 +381,7 @@ impl Game {
         flyer.thinks_in = flyer.thinks_in.saturating_sub(1);
         if flyer.thinks_in == 0 {
             flyer.thinks_in = THINKS_EVERY;
-            self.think(&mut flyer, mob, players, &mut flown);
+            self.think(&mut flyer, mob, players, cats, &mut flown);
         }
         self.fly(&mut flyer, mob);
         mob.flyer = Some(flyer);
@@ -386,11 +395,15 @@ impl Game {
         flyer: &mut Flyer,
         mob: &mut Monster,
         players: &[(ConnectionId, [f64; 3])],
+        cats: &Feared,
         flown: &mut Flown,
     ) {
         let mut victim = self.victim_of(flyer, mob, players);
         if !victim.is_some_and(|victim| victim.is_seen) && flyer.dives_in.take().is_some() {
             self.rise(flyer, mob.position);
+        }
+        if flyer.chases && self.is_hissed_at(flyer, mob, cats) {
+            flyer.is_diving = false;
         }
         if flyer.chases && !(flyer.is_diving && victim.is_some()) {
             (flyer.chases, flyer.is_diving) = (false, false);
@@ -435,6 +448,15 @@ impl Game {
                 flyer.circle(mob.position, below, above, &mut self.random);
             }
         }
+    }
+
+    /// Whether cats near a phantom drive it off, which it asks itself once a second.
+    fn is_hissed_at(&mut self, flyer: &mut Flyer, mob: &Monster, cats: &Feared) -> bool {
+        if self.tick < flyer.minds_cats_at {
+            return false;
+        }
+        flyer.minds_cats_at = self.tick + MINDS_CATS_EVERY;
+        cats.nearest(mob.position, FEARS_CATS).is_some() && self.hiss(mob.position, FEARS_CATS)
     }
 
     /// Whom it is after now.

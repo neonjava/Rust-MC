@@ -73,6 +73,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [x] Witches that throw and drink potions
 - [x] Silverfish that hide in blocks and call others, and endermites
 - [x] Phantoms that dive at players who have not slept for three days
+- [x] Cats and ocelots: taming, trust, naps, gifts, and creepers and phantoms that fear them
 - [x] Crops, farmland, saplings and other plants that grow, with bone meal and hoes
 - [x] Bows with arrows you can collect again, and shields that stop blows, arrows and explosions
 - [x] Status effects of players, from food and commands

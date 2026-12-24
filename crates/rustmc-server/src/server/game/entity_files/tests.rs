@@ -39,7 +39,7 @@ fn saved(game: &Game, chunk: ChunkPos) -> Vec<Tag> {
 #[test]
 fn an_animal_is_in_the_file_of_the_chunk_it_walked_into() {
     let (mut game, dir) = test_game(&[(0, 0), (1, 0)]);
-    game.animal_types.cow = Some(1);
+    game.animal_types.set(AnimalKind::Cow, 1);
     // One that RustMC does not move stays as it is through every save.
     let mut still = cow(4.5);
     still.placed.uuid = [8; 16];

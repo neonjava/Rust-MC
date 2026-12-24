@@ -71,7 +71,7 @@ fn world() -> (Game, PathBuf) {
     ]);
     let (mut game, dir) = make_game(tables(), tags, &CHUNKS);
     game.lightning_type = Some(0);
-    game.animal_types.cow = Some(0);
+    game.animal_types.set(AnimalKind::Cow, 0);
     game.game_rules
         .set(GameRule::FireSpreadRadiusAroundPlayer, -1);
     for x in -8..8 {

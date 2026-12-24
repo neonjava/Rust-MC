@@ -1,5 +1,5 @@
 //! Species definitions, constants, dye/wool tables, and `Animal` state for
-//! passive farm animals (`cow`, `pig`, `sheep`, `chicken`).
+//! farm animals (`cow`, `pig`, `sheep`, `chicken`), cats and ocelots.
 //!
 //! Why: separating species metadata, bounds, food/sound tables, and state from
 //! the AI tick loop keeps both files concise and readable.
@@ -13,6 +13,7 @@
 
 use std::collections::BTreeMap;
 
+use super::cats::Cat;
 use crate::server::ProtocolIds;
 use crate::server::game::entity_files::ChunkPos;
 use crate::server::game::harm::{EASY_DROP, Exposure, Frailty, MobBody, Protection, Shape};
@@ -27,6 +28,8 @@ pub enum AnimalKind {
     Pig,
     Sheep,
     Chicken,
+    Cat,
+    Ocelot,
 }
 
 /// 16 vanilla dye/wool color names indexed by sheep `Color` (`0..=15`).
@@ -49,127 +52,215 @@ const WOOL_COLORS: [&str; 16] = [
     "black",
 ];
 
+/// What makes a kind.
+struct Traits {
+    name: &'static str,
+    id: &'static str,
+    spawn_egg: &'static str,
+    health: f32,
+    /// Its speed attribute, and how much faster it follows, joins and flees.
+    speed: f64,
+    paces: [f64; 3],
+    /// Half the width, the height, and the height of the eyes, grown and young.
+    size: Size,
+    young: Size,
+    food: &'static [&'static str],
+    /// Its voices in the order of their registry.
+    voices: &'static [VoiceType],
+    /// How loud it calls.
+    volume: f32,
+    /// Whether falls hurt it.
+    falls: bool,
+}
+
+type Size = (f64, f64, f64);
+
+/// In the order of `AnimalKind::ALL`.
+static TRAITS: [Traits; AnimalKind::ALL.len()] = [
+    Traits {
+        name: "Cow",
+        id: "minecraft:cow",
+        spawn_egg: "minecraft:cow_spawn_egg",
+        health: 10.0,
+        speed: 0.2,
+        paces: [1.25, 1.25, 2.0],
+        size: (0.45, 1.4, 1.3),
+        young: (0.225, 0.7, 0.69),
+        food: &["minecraft:wheat"],
+        voices: &[VoiceType::Classic, VoiceType::Moody],
+        volume: 0.4,
+        falls: true,
+    },
+    Traits {
+        name: "Pig",
+        id: "minecraft:pig",
+        spawn_egg: "minecraft:pig_spawn_egg",
+        health: 10.0,
+        speed: 0.25,
+        paces: [1.2, 1.1, 1.25],
+        size: (0.45, 0.9, 0.765),
+        young: (0.225, 0.45, 0.40625),
+        food: &["minecraft:carrot", "minecraft:potato", "minecraft:beetroot"],
+        voices: &[VoiceType::Big, VoiceType::Classic, VoiceType::Mini],
+        volume: 1.0,
+        falls: true,
+    },
+    Traits {
+        name: "Sheep",
+        id: "minecraft:sheep",
+        spawn_egg: "minecraft:sheep_spawn_egg",
+        health: 8.0,
+        speed: 0.23,
+        paces: [1.1, 1.1, 1.25],
+        size: (0.45, 1.3, 1.235),
+        young: (0.225, 0.65, 0.65625),
+        food: &["minecraft:wheat"],
+        voices: &[VoiceType::Classic],
+        volume: 1.0,
+        falls: true,
+    },
+    Traits {
+        name: "Chicken",
+        id: "minecraft:chicken",
+        spawn_egg: "minecraft:chicken_spawn_egg",
+        health: 4.0,
+        speed: 0.25,
+        paces: [1.0, 1.1, 1.4],
+        size: (0.2, 0.7, 0.644),
+        young: (0.1, 0.35, 0.28125),
+        food: &[
+            "minecraft:wheat_seeds",
+            "minecraft:melon_seeds",
+            "minecraft:pumpkin_seeds",
+            "minecraft:beetroot_seeds",
+            "minecraft:torchflower_seeds",
+            "minecraft:pitcher_pod",
+        ],
+        voices: &[VoiceType::Classic, VoiceType::Picky],
+        volume: 1.0,
+        falls: false,
+    },
+    Traits {
+        name: "Cat",
+        id: "minecraft:cat",
+        spawn_egg: "minecraft:cat_spawn_egg",
+        health: 10.0,
+        speed: 0.3,
+        paces: [1.0, 1.1, 1.5],
+        size: (0.3, 0.7, 0.35),
+        young: (0.15, 0.35, 0.34375),
+        food: FISH,
+        voices: &[VoiceType::Classic, VoiceType::Royal],
+        volume: 1.0,
+        falls: true,
+    },
+    Traits {
+        name: "Ocelot",
+        id: "minecraft:ocelot",
+        spawn_egg: "minecraft:ocelot_spawn_egg",
+        health: 10.0,
+        speed: 0.3,
+        paces: [1.0, 1.1, 1.5],
+        size: (0.3, 0.7, 0.595),
+        young: (0.15, 0.35, 0.34375),
+        food: FISH,
+        voices: &[VoiceType::Classic],
+        volume: 1.0,
+        falls: true,
+    },
+];
+
+/// What cats and ocelots eat.
+const FISH: &[&str] = &["minecraft:cod", "minecraft:salmon"];
+
 impl AnimalKind {
-    pub const ALL: [Self; 4] = [Self::Cow, Self::Pig, Self::Sheep, Self::Chicken];
+    pub const ALL: [Self; 6] = [
+        Self::Cow,
+        Self::Pig,
+        Self::Sheep,
+        Self::Chicken,
+        Self::Cat,
+        Self::Ocelot,
+    ];
+    /// Those of a farm, which appear on grass.
+    pub(super) const OF_FARMS: [Self; 4] = [Self::Cow, Self::Pig, Self::Sheep, Self::Chicken];
+
+    /// Whether it is a cat or an ocelot.
+    pub(super) fn is_feline(self) -> bool {
+        matches!(self, Self::Cat | Self::Ocelot)
+    }
+
+    fn traits(self) -> &'static Traits {
+        &TRAITS[self as usize]
+    }
 
     pub fn entity_id_name(self) -> &'static str {
-        match self {
-            Self::Cow => "minecraft:cow",
-            Self::Pig => "minecraft:pig",
-            Self::Sheep => "minecraft:sheep",
-            Self::Chicken => "minecraft:chicken",
-        }
+        self.traits().id
     }
 
     pub fn display_name(self) -> &'static str {
-        match self {
-            Self::Cow => "Cow",
-            Self::Pig => "Pig",
-            Self::Sheep => "Sheep",
-            Self::Chicken => "Chicken",
-        }
+        self.traits().name
     }
 
     pub fn parse(name: &str) -> Option<Self> {
-        let short = name.strip_prefix("minecraft:").unwrap_or(name);
-        match short {
-            "cow" => Some(Self::Cow),
-            "pig" => Some(Self::Pig),
-            "sheep" => Some(Self::Sheep),
-            "chicken" => Some(Self::Chicken),
-            _ => None,
-        }
+        let short = |id: &'static str| id.trim_start_matches("minecraft:");
+        let name = name.strip_prefix("minecraft:").unwrap_or(name);
+        Self::ALL
+            .into_iter()
+            .find(|kind| short(kind.traits().id) == name)
     }
 
     pub fn from_spawn_egg(item: &str) -> Option<Self> {
-        match item {
-            "minecraft:cow_spawn_egg" => Some(Self::Cow),
-            "minecraft:pig_spawn_egg" => Some(Self::Pig),
-            "minecraft:sheep_spawn_egg" => Some(Self::Sheep),
-            "minecraft:chicken_spawn_egg" => Some(Self::Chicken),
-            _ => None,
-        }
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.traits().spawn_egg == item)
     }
 
     pub fn max_health(self) -> f32 {
-        match self {
-            Self::Cow | Self::Pig => 10.0,
-            Self::Sheep => 8.0,
-            Self::Chicken => 4.0,
-        }
+        self.traits().health
     }
 
     /// The voices its kind has, in the order of their registry.
     pub(super) fn voice_types(self) -> &'static [VoiceType] {
-        match self {
-            Self::Cow => &[VoiceType::Classic, VoiceType::Moody],
-            Self::Pig => &[VoiceType::Big, VoiceType::Classic, VoiceType::Mini],
-            Self::Chicken => &[VoiceType::Classic, VoiceType::Picky],
-            Self::Sheep => &[VoiceType::Classic],
-        }
+        self.traits().voices
     }
 
     /// How loud it calls.
     pub(super) fn volume(self) -> f32 {
-        match self {
-            Self::Cow => 0.4,
-            _ => 1.0,
-        }
-    }
-
-    /// Its speed attribute.
-    fn speed_attribute(self) -> f64 {
-        match self {
-            Self::Cow => 0.2,
-            Self::Pig | Self::Chicken => 0.25,
-            Self::Sheep => 0.23,
-        }
+        self.traits().volume
     }
 
     /// Blocks a tick at which it does something.
     pub(super) fn pace(self, does: Doing) -> f64 {
-        let factor = match (does, self) {
-            (Doing::Walks, _) => 1.0,
-            (Doing::Follows, Self::Cow) => 1.25,
-            (Doing::Follows, Self::Pig) => 1.2,
-            (Doing::Follows, Self::Sheep) => 1.1,
-            (Doing::Follows, Self::Chicken) => 1.0,
-            (Doing::Joins, Self::Cow) => 1.25,
-            (Doing::Joins, _) => 1.1,
-            (Doing::Flees, Self::Cow) => 2.0,
-            (Doing::Flees, Self::Pig | Self::Sheep) => 1.25,
-            (Doing::Flees, Self::Chicken) => 1.4,
+        let [follows, joins, flees] = self.traits().paces;
+        let factor = match does {
+            Doing::Walks => 1.0,
+            Doing::Follows => follows,
+            Doing::Joins => joins,
+            Doing::Flees => flees,
+            Doing::Creeps => 0.6,
+            Doing::Shies => 0.8,
+            // It sprints.
+            Doing::Bolts => 1.33 * 1.3,
         };
-        speed(self.speed_attribute(), factor)
+        speed(self.traits().speed, factor)
+    }
+
+    fn size(self, baby: bool) -> Size {
+        if baby {
+            self.traits().young
+        } else {
+            self.traits().size
+        }
     }
 
     pub fn bounds(self, baby: bool) -> (f64, f64) {
-        let (hw, h) = match self {
-            Self::Cow => (0.45, 1.4),
-            Self::Pig => (0.45, 0.9),
-            Self::Sheep => (0.45, 1.3),
-            Self::Chicken => (0.2, 0.7),
-        };
-        if baby { (hw * 0.5, h * 0.5) } else { (hw, h) }
+        let (half_width, height, _) = self.size(baby);
+        (half_width, height)
     }
 
     pub fn is_food(self, item: &str) -> bool {
-        match self {
-            Self::Cow | Self::Sheep => item == "minecraft:wheat",
-            Self::Pig => matches!(
-                item,
-                "minecraft:carrot" | "minecraft:potato" | "minecraft:beetroot"
-            ),
-            Self::Chicken => matches!(
-                item,
-                "minecraft:wheat_seeds"
-                    | "minecraft:melon_seeds"
-                    | "minecraft:pumpkin_seeds"
-                    | "minecraft:beetroot_seeds"
-                    | "minecraft:torchflower_seeds"
-                    | "minecraft:pitcher_pod"
-            ),
-        }
+        self.traits().food.contains(&item)
     }
 }
 
@@ -182,6 +273,7 @@ pub(in crate::server::game) enum VoiceType {
     Big,
     Mini,
     Picky,
+    Royal,
 }
 
 impl VoiceType {
@@ -193,6 +285,7 @@ impl VoiceType {
             Self::Big => "minecraft:big",
             Self::Mini => "minecraft:mini",
             Self::Picky => "minecraft:picky",
+            Self::Royal => "minecraft:royal",
         }
     }
 }
@@ -206,38 +299,33 @@ pub(super) enum Doing {
     /// To the grown animals it belongs to.
     Joins,
     Flees,
+    /// Up to a fish or to its prey, crouching.
+    Creeps,
+    /// Away from somebody it fears, and from one who is close.
+    Shies,
+    Bolts,
 }
 
-/// Protocol entity-type IDs for passive animals resolved from `registries.json`.
+/// The numbers of the kinds in the protocol, from `registries.json`.
 #[derive(Debug, Clone, Copy, Default)]
-pub(in crate::server::game) struct AnimalTypeIds {
-    pub cow: Option<u32>,
-    pub pig: Option<u32>,
-    pub sheep: Option<u32>,
-    pub chicken: Option<u32>,
-}
+pub(in crate::server::game) struct AnimalTypeIds([Option<u32>; AnimalKind::ALL.len()]);
 
 impl AnimalTypeIds {
     pub fn from_ids(ids: &ProtocolIds) -> Self {
-        Self {
-            cow: ids.entity_type_id("minecraft:cow"),
-            pig: ids.entity_type_id("minecraft:pig"),
-            sheep: ids.entity_type_id("minecraft:sheep"),
-            chicken: ids.entity_type_id("minecraft:chicken"),
-        }
+        Self(AnimalKind::ALL.map(|kind| ids.entity_type_id(kind.entity_id_name())))
     }
 
     pub fn get(&self, kind: AnimalKind) -> Option<u32> {
-        match kind {
-            AnimalKind::Cow => self.cow,
-            AnimalKind::Pig => self.pig,
-            AnimalKind::Sheep => self.sheep,
-            AnimalKind::Chicken => self.chicken,
-        }
+        self.0[kind as usize]
+    }
+
+    #[cfg(test)]
+    pub fn set(&mut self, kind: AnimalKind, id: u32) {
+        self.0[kind as usize] = Some(id);
     }
 
     pub fn any_registered(&self) -> bool {
-        self.cow.is_some() || self.pig.is_some() || self.sheep.is_some() || self.chicken.is_some()
+        self.0.iter().any(Option::is_some)
     }
 }
 
@@ -293,6 +381,8 @@ pub(in crate::server::game) struct Animal {
     pub meal_ticks: u32,
     /// Ticks until adult chicken lays an egg.
     pub egg_ticks: u32,
+    /// What only cats and ocelots have.
+    pub(super) cat: Option<Cat>,
     pub mind: Mind,
     pub meta_dirty: bool,
     pub grew_up: bool,
@@ -365,7 +455,7 @@ impl Animal {
             },
             on_ground: self.on_ground,
             frailty: Frailty {
-                falls: self.kind != AnimalKind::Chicken,
+                falls: self.kind.traits().falls,
                 ..Frailty::default()
             },
             exposure: self.exposure,
@@ -374,13 +464,7 @@ impl Animal {
 
     /// Height of the eyes above the feet.
     pub(in crate::server::game) fn eye_height(&self) -> f64 {
-        let (grown, baby) = match self.kind {
-            AnimalKind::Cow => (1.3, 0.69),
-            AnimalKind::Pig => (0.765, 0.40625),
-            AnimalKind::Sheep => (1.235, 0.65625),
-            AnimalKind::Chicken => (0.644, 0.28125),
-        };
-        if self.is_baby() { baby } else { grown }
+        self.kind.size(self.is_baby()).2
     }
 
     pub(super) fn distance_sq_to_eye(&self, eye: [f64; 3]) -> f64 {
@@ -429,6 +513,7 @@ impl Animal {
             voice_type: VoiceType::Classic,
             meal_ticks: 0,
             egg_ticks: 6_000,
+            cat: Cat::read(kind, &BTreeMap::new()),
             mind: Mind::default(),
             meta_dirty: false,
             grew_up: false,

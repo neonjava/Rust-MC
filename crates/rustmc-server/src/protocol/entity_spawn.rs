@@ -27,6 +27,8 @@ pub const METADATA_TERMINATOR: u8 = 0xFF;
 
 /// Protocol pose constants.
 pub mod pose {
+    pub const STANDING: i32 = 0;
+    pub const CROUCHING: i32 = 5;
     pub const DYING: i32 = 7;
 }
 

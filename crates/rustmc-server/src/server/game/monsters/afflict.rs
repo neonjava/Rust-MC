@@ -27,7 +27,7 @@ const WORST: f64 = 0.25;
 const MOON: [f64; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
 
 /// How full the moon is, from 0 to 1.
-pub(super) fn fullness_of_moon(day_time: u64) -> f64 {
+pub(in crate::server::game) fn fullness_of_moon(day_time: u64) -> f64 {
     let phase = (day_time / TICKS_PER_DAY) % MOON.len() as u64;
     MOON[phase as usize]
 }

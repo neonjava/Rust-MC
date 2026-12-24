@@ -26,11 +26,14 @@
 //! `data/minecraft/loot_table/entities/{cow,pig,sheep,chicken}.json`;
 //! minecraft.wiki `Cow`, `Pig`, `Sheep`, `Chicken`.
 
+mod cats;
 mod family;
 mod graze;
+mod nap;
 mod packets;
 mod persist;
 pub(super) mod physics;
+mod prowl;
 mod species;
 
 use super::game_rules::GameRule;
@@ -79,8 +82,8 @@ pub const DEATH_REMOVE_TICKS: u32 = 20;
 /// How long an animal flees after a blow at least, and how much longer at most.
 const PANIC_TICKS: u32 = 40;
 const PANIC_RANGE_TICKS: u32 = 25;
-/// Ticks spent close to a mate before spawning a baby.
-pub const MATE_COMPLETE_TICKS: u32 = 20;
+/// Ticks a pair spends on finding together before there is a young one.
+pub const MATE_COMPLETE_TICKS: u32 = 60;
 /// Minimum/range ticks between chicken egg lays (5..=10 minutes).
 const EGG_LAY_MIN_TICKS: u32 = 6_000;
 const EGG_LAY_RANGE_TICKS: u32 = 6_000;
@@ -91,6 +94,8 @@ const TEMPT_STOP_RANGE: f64 = 2.5;
 /// Distance within which an animal in love seeks a same-species mate.
 pub const BREED_SEARCH_RANGE: f64 = 12.0;
 const BREED_MATE_RANGE: f64 = 1.8;
+/// How near the two have to be when their time is over.
+const BREED_DONE_RANGE: f64 = 3.0;
 /// Maximum eye-to-animal distance for `INTERACT` and `ATTACK`.
 pub const INTERACT_REACH: f64 = 4.5;
 pub const ATTACK_REACH: f64 = 5.0;
@@ -109,6 +114,8 @@ pub const ENTITY_EVENT_DEATH: u8 = 3;
 pub const ENTITY_EVENT_SHEEP_EAT: u8 = 10;
 pub const ENTITY_EVENT_LOVE_HEARTS: u8 = 18;
 
+/// In one of how many calls a tame cat purrs.
+const PURRS_SELDOM: u32 = 4;
 /// Ticks an animal is silent at least between two calls.
 const SILENCE: u32 = 120;
 /// How far a young animal sees grown ones, sideways and up, and how near it
@@ -152,6 +159,7 @@ impl Game {
             animal.wool_color = color;
             self.entity_work.note(entity_id, animal.chunk());
         }
+        self.dress_cat(entity_id);
         Some(entity_id)
     }
 
@@ -190,6 +198,7 @@ impl Game {
             voice_type: self.voice_of_newborn(kind),
             meal_ticks: 0,
             egg_ticks: EGG_LAY_MIN_TICKS + self.random.next_int() % EGG_LAY_RANGE_TICKS,
+            cat: None,
             mind: Mind {
                 look: Look::along(mob.yaw),
                 ..Mind::default()
@@ -256,15 +265,22 @@ impl Game {
         let kind = animal.kind;
         let pos = animal.position;
         let is_baby = animal.is_baby();
+        let voice = animal.voice_type;
         let sheared = animal.sheared;
         let wool_color = animal.wool_color;
         let can_breed = !is_baby && animal.breed_cooldown == 0 && animal.in_love_ticks == 0;
 
+        if self.use_on_cat(id, (slot, held_item.as_deref()), packet.entity_id) {
+            return Ok(());
+        }
         let Some(item) = held_item.as_deref() else {
             return Ok(());
         };
 
         if kind.is_food(item) {
+            if kind == AnimalKind::Cat && (can_breed || is_baby) {
+                self.play_voice(pos, (kind, voice, is_baby), "eat");
+            }
             if can_breed {
                 if let Some(a) = self.animals.get_mut(&packet.entity_id) {
                     a.in_love_ticks = LOVE_DURATION_TICKS;
@@ -519,6 +535,7 @@ impl Game {
         // Where which voice is heard, and what it does.
         let mut heard: Vec<([f64; 3], Speaker, &str)> = Vec::new();
         let herds = self.herds();
+        let people = self.cat_people();
         let mut eggs: Vec<[f64; 3]> = Vec::new();
         // Those that moved, and from where.
         let mut stepped = Vec::new();
@@ -562,7 +579,19 @@ impl Game {
             }
             let voice = (animal.kind, animal.voice_type, animal.is_baby());
             if animal.mind.voice.calls(SILENCE, &mut self.random) {
-                heard.push((animal.position, voice, "ambient"));
+                let is_stray = |cat: &cats::Cat| cat.owner.is_none();
+                let is_stray =
+                    animal.kind == AnimalKind::Cat && animal.cat.as_ref().is_some_and(is_stray);
+                let call = if is_stray {
+                    "stray_ambient"
+                } else if animal.kind == AnimalKind::Cat
+                    && self.random.next_int_bounded(PURRS_SELDOM) == 0
+                {
+                    "purreow"
+                } else {
+                    "ambient"
+                };
+                heard.push((animal.position, voice, call));
             }
 
             // Adult chicken periodic egg laying.
@@ -592,6 +621,9 @@ impl Game {
                 if animal.panic_ticks == 1 {
                     animal.wander_target = None;
                 }
+            } else if let Some(errand) = self.cat_errand(&mut animal, &people) {
+                (goal, watches) = errand.parts();
+                animal.wander_target = None;
             } else if let Some((mate_id, mate_pos)) = (!animal.is_baby()
                 && animal.in_love_ticks > 0)
                 .then(|| closest_mate(eid, animal.kind, animal.position, &in_love))
@@ -602,9 +634,11 @@ impl Game {
                 watches = Some([mate_pos[0], mate_pos[1] + animal.eye_height(), mate_pos[2]]);
                 if dx.hypot(dz) > BREED_MATE_RANGE {
                     goal = Some((mate_pos, Doing::Walks));
-                } else {
-                    animal.mate_ticks += 1;
-                    if animal.mate_ticks >= MATE_COMPLETE_TICKS && eid < mate_id {
+                }
+                animal.mate_ticks += 1;
+                if animal.mate_ticks >= MATE_COMPLETE_TICKS {
+                    animal.mate_ticks = 0;
+                    if dx.hypot(dz) < BREED_DONE_RANGE && eid < mate_id {
                         breeds.push((
                             eid,
                             mate_id,
@@ -718,9 +752,11 @@ impl Game {
                     c.mate_ticks = 0;
                     c.breed_cooldown = BREED_COOLDOWN_TICKS;
                 }
-                self.broadcast_animal_event(parent, ENTITY_EVENT_LOVE_HEARTS);
             }
-            let _ = self.spawn_animal(kind, mid, true, Some(color));
+            self.broadcast_animal_event(a, ENTITY_EVENT_LOVE_HEARTS);
+            if let Some(young) = self.spawn_animal(kind, mid, true, Some(color)) {
+                self.inherit(young, [a, b]);
+            }
             let xp = 1 + (self.random.next_int() % 7);
             self.spawn_xp_orbs([mid[0], mid[1] + 0.5, mid[2]], xp);
         }
@@ -810,7 +846,8 @@ impl Game {
         let Some(anchor) = self.players.values().next().map(|p| p.position) else {
             return;
         };
-        let kind = AnimalKind::ALL[(self.random.next_int() as usize) % AnimalKind::ALL.len()];
+        let kind =
+            AnimalKind::OF_FARMS[(self.random.next_int() as usize) % AnimalKind::OF_FARMS.len()];
         if self.animal_types.get(kind).is_none() {
             return;
         }
@@ -875,6 +912,11 @@ impl Game {
                     self.drop_item_stack(&wool, 1, drop_pos);
                 }
             }
+            AnimalKind::Cat => {
+                let string = (self.random.next_int() % 3) as u16;
+                self.drop_item_stack("minecraft:string", string, drop_pos);
+            }
+            AnimalKind::Ocelot => {}
             AnimalKind::Chicken => {
                 let feather = (self.random.next_int() % 3) as u16;
                 self.drop_item_stack("minecraft:feather", feather, drop_pos);
@@ -1018,10 +1060,10 @@ impl Game {
         } else {
             format!("minecraft:entity.{kind_name}.{what}")
         };
-        let (volume, high) = if what == "step" {
-            (STEP_VOLUME, 1.0)
-        } else {
-            (kind.volume(), pitch(young, &mut self.random))
+        let (volume, high) = match what {
+            "step" => (STEP_VOLUME, 1.0),
+            "purr" => (nap::PURR + self.random.next_float() * nap::PURR_MORE, 1.0),
+            _ => (kind.volume(), pitch(young, &mut self.random)),
         };
         self.play_animal_sound(pos, &sound, volume, high);
     }
