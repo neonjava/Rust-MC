@@ -61,6 +61,8 @@ pub enum Cause {
     Mob(&'static str),
     Arrow(String),
     Explosion(&'static str),
+    /// A bottle that somebody threw.
+    Spell(&'static str),
     Player(String),
 }
 
@@ -72,6 +74,7 @@ impl Cause {
             Self::Mob(mob) => format!("{name} was slain by {mob}"),
             Self::Arrow(shooter) => format!("{name} was shot by {shooter}"),
             Self::Explosion(mob) => format!("{name} was blown up by {mob}"),
+            Self::Spell(mob) => format!("{name} was killed by {mob} using magic"),
             Self::Player(other) => format!("{name} was slain by {other}"),
         }
     }

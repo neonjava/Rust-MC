@@ -54,6 +54,22 @@ impl Player {
     }
 }
 
+/// From where a player at `to` was hit, as an angle that clients shake along.
+pub(super) fn hurt_yaw(from: [f64; 3], to: [f64; 3]) -> f32 {
+    (from[0] - to[0]).atan2(to[2] - from[2]).to_degrees() as f32
+}
+
+/// How a hit from `from` pushes a player at `to`.
+pub(super) fn pushed_off(from: [f64; 3], to: [f64; 3]) -> [f64; 3] {
+    let [dx, dz] = [0, 2].map(|axis| to[axis] - from[axis]);
+    let away = dx.hypot(dz).max(0.001);
+    [
+        dx / away * PVP_KNOCKBACK_HORIZ,
+        PVP_KNOCKBACK_VERT,
+        dz / away * PVP_KNOCKBACK_HORIZ,
+    ]
+}
+
 /// Vanilla armor mitigation formula (`minecraft.wiki/Armor`).
 pub fn damage_after_armor(damage: f32, defense: f32, toughness: f32) -> f32 {
     if damage <= 0.0 || defense <= 0.0 {
@@ -152,19 +168,10 @@ impl Game {
             p.last_hurt = raw_damage;
         }
 
-        let dx = target_pos[0] - source_pos[0];
-        let dz = target_pos[2] - source_pos[2];
-        let hurt_yaw = (-dx).atan2(dz).to_degrees() as f32;
-        self.broadcast_player_damage(target_id, target_eid, attacker_eid, hurt_yaw);
+        let yaw = hurt_yaw(source_pos, target_pos);
+        self.broadcast_player_damage(target_id, target_eid, attacker_eid, yaw);
 
-        let vel = knockback.unwrap_or_else(|| {
-            let len = (dx * dx + dz * dz).sqrt().max(0.001);
-            [
-                dx / len * PVP_KNOCKBACK_HORIZ,
-                PVP_KNOCKBACK_VERT,
-                dz / len * PVP_KNOCKBACK_HORIZ,
-            ]
-        });
+        let vel = knockback.unwrap_or_else(|| pushed_off(source_pos, target_pos));
         if let Some(p) = self.players.get(&target_id) {
             p.handle
                 .send(Outgoing::Packet(entity_motion_packet(target_eid, vel)));
@@ -227,9 +234,21 @@ impl Game {
         put_varint((attacker_eid + 1) as u32, &mut dmg_body);
         put_varint((attacker_eid + 1) as u32, &mut dmg_body);
         dmg_body.push(0);
+        self.tell_of_hit(target_id, target_eid, dmg_body, hurt_yaw);
+    }
+
+    /// Sends a `Damage Event`, and how the player `target_id` shakes, to them and
+    /// to those who see them.
+    pub(super) fn tell_of_hit(
+        &self,
+        target_id: ConnectionId,
+        target_eid: i32,
+        damage_event: Vec<u8>,
+        hurt_yaw: f32,
+    ) {
         let dmg = Arc::new(Packet {
             id: clientbound::DAMAGE_EVENT,
-            body: dmg_body,
+            body: damage_event,
         });
 
         let mut hurt_body = Vec::new();

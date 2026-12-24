@@ -13,7 +13,9 @@ use super::hunt::Hunt;
 use super::kinds::MonsterKind;
 use super::turning::Turning;
 use super::villager::Villager;
+use super::witch::Witch;
 use crate::server::game::entity_files::ChunkPos;
+use crate::server::game::harm::mobs::Frailty;
 use crate::server::game::harm::{Exposure, MobBody, Protection, Shape};
 use crate::server::game::mobs::{Mind, Pose};
 use crate::server::game::paths::{Dares, Route, Traveller, Walker};
@@ -59,6 +61,8 @@ pub(in crate::server::game) struct Monster {
     pub hopper: Option<Hopper>,
     /// What an enderman notices, and what it carries.
     pub ender: Option<Ender>,
+    /// What a witch drinks, and what her potions do to her.
+    pub witch: Option<Witch>,
     /// How far it is on its way to become another kind.
     pub turning: Turning,
     pub provoked_ticks: u32,
@@ -103,7 +107,8 @@ impl Monster {
 
     /// Blocks a tick, when it `hunts` and when it only wanders.
     pub(super) fn pace(&self, hunts: bool) -> f64 {
-        self.kind.pace(hunts, self.is_young)
+        let haste = self.witch.as_ref().map_or(1.0, Witch::haste);
+        self.kind.pace(hunts, self.is_young) * haste * haste
     }
 
     /// It on its way somewhere at `speed`, down drops of up to `deepest`
@@ -174,6 +179,13 @@ impl Monster {
         self.dying_ticks.is_none() && self.health > 0.0
     }
 
+    /// What can hurt it now.
+    fn frailty(&self) -> Frailty {
+        let mut frailty = self.kind.frailty();
+        frailty.drowns &= !self.witch.as_ref().is_some_and(Witch::breathes_under_water);
+        frailty
+    }
+
     /// The monster as the world finds it.
     pub(in crate::server::game) fn body(&self) -> MobBody {
         let (half_width, height) = self.bounds();
@@ -185,7 +197,7 @@ impl Monster {
                 eye_height: self.eye_height(),
             },
             on_ground: self.on_ground,
-            frailty: self.kind.frailty(),
+            frailty: self.frailty(),
             exposure: self.exposure,
         }
     }
@@ -226,6 +238,7 @@ impl Monster {
             villager: None,
             hopper: Hopper::of(kind, &BTreeMap::new(), 0.0),
             ender: Ender::of(kind),
+            witch: Witch::of(kind),
             turning: Turning::default(),
             provoked_ticks: 0,
             hunt: Hunt::default(),

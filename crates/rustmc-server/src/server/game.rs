@@ -16,6 +16,7 @@ mod appearance;
 mod arrows;
 pub mod attributes;
 mod blocks;
+mod bottles;
 mod chat;
 mod chests;
 mod clicks;
@@ -50,6 +51,7 @@ pub mod monsters;
 mod movement;
 mod paths;
 mod players;
+mod potions;
 mod reach;
 mod recipe_book;
 mod shield;
@@ -280,6 +282,7 @@ pub struct Game {
     ticks: ticks::ScheduledTicks,
     monsters: HashMap<i32, monsters::Monster>,
     arrows: HashMap<i32, arrows::Arrow>,
+    bottles: HashMap<i32, bottles::Bottle>,
     xp_orbs: HashMap<i32, xp::XpOrb>,
     later: later::Later,
     item_entity_type: Option<u32>,
@@ -399,6 +402,7 @@ impl Game {
             ticks: ticks::ScheduledTicks::default(),
             monsters: HashMap::new(),
             arrows: HashMap::new(),
+            bottles: HashMap::new(),
             xp_orbs: HashMap::new(),
             later: later::Later::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
@@ -843,6 +847,7 @@ impl Game {
         self.tick_monsters();
         self.push_mobs_apart();
         self.tick_arrows();
+        self.tick_bottles();
         self.tick_later();
         self.tick_furnaces();
         self.tick_open_windows();

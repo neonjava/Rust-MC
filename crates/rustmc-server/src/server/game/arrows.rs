@@ -14,8 +14,8 @@
 //! on the official Java 26.3 server (docs/provenance/bows.md).
 
 pub(super) mod bow;
-mod flight;
-mod show;
+pub(super) mod flight;
+pub(super) mod show;
 
 use super::game_rules::GameRule;
 use std::collections::BTreeMap;
@@ -148,18 +148,24 @@ impl Arrow {
     }
 }
 
-/// Somebody an arrow can hit.
+/// Somebody an arrow or a bottle can hit.
 #[derive(Debug, Clone, Copy)]
-enum Victim {
+pub(super) enum Victim {
     Player(ConnectionId),
     Animal(i32),
     Monster(i32),
 }
 
-struct Body {
-    who: Victim,
-    entity_id: i32,
-    room: Room,
+pub(super) struct Body {
+    pub who: Victim,
+    pub entity_id: i32,
+    pub room: Room,
+}
+
+impl Body {
+    pub fn is_near(&self, point: [f64; 3], reach: f64) -> bool {
+        is_near(&self.room, point, reach)
+    }
 }
 
 /// What became of an arrow in a tick.
@@ -227,7 +233,7 @@ impl Game {
     }
 
     /// Everybody an arrow can hit now.
-    fn arrow_victims(&self) -> Vec<Body> {
+    pub(super) fn arrow_victims(&self) -> Vec<Body> {
         let players = self.players.iter().filter_map(|(id, player)| {
             let there = !player.health.dead && player.game_mode != GameMode::Spectator;
             let half_width = super::blocks::PLAYER_WIDTH / 2.0;
@@ -379,9 +385,9 @@ impl Game {
         }
         if !arrow.left_shooter {
             let shooter = arrow.shooter.as_ref().map(|shooter| shooter.entity_id);
-            arrow.left_shooter = !victims.iter().any(|body| {
-                Some(body.entity_id) == shooter && is_near(&body.room, start, LEFT_BEHIND)
-            });
+            arrow.left_shooter = !victims
+                .iter()
+                .any(|body| Some(body.entity_id) == shooter && body.is_near(start, LEFT_BEHIND));
         }
         let own = arrow.shooter.as_ref().map(|shooter| shooter.entity_id);
         let hit = victims

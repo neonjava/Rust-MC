@@ -21,7 +21,7 @@ group for each kind. New monsters on the plateau in 12,000 ticks at midnight:
 | Snowy plains | 3,485 | creeper 955, spider 814, zombie 741, stray 720, skeleton 174, enderman 51, witch 16, zombie villager 14 |
 | Swamp | 3,451 | creeper 886, spider 875, zombie 779, skeleton 577, bogged 254, enderman 65, witch 8, zombie villager 7 |
 
-RustMC draws from the same lists. Witches and other kinds it does not
+RustMC draws from the same lists. Kinds it does not
 have yet are drawn too and then left out, so the rest keep their share.
 
 ## Tries and groups

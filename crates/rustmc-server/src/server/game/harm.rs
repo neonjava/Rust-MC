@@ -114,8 +114,10 @@ pub enum Hazard {
     Freeze,
     /// Too many others in the same place.
     Cramming,
-    /// Poison and harming potions.
+    /// Poison, and harming potions that somebody drank.
     Magic,
+    /// Harming potions that somebody threw.
+    Spell,
     Wither,
     Lightning,
 }
@@ -139,6 +141,7 @@ impl Hazard {
             Self::Freeze => "minecraft:freeze",
             Self::Cramming => "minecraft:cramming",
             Self::Magic => "minecraft:magic",
+            Self::Spell => "minecraft:indirect_magic",
             Self::Wither => "minecraft:wither",
             Self::Lightning => "minecraft:lightning_bolt",
         }
@@ -176,7 +179,7 @@ impl Hazard {
     }
 
     /// Whether fire resistance keeps it off (the `is_fire` damage type tag).
-    fn is_fire(self) -> bool {
+    pub(super) fn is_fire(self) -> bool {
         matches!(
             self,
             Self::Lava | Self::Fire | Self::Burning | Self::HotFloor | Self::Campfire
@@ -209,7 +212,7 @@ impl Hazard {
             Self::Cactus => format!("{name} was pricked to death"),
             Self::Freeze => format!("{name} froze to death"),
             Self::Cramming => format!("{name} was squished too much"),
-            Self::Magic => format!("{name} was killed by magic"),
+            Self::Magic | Self::Spell => format!("{name} was killed by magic"),
             Self::Wither => format!("{name} withered away"),
             Self::Lightning => format!("{name} was struck by lightning"),
         }
@@ -609,6 +612,27 @@ impl Game {
     /// Hurts a player with something that is not a creature; `false` when the
     /// player was still protected by an earlier hit.
     pub(super) fn hurt_by_world(&mut self, id: ConnectionId, amount: f32, hazard: Hazard) -> bool {
+        self.hurt_by(id, amount, hazard, None)
+    }
+
+    /// Hurts a player with a bottle that somebody threw, and pushes them away
+    /// from it.
+    pub(super) fn hurt_by_spell(
+        &mut self,
+        id: ConnectionId,
+        amount: f32,
+        culprit: &Culprit,
+    ) -> bool {
+        self.hurt_by(id, amount, Hazard::Spell, Some(culprit))
+    }
+
+    fn hurt_by(
+        &mut self,
+        id: ConnectionId,
+        amount: f32,
+        hazard: Hazard,
+        culprit: Option<&Culprit>,
+    ) -> bool {
         if hazard
             .rule()
             .is_some_and(|rule| !self.game_rules.is_on(rule))
@@ -641,10 +665,47 @@ impl Game {
         let entity_id = player.entity_id;
         if fresh {
             player.hurt_ticks = super::combat::PLAYER_HURT_IMMUNITY_TICKS;
-            self.broadcast_world_damage(Some(id), entity_id, hazard);
+            match culprit {
+                Some(culprit) => self.show_spell(id, hazard, culprit),
+                None => self.broadcast_world_damage(Some(id), entity_id, hazard),
+            }
         }
-        self.damage(id, dealt, Cause::World(hazard));
+        let cause = culprit.map_or(Cause::World(hazard), |culprit| Cause::Spell(culprit.name));
+        self.damage(id, dealt, cause);
         true
+    }
+
+    /// Shows how a bottle hurts a player, and pushes them.
+    fn show_spell(&self, id: ConnectionId, hazard: Hazard, culprit: &Culprit) {
+        let Some(player) = self.players.get(&id) else {
+            return;
+        };
+        let entity_id = player.entity_id;
+        let mut body = Vec::new();
+        let kind = self.dynamic_ids.damage_type_id(hazard.damage_type());
+        // An entity is told as one more than its number.
+        for number in [
+            entity_id as u32,
+            kind.unwrap_or(0),
+            culprit.entity_id as u32 + 1,
+            culprit.missile_id as u32 + 1,
+        ] {
+            put_varint(number, &mut body);
+        }
+        // No source position.
+        body.push(0);
+        let push = super::combat::pushed_off(culprit.from, player.position);
+        player
+            .handle
+            .send(Outgoing::Packet(super::combat::entity_motion_packet(
+                entity_id, push,
+            )));
+        self.tell_of_hit(
+            id,
+            entity_id,
+            body,
+            super::combat::hurt_yaw(culprit.from, player.position),
+        );
     }
 
     /// `Damage Event` without an attacker, to those who see it and, if it is a
@@ -671,6 +732,15 @@ impl Game {
             }
         }
     }
+}
+
+/// Who hurts a player with what.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Culprit {
+    pub name: &'static str,
+    pub entity_id: i32,
+    pub missile_id: i32,
+    pub from: [f64; 3],
 }
 
 #[cfg(test)]

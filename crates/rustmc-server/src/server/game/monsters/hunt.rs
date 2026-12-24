@@ -76,7 +76,7 @@ pub(in crate::server::game) struct Hunt {
 
 impl Hunt {
     pub fn new(kind: MonsterKind) -> Self {
-        let look_in = if kind.family() == Family::Skeleton {
+        let look_in = if matches!(kind.family(), Family::Skeleton | Family::Witch) {
             0
         } else {
             FIRST_LOOK
@@ -106,6 +106,16 @@ impl Hunt {
             0
         };
         self.ticks = self.ticks.saturating_add(1);
+    }
+
+    /// Whether it found its target in this tick.
+    pub fn is_new(&self) -> bool {
+        self.ticks == 0
+    }
+
+    /// Whether it has seen its target for so many ticks.
+    pub fn has_seen_for(&self, ticks: u32) -> bool {
+        self.sees && self.seen_ticks >= ticks
     }
 
     /// Whether it had the time to set out since it found its target.
@@ -189,6 +199,7 @@ impl Monster {
                 Family::Spider => self.on_ground,
                 Family::Creeper => !self.swelling,
                 Family::Slime => !self.is_tiny_slime(),
+                Family::Witch => false,
                 Family::Enderman => self.hunt.sets_out() && !self.is_frozen(),
             };
         self.meta_dirty |= is_angry != self.is_angry;

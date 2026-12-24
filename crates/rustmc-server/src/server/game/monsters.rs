@@ -18,7 +18,7 @@
 //! Kept in the world's entity files (`entity_files`). What the world does to
 //! them, sunlight among it: `harm::mobs`.
 //! Whom they hunt and how they come near: `hunt`. Slimes: `hopping`. Endermen:
-//! `enderman`, and the blocks they take: `carrying`.
+//! `enderman`, and the blocks they take: `carrying`. Witches: `witch`.
 //! TODO: mob heads that charged creepers leave, and monsters that ride others.
 //!
 //! Sources: entity type IDs (`zombie=154`, `skeleton=118`, `spider=127`,
@@ -42,6 +42,7 @@ pub mod spawning;
 mod species;
 mod turning;
 mod villager;
+mod witch;
 
 use super::game_rules::GameRule;
 use std::collections::BTreeMap;
@@ -55,11 +56,13 @@ use kinds::Family;
 pub use kinds::MonsterKind;
 pub(super) use kinds::MonsterTypeIds;
 use packets::{
-    ExplodeIds, explode_packet, monster_metadata_packet, monster_spawn_packets, remove_entity,
+    ExplodeIds, drink_packet, explode_packet, monster_metadata_packet, monster_spawn_packets,
+    remove_entity,
 };
 pub(super) use species::Monster;
 use turning::Turning;
 use villager::Villager;
+use witch::Witch;
 
 use super::animals::{
     ATTACK_REACH, BODY_TURN, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, PUNCH, is_passable_block,
@@ -73,6 +76,7 @@ use super::health::{Cause, takes_damage};
 use super::mobs::{
     Gaze, Look, Mind, STEP_VOLUME, Told, knocked, pitch, show, turned, wander_off, yaw_along,
 };
+use super::potions::bottle_of;
 use super::stride::{Legs, Stance, made_no_way};
 use super::{Game, TICKS_PER_DAY};
 use crate::chunk_adapter::StateKind;
@@ -90,6 +94,8 @@ use crate::server::world::view::chunk_of;
 use crate::storage::mobs::SavedMob;
 use crate::storage::nbt::Tag;
 
+/// The item that a witch drinks from.
+const DRINK: &str = "minecraft:potion";
 /// Players closer than this are told of an explosion.
 const EXPLOSION_SEEN_WITHIN: f64 = 64.0;
 
@@ -201,6 +207,7 @@ impl Game {
             villager: (kind == MonsterKind::ZombieVillager).then(|| Villager::read(&mob.other)),
             hopper: Hopper::of(kind, &mob.other, mob.yaw),
             ender,
+            witch: Witch::of(kind),
             turning: Turning::of(kind, &mob.other),
             provoked_ticks: 0,
             hunt: Hunt::new(kind),
@@ -301,11 +308,19 @@ impl Game {
         if matches!(source, Source::World(_)) {
             mob.startle(&mut self.random);
         }
+        if let (Some(witch), Source::World(hazard)) = (&mob.witch, source)
+            && witch.resists(damage, hazard) <= 0.0
+        {
+            return None;
+        }
         let (mut damage, fresh) = mob.protection.take(damage, &source)?;
         let armor_helps = match source {
             Source::Creature { .. } => true,
             Source::World(hazard) => hazard.armor_helps(),
         };
+        if let (Some(witch), Source::World(hazard)) = (&mob.witch, source) {
+            damage = witch.resists(damage, hazard);
+        }
         if armor_helps {
             damage = damage_after_armor(damage, mob.kind.armor(), 0.0);
         }
@@ -361,6 +376,16 @@ impl Game {
             self.play_monster_sound(pos, hurt, volume, high);
         }
         Some(killed)
+    }
+
+    /// Gives a living monster health back.
+    pub(super) fn heal_monster(&mut self, id: i32, amount: f32) {
+        let mob = self.monsters.get_mut(&id);
+        if let Some(mob) = mob.filter(|mob| mob.is_alive()) {
+            mob.health = (mob.health + amount).min(mob.max_health());
+            mob.meta_dirty = true;
+            self.entity_work.note(id, mob.chunk());
+        }
     }
 
     /// Hurts and pushes a monster in an explosion. It leaves no experience.
@@ -467,6 +492,9 @@ impl Game {
                 stepped.push((eid, before));
                 continue;
             }
+            if mob.witch.is_some() {
+                self.sip(&mut mob);
+            }
             let deepest = if prey.is_some() {
                 drop_dared(mob.health, mob.max_health())
             } else {
@@ -513,6 +541,7 @@ impl Game {
                         }
                         shots.extend(self.aim_bow(&mut mob, prey.id, prey.distance));
                     }
+                    Family::Witch => comes = self.throw_at(&mut mob, &prey),
                     // It never comes here: `hopping`.
                     Family::Slime => comes = false,
                     Family::Creeper => {
@@ -833,6 +862,15 @@ impl Game {
             if std::mem::take(&mut mob.meta_dirty) {
                 news.push(monster_metadata_packet(mob));
             }
+            let held = mob.witch.as_mut().and_then(|witch| {
+                let drinks = witch.drinks();
+                let drink = drinks.and_then(|potion| bottle_of(&self.items, DRINK, potion));
+                let packet = drink_packet(mob.entity_id, &drink, &self.ids, &self.dynamic_ids);
+                if std::mem::take(&mut witch.changed) {
+                    news.extend(packet.clone());
+                }
+                packet.filter(|_| drink.is_some())
+            });
             let news: Vec<_> = news.into_iter().map(Arc::new).collect();
             mob.shown = mob.exposure;
             mob.swell_changed = false;
@@ -844,7 +882,7 @@ impl Game {
             }
             let id = mob.entity_id;
             show(&mut self.players, id, chunk, &news, || {
-                monster_spawn_packets(mob, entity_type, bow_id).unwrap_or_default()
+                monster_spawn_packets(mob, entity_type, bow_id, held.clone()).unwrap_or_default()
             });
         }
     }

@@ -454,6 +454,16 @@ impl Game {
         Some(killed)
     }
 
+    /// Gives a living animal health back.
+    pub(super) fn heal_animal(&mut self, id: i32, amount: f32) {
+        let animal = self.animals.get_mut(&id);
+        if let Some(animal) = animal.filter(|animal| animal.is_alive()) {
+            animal.health = (animal.health + amount).min(animal.kind.max_health());
+            animal.meta_dirty = true;
+            self.entity_work.note(id, animal.chunk());
+        }
+    }
+
     /// Hurts and pushes an animal in an explosion. It leaves no experience.
     pub(super) fn blast_animal(&mut self, id: i32, damage: f32, push: [f64; 3], blast: &Blast) {
         let Some(animal) = self.animals.get_mut(&id).filter(|animal| animal.is_alive()) else {

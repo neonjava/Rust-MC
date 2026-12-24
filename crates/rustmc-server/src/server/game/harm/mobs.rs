@@ -86,7 +86,8 @@ pub enum Source {
 }
 
 impl Hazard {
-    /// Whether it makes an animal run (`panic_environmental_causes`).
+    /// Whether it makes an animal run (`panic_environmental_causes`, and what
+    /// somebody throws from `panic_causes`).
     pub fn scares(self) -> bool {
         matches!(
             self,
@@ -97,6 +98,7 @@ impl Hazard {
                 | Self::Lava
                 | Self::Burning
                 | Self::Lightning
+                | Self::Spell
         )
     }
 

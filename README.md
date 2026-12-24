@@ -22,7 +22,7 @@ Minecraft Java 26.3 client, no mods needed.
 | **Building** | Breaking and placing blocks; fences, walls and panes that connect; torches, signs and flowers that fall without support; doors, trapdoors, gates, levers and buttons; flowing water and lava; falling sand and gravel |
 | **Items** | The full inventory, crafting with the recipe book, chests, barrels and furnaces |
 | **Survival** | Tools that wear out, hunger and food, experience, armor slots, fall damage, lava, fire, drowning, suffocation and freezing, death and respawning, beds that skip the night |
-| **Mobs** | Cows, pigs, sheep and chickens; zombies, skeletons, spiders, creepers and their relatives such as husks, strays and drowned; slimes and endermen. Monsters come in the dark, each in its biome, and torches keep them away. They walk, look, hunt and sound as on the official server and find their way around walls and dangers. Lava, fire, water, cold and falls hurt them too |
+| **Mobs** | Cows, pigs, sheep and chickens; zombies, skeletons, spiders, creepers and their relatives such as husks, strays and drowned; slimes, endermen and witches. Monsters come in the dark, each in its biome, and torches keep them away. They walk, look, hunt and sound as on the official server and find their way around walls and dangers. Lava, fire, water, cold and falls hurt them too |
 | **Weather** | Rain, thunderstorms, snow that settles and water that freezes; rain waters farms and puts out fires |
 | **Fire** | Spreads, burns wood, wool and plants and goes out as in the official game; lit by lava, flint and steel and fire charges |
 | **Game rules** | `/gamerule` with all 58 rules of 26.3; 29 take effect so far, the others are kept with the world |

@@ -12,12 +12,15 @@
 
 use super::Monster;
 use super::kinds::{Family, MonsterKind};
+use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
 use crate::protocol::entity_spawn::{
     EntitySpawnFields, METADATA_TERMINATOR, RemoveEntitiesPacket, SpawnEntityPacket, pose,
 };
+use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
+use crate::protocol::slot::encode_slot;
 
 const META_POSE: u8 = 6;
 /// Whether the thing in the hand is in use, such as a drawn bow.
@@ -41,6 +44,8 @@ const META_SIZE: u8 = 18;
 const META_CARRIED: u8 = 16;
 const META_ANGRY: u8 = 17;
 const META_STARED_AT: u8 = 18;
+/// Whether a witch drinks.
+const META_DRINKS: u8 = 17;
 /// Flags of a mob, one of which says that it is angry.
 const META_MOB_FLAGS: u8 = 15;
 const FLAG_ANGRY: u8 = 0x04;
@@ -108,6 +113,11 @@ pub(super) fn monster_metadata_packet(mob: &Monster) -> Packet {
         };
         put_flag(place, mob.turning.shakes());
     }
+    if let Some(witch) = &mob.witch
+        && (witch.drinks().is_some() || witch.changed)
+    {
+        put_flag(META_DRINKS, witch.drinks().is_some());
+    }
     if let Some(ender) = &mob.ender {
         // What it is not is told only when it was.
         for (place, is_set) in [
@@ -157,10 +167,28 @@ pub(super) fn mainhand_equipment_packet(entity_id: i32, item_id: u32) -> Packet 
     }
 }
 
+/// `Set Equipment` for a witch that takes `drink` into her hand, or puts it away.
+pub(super) fn drink_packet(
+    entity_id: i32,
+    drink: &Option<ItemStack>,
+    ids: &ProtocolIds,
+    dynamic_ids: &DynamicRegistryIds,
+) -> Option<Packet> {
+    let mut body = Vec::with_capacity(16);
+    put_varint(entity_id as u32, &mut body);
+    body.push(0x00); // MAINHAND, no more entries
+    encode_slot(drink, ids, dynamic_ids, &mut body).ok()?;
+    Some(Packet {
+        id: clientbound::SET_EQUIPMENT,
+        body,
+    })
+}
+
 pub(super) fn monster_spawn_packets(
     mob: &Monster,
     entity_type: i32,
     bow_item_id: Option<u32>,
+    drink: Option<Packet>,
 ) -> Option<Vec<Packet>> {
     let told = mob.mind.told.as_ref()?;
     let spawn = SpawnEntityPacket::new(EntitySpawnFields {
@@ -189,6 +217,7 @@ pub(super) fn monster_spawn_packets(
     {
         out.push(mainhand_equipment_packet(mob.entity_id, bow_id));
     }
+    out.extend(drink);
     Some(out)
 }
 

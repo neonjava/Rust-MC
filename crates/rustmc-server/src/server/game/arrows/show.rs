@@ -73,15 +73,20 @@ fn data_packet(arrow: &Arrow) -> Packet {
     }
 }
 
-fn position_packet(arrow: &Arrow) -> Packet {
+/// Where something that flies is, and where it points.
+pub(in crate::server::game) fn position_packet(
+    entity_id: i32,
+    position: [f64; 3],
+    (yaw, pitch): (f32, f32),
+) -> Packet {
     let mut body = Vec::with_capacity(40);
-    put_varint(arrow.entity_id as u32, &mut body);
+    put_varint(entity_id as u32, &mut body);
     put_varint(PATH_LINEAR, &mut body);
-    for part in arrow.position() {
+    for part in position {
         body.extend(part.to_be_bytes());
     }
-    body.extend(arrow.is.yaw.to_be_bytes());
-    body.extend(arrow.is.pitch.to_be_bytes());
+    body.extend(yaw.to_be_bytes());
+    body.extend(pitch.to_be_bytes());
     body.push(0);
     Packet {
         id: clientbound::ENTITY_POSITION_SYNC,
@@ -139,7 +144,11 @@ impl Game {
         let mut news = Vec::new();
         if std::mem::take(&mut arrow.moved) {
             let velocity = arrow.is.placed.velocity;
-            news.push(Arc::new(position_packet(arrow)));
+            news.push(Arc::new(position_packet(
+                id,
+                arrow.position(),
+                (arrow.is.yaw, arrow.is.pitch),
+            )));
             news.push(Arc::new(entity_motion_packet(id, velocity)));
         }
         if std::mem::take(&mut arrow.changed) {

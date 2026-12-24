@@ -41,7 +41,7 @@ pub(super) fn bounced(velocity: Vector) -> Vector {
     velocity.map(|part| part * BOUNCE)
 }
 
-pub(super) fn point_on(start: Vector, end: Vector, behind: f64) -> Vector {
+pub(in crate::server::game) fn point_on(start: Vector, end: Vector, behind: f64) -> Vector {
     std::array::from_fn(|axis| start[axis] + (end[axis] - start[axis]) * behind)
 }
 
@@ -57,10 +57,20 @@ pub(super) fn stuck_at(point: Vector, velocity: Vector) -> Vector {
     })
 }
 
+/// How far beside its way something hits that flies for the `tick`th tick.
+pub(in crate::server::game) fn wider_by(tick: u32) -> f64 {
+    (f64::from(tick.saturating_sub(NARROW_TICKS)) * WIDER_EACH_TICK).min(WIDEST)
+}
+
 /// How much of its way in the `tick`th tick is behind when it hits `body`, from
 /// 0 to 1. One that is there already, as it just bounced off, does not hit again.
-pub(super) fn hits(body: &Room, start: Vector, end: Vector, tick: u32) -> Option<f64> {
-    let wider = (f64::from(tick.saturating_sub(NARROW_TICKS)) * WIDER_EACH_TICK).min(WIDEST);
+pub(in crate::server::game) fn hits(
+    body: &Room,
+    start: Vector,
+    end: Vector,
+    tick: u32,
+) -> Option<f64> {
+    let wider = wider_by(tick);
     let from = body.from.map(|part| part - wider);
     let to = body.to.map(|part| part + wider);
     if (0..3).all(|axis| (from[axis]..=to[axis]).contains(&start[axis])) {
@@ -71,7 +81,7 @@ pub(super) fn hits(body: &Room, start: Vector, end: Vector, tick: u32) -> Option
 }
 
 /// Yaw and pitch of something that flies along `velocity`.
-pub(super) fn angles([x, y, z]: Vector) -> (f32, f32) {
+pub(in crate::server::game) fn angles([x, y, z]: Vector) -> (f32, f32) {
     let yaw = x.atan2(z).to_degrees() as f32;
     let pitch = y.atan2(x.hypot(z)).to_degrees() as f32;
     (yaw, pitch)
