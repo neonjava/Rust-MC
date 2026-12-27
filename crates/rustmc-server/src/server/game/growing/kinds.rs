@@ -43,6 +43,8 @@ pub(in crate::server::game) enum Grower {
     Ice,
     /// Lava, which lights what is near it.
     Lava,
+    /// Redstone ore that was touched and goes out again.
+    LitOre,
 }
 
 /// Distance at which leaves have no trunk any more.
@@ -65,6 +67,9 @@ impl Grower {
             "snow" => Self::Snow,
             "ice" => Self::Ice,
             "lava" => Self::Lava,
+            "redstone_ore" | "deepslate_redstone_ore" if value(key, "lit") == Some("true") => {
+                Self::LitOre
+            }
             "sugar_cane" => Self::Cane,
             "cactus" => Self::Cactus,
             "bamboo_sapling" => Self::BambooShoot,

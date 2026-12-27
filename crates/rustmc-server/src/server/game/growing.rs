@@ -232,6 +232,9 @@ impl Game {
             Grower::Leaves => self.rot_leaves(pos, state),
             Grower::Snow | Grower::Ice => self.melt(pos, grower),
             Grower::Lava => self.light_by_lava(pos),
+            Grower::LitOre => {
+                self.put(pos, &changed(&key, &[("lit", "false")]));
+            }
         }
     }
 

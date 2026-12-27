@@ -33,7 +33,7 @@ use crate::world::inventory::OFF_HAND_SLOT;
 /// Bit 5 (`0x20`) of `Player Input`: shift / sneaking.
 const INPUT_SNEAK: u8 = 0x20;
 /// `SoundSource.BLOCKS` ordinal in clientbound `Sound Effect`.
-const SOUND_SOURCE_BLOCKS: u32 = 4;
+pub(super) const SOUND_SOURCE_BLOCKS: u32 = 4;
 /// Base hearing range in blocks for sounds of volume `<= 1.0`.
 pub(super) const SOUND_BASE_RANGE: f64 = 16.0;
 /// Fixed-point position multiplier in clientbound `Sound Effect` (1/8 block).
@@ -336,6 +336,7 @@ pub(super) fn block_centre(pos: (i32, i32, i32)) -> [f64; 3] {
 /// Builds a clientbound `Sound Effect` packet at `at`, in blocks.
 pub(super) fn sound_packet(
     sound_id: u32,
+    source: u32,
     at: [f64; 3],
     volume: f32,
     pitch: f32,
@@ -344,7 +345,7 @@ pub(super) fn sound_packet(
     let mut body = Vec::new();
     // Holder<SoundEvent>: 1-based registry id (0 indicates an inline name).
     put_varint(sound_id.saturating_add(1), &mut body);
-    put_varint(SOUND_SOURCE_BLOCKS, &mut body);
+    put_varint(source, &mut body);
     for axis in at {
         // Saturating float-to-int conversion; the client reads 1/8 blocks.
         body.extend(((axis * SOUND_COORD_SCALE).floor() as i32).to_be_bytes());
@@ -412,6 +413,7 @@ impl Game {
             || self.try_open_container(id, action.pos, action.sequence, base, props)
             || self.try_use_sign(id, action, base, props)
             || self.try_use_bed(id, action, base)
+            || self.try_click_block(id, action, &state_str)
         {
             return true;
         }
@@ -714,11 +716,24 @@ impl Game {
         pitch: f32,
         exclude: Option<ConnectionId>,
     ) {
+        self.play_sound_from(SOUND_SOURCE_BLOCKS, name, at, volume, pitch, exclude);
+    }
+
+    /// Like [`Self::play_sound_at`], for a sound that players set the volume of on its own.
+    pub(super) fn play_sound_from(
+        &mut self,
+        source: u32,
+        name: &str,
+        at: [f64; 3],
+        volume: f32,
+        pitch: f32,
+        exclude: Option<ConnectionId>,
+    ) {
         let Some(sound_id) = self.ids.sound_event_id(name) else {
             return;
         };
         let seed = self.random.next_long() as i64;
-        let packet = Arc::new(sound_packet(sound_id, at, volume, pitch, seed));
+        let packet = Arc::new(sound_packet(sound_id, source, at, volume, pitch, seed));
         let range = f64::from(volume).max(1.0) * SOUND_BASE_RANGE;
         let range_sq = range * range;
         for (other, player) in &self.players {
@@ -890,7 +905,14 @@ mod tests {
 
     #[test]
     fn sound_packet_encodes_holder_source_fixed_coords_volume_pitch_seed() {
-        let packet = sound_packet(939, block_centre((0, -60, 2)), 0.3, 0.6, 42);
+        let packet = sound_packet(
+            939,
+            SOUND_SOURCE_BLOCKS,
+            block_centre((0, -60, 2)),
+            0.3,
+            0.6,
+            42,
+        );
         assert_eq!(packet.id, clientbound::SOUND);
         let mut expected = Vec::new();
         put_varint(940, &mut expected);

@@ -15,6 +15,7 @@ mod animals;
 mod appearance;
 mod arrows;
 pub mod attributes;
+mod block_clicks;
 mod block_sounds;
 mod blocks;
 mod bottles;

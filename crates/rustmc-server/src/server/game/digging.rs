@@ -465,10 +465,13 @@ impl Game {
             }
             PlayerActionStatus::StartedDigging => {
                 self.cancel_dig(id);
+                let in_reach = self.player_reaches(id, action.pos);
+                if in_reach && mode == GameMode::Survival {
+                    self.hit_block(action.pos);
+                }
                 let current = self.store.block(action.pos.0, action.pos.1, action.pos.2);
                 let non_air =
                     current.is_some_and(|st| self.source.tables.kind(st) != Some(StateKind::Air));
-                let in_reach = self.player_reaches(id, action.pos);
 
                 if mode == GameMode::Creative {
                     let tool_allows_creative = self
