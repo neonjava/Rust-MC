@@ -76,10 +76,42 @@ The same clicks went to both servers, each run on a fresh world.
 The two that differ are signals: a pressure plate with an item on it powers the
 repeater or hopper beside it, and RustMC has no redstone yet.
 
+## Growths and hanging blocks
+
+Vines, water plants, dripstone and the like have rules of their own. They were
+measured on 28 December 2026 in the same way: 47 growths with every block and
+its shapes beside, below or above them, 432,086 answers in all.
+
+| Growth | Stays with |
+| --- | --- |
+| Glow lichen, sculk vein, resin clump | a whole face or leaves behind each side; a side without one vanishes, and the block goes with its last side |
+| Vine | the same, or a vine above with the same side |
+| Hanging roots, amethyst, corals and coral fans, leaf litter, shelf mushrooms, nether vines, bells on a floor or one wall | a whole face |
+| Seagrass and kelp | a whole face, but not magma |
+| Spore blossom, hanging signs, bells on a ceiling | the middle of the face |
+| Cactus flower | the middle of the face, or `support_override_cactus_flower` |
+| Pale hanging moss | a whole face, leaves or more of itself |
+| Pointed dripstone, sulfur spike | a whole face or its own kind |
+| Mushrooms | `overrides_mushroom_light_requirement` in any light; other whole blocks that let no light through only where the light is below 13 |
+| Sea pickle | any block that reaches the top of its cell |
+| Lily pad, frogspawn | still water; lily pads also on ice |
+| Small dripleaf | clay and moss, or under water whatever holds plants |
+| Big dripleaf and its stem | itself or its tag; a stem also needs a stem or leaf above |
+| Cakes | a solid block |
+| Chorus plant | end stone or a chorus plant below, or one beside that stands on either, unless it has blocks both above and below |
+| Chorus flower | end stone or a chorus plant below, or exactly one plant beside it with air on the other sides |
+| Scaffolding | a whole face or scaffolding below, or scaffolding beside it with a distance below 6 |
+| Candles, turtle and sniffer eggs, flower pots, hanging signs on walls, tripwire | nothing |
+
+The rules in `server/placement/growths.rs` were compared with all answers. The
+ones that differ belong to test cells that did not stay as they were set:
+waterlogged blocks whose water washed the growth away, observers and targets
+that sent a signal.
+
+A block that loses its hold shows the breaking effect, except rails, which come
+down in silence. This was seen for 350 blocks.
+
 ## Not covered
 
-- Vines and other growths on several faces, hanging plants, dripstone, chorus,
-  scaffolding, mushrooms, sugar cane, cactus, bamboo and water plants stay in
-  place for now. They need their own rules.
-- Candles were seen to stay in the air and are left alone.
-- Bells were not measured.
+- Scaffolding drops at once; on the official server it falls first.
+- A bell between two walls does not change its form when one of them goes.

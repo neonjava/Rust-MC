@@ -6,10 +6,7 @@
 //! Done: torches, ladders, buttons, levers, lanterns, pressure plates,
 //! rails, redstone parts, carpets, snow, signs, banners, doors, two-block
 //! plants, the plants whose ground the official block tags name, and those that
-//! stand or hang on more of themselves.
-//! TODO: vines and other growths on several faces, spore blossoms, dripstone,
-//! chorus, scaffolding, mushrooms, bells, sea grass and pickles stay in place
-//! for now.
+//! stand or hang on more of themselves; [`super::growths`] has the rest.
 //! Sources: the official 26.3 block tags; measurements on the official server
 //! (docs/provenance/block-support.md).
 
@@ -155,6 +152,15 @@ pub fn stays(
                 _ => true,
             };
     }
+    let around = super::growths::Around {
+        pos,
+        tables,
+        tags,
+        block_at,
+    };
+    if let Some(holds) = super::growths::holds_growth(name, &props, &around) {
+        return holds;
+    }
     if is("half", "upper") {
         return below().is_none_or(|key| parse_state_key(key).0 == block);
     }
@@ -164,7 +170,7 @@ pub fn stays(
     }
 }
 
-const SIDES: [Face; 4] = [Face::North, Face::South, Face::West, Face::East];
+pub(super) const SIDES: [Face; 4] = [Face::North, Face::South, Face::West, Face::East];
 
 /// Whether a block beside its ground lets sugar cane grow.
 fn waters_cane(key: &str, tags: &BlockTags) -> bool {
@@ -193,9 +199,14 @@ fn holds_climber<'a>(
     Some(match name {
         "sugar_cane" => next(down, name, &tagged("minecraft:supports_sugar_cane")),
         "cactus" => next(down, name, &tagged("minecraft:supports_cactus")),
-        "cactus_flower" => next(down, "cactus", &|key| holds(key, up, Grip::Middle, tags)),
+        "cactus_flower" => next(down, "cactus", &|key| {
+            holds(key, up, Grip::Middle, tags)
+                || tagged("minecraft:support_override_cactus_flower")(key)
+        }),
         "bamboo" | "bamboo_sapling" => next(down, "bamboo", &tagged("minecraft:supports_bamboo")),
-        "kelp" | "kelp_plant" => next(down, "kelp_plant", &whole(up)),
+        "kelp" | "kelp_plant" => next(down, "kelp_plant", &|key| {
+            whole(up)(key) && !tagged("minecraft:cannot_support_kelp")(key)
+        }),
         "twisting_vines" | "twisting_vines_plant" => next(down, "twisting_vines_plant", &whole(up)),
         "weeping_vines" | "weeping_vines_plant" => next(up, "weeping_vines_plant", &whole(down)),
         "cave_vines" | "cave_vines_plant" => next(up, "cave_vines_plant", &whole(down)),
@@ -240,7 +251,7 @@ fn plant_ground(block: &str, name: &str, tags: &BlockTags) -> Option<&'static st
 }
 
 /// The `facing` of a block that has one.
-fn facing(props: &BTreeMap<&str, &str>) -> Option<Face> {
+pub(super) fn facing(props: &BTreeMap<&str, &str>) -> Option<Face> {
     Some(match *props.get("facing")? {
         "north" => Face::North,
         "south" => Face::South,

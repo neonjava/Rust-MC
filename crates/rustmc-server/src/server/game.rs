@@ -73,6 +73,7 @@ mod world_spawn;
 mod xp;
 
 pub use chat::Sender;
+pub(in crate::server) use falling::heights::resting_height;
 pub(in crate::server) use growing::{Growers, tree_names};
 pub use hunger::Difficulty;
 pub use players::PLAYER_ENTITY_TYPE;

@@ -32,6 +32,14 @@ fn tags() -> BlockTags {
         ("minecraft:rails", &["minecraft:rail"]),
         ("minecraft:wool_carpets", &["minecraft:white_carpet"]),
         ("minecraft:standing_signs", &["minecraft:oak_sign"]),
+        ("minecraft:leaves", &["minecraft:oak_leaves"]),
+        ("minecraft:supports_chorus_plant", &["minecraft:end_stone"]),
+        ("minecraft:supports_chorus_flower", &["minecraft:end_stone"]),
+        ("minecraft:supports_small_dripleaf", &["minecraft:clay"]),
+        (
+            "minecraft:overrides_mushroom_light_requirement",
+            &["minecraft:podzol"],
+        ),
     ])
 }
 
@@ -222,4 +230,75 @@ fn an_attached_block_looks_for_another_side() {
         place(&[floor, west], 60.0),
         Some("minecraft:wall_torch[facing=east]")
     );
+}
+
+#[test]
+fn growths_need_their_own_kind_of_hold() {
+    let (below, above, north, east) = ((0, 63, 0), (0, 65, 0), (0, 64, -1), (1, 64, 0));
+    let stone = "minecraft:stone";
+    let vine = "minecraft:vine[east=false,north=true,south=false,up=false,west=false]";
+    for (block, at, hold) in [
+        (vine, north, "minecraft:oak_leaves"),
+        (vine, above, vine),
+        ("minecraft:spore_blossom", above, "minecraft:oak_fence"),
+        ("minecraft:hanging_roots", above, stone),
+        ("minecraft:tube_coral", below, stone),
+        ("minecraft:amethyst_cluster[facing=south]", north, stone),
+        ("minecraft:brown_mushroom", below, "minecraft:podzol"),
+        (
+            "minecraft:sea_pickle[pickles=1]",
+            below,
+            "minecraft:oak_fence",
+        ),
+        ("minecraft:lily_pad", below, "minecraft:water[level=0]"),
+        (
+            "minecraft:scaffolding[distance=3]",
+            east,
+            "minecraft:scaffolding[distance=2]",
+        ),
+        (
+            "minecraft:chorus_flower[age=0]",
+            below,
+            "minecraft:end_stone",
+        ),
+    ] {
+        assert!(stays_with(block, &[(at, hold)]), "{block} on {hold}");
+        assert!(!stays_with(block, &[]), "{block} in the air");
+    }
+    for (block, at, no_hold) in [
+        ("minecraft:hanging_roots", above, "minecraft:oak_fence"),
+        ("minecraft:lily_pad", below, "minecraft:water[level=3]"),
+        (
+            "minecraft:scaffolding[distance=7]",
+            east,
+            "minecraft:scaffolding[distance=6]",
+        ),
+        (
+            "minecraft:small_dripleaf[half=lower,waterlogged=false]",
+            below,
+            "minecraft:dirt",
+        ),
+    ] {
+        assert!(!stays_with(block, &[(at, no_hold)]), "{block} on {no_hold}");
+    }
+}
+
+#[test]
+fn a_chorus_plant_branches_off_one_that_stands() {
+    let plant = "minecraft:chorus_plant";
+    let root = ((1, 63, 0), "minecraft:end_stone");
+    let branch = [((1, 64, 0), plant), root];
+    for block in [plant, "minecraft:chorus_flower[age=0]"] {
+        assert!(stays_with(block, &branch), "{block}");
+        let mut pressed = branch.to_vec();
+        pressed.extend([
+            ((0, 63, 0), "minecraft:stone"),
+            ((0, 65, 0), "minecraft:stone"),
+        ]);
+        assert!(!stays_with(block, &pressed), "{block} between two blocks");
+    }
+    // A flower is alone at the end of its branch.
+    let mut two = branch.to_vec();
+    two.push(((0, 64, 1), plant));
+    assert!(!stays_with("minecraft:chorus_flower[age=0]", &two));
 }

@@ -34,6 +34,7 @@
 mod chest;
 mod connect;
 pub(super) mod double;
+pub mod growths;
 mod single;
 pub mod support;
 pub mod surfaces;

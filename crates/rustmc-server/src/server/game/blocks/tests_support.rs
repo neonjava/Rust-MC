@@ -148,3 +148,26 @@ fn others_see_blocks_break_and_all_see_what_falls_with_them() {
     drop(game);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_vine_loses_only_the_side_without_a_wall() {
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    let id = |game: &super::Game, key: &str| game.source.tables.state(key).expect("state").id;
+    let vine = |sides: &str| format!("minecraft:vine[east=false,{sides},up=false,west=false]");
+    let both = vine("north=true,south=true");
+    let stone = "minecraft:stone".to_owned();
+    game.put_together(&[
+        ((3, 100, 2), stone.clone()),
+        ((3, 100, 4), stone),
+        ((3, 100, 3), both),
+    ]);
+    let air = game.source.tables.air_state();
+    assert!(game.set_block((3, 100, 2), air));
+    let left = id(&game, &vine("north=false,south=true"));
+    assert_eq!(game.store.block(3, 100, 3), Some(left));
+    assert!(game.set_block((3, 100, 4), air));
+    assert_eq!(game.store.block(3, 100, 3), Some(air));
+
+    drop(game);
+    let _ = std::fs::remove_dir_all(dir);
+}

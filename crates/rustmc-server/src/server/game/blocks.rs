@@ -55,6 +55,9 @@ pub const PLAYER_HEIGHT: f64 = 1.8;
 /// The main hand in Use Item On; the other value is the off hand.
 pub const MAIN_HAND: u32 = 0;
 
+/// Mushrooms do not stay in light of this level or more, but on mycelium and the like.
+const TOO_BRIGHT_FOR_MUSHROOMS: u8 = 13;
+
 /// Why a block action ends the connection (malformed input only; invalid
 /// but well-formed actions are refused and corrected instead).
 pub const MALFORMED: &str = "Invalid packet";
@@ -358,6 +361,7 @@ impl Game {
                 !planned.is_empty()
                     && planned.iter().all(|&(pos, state)| {
                         self.store.block(pos.0, pos.1, pos.2).is_some()
+                            && !self.is_dazzled(pos, state)
                             && (state == air
                                 || !self
                                     .players
@@ -558,14 +562,42 @@ impl Game {
             let falls = tables.state_name(state).is_some_and(|key| {
                 !placement::support::stays(key, at, tables, &self.block_tags, &block_at)
             });
-            if !falls {
+            if !falls && !self.is_dazzled(at, state) {
+                self.tear_growth(at, state);
                 continue;
             }
+            // Rails come down without a sound.
+            let is_silent = tables.state_name(state).is_some_and(|key| {
+                let block = placement::parse_state_key(key).0;
+                self.block_tags.contains("minecraft:rails", block)
+            });
             let left = placement::clear_state_for(at, tables, block_at);
             if self.set_block(at, left) {
-                self.show_breaking((at, state), None);
+                if !is_silent {
+                    self.show_breaking((at, state), None);
+                }
                 self.drop_loot_of_fallen_block(at, state);
             }
+        }
+    }
+
+    /// Whether `state` is a mushroom in light that is too strong for it.
+    fn is_dazzled(&self, at: BlockPos, state: u32) -> bool {
+        let below = self.state_name_at(Face::Down.step(at));
+        let key = self.source.tables.state_name(state);
+        key.is_some_and(|key| placement::growths::needs_dark(key, below, &self.block_tags))
+            && self.is_lit(at, TOO_BRIGHT_FOR_MUSHROOMS)
+    }
+
+    /// Takes the sides that lost their hold off a vine or lichen.
+    fn tear_growth(&mut self, at: BlockPos, state: u32) {
+        let tables = &self.source.tables;
+        let block_at = |p: BlockPos| self.store.block(p.0, p.1, p.2);
+        let left = tables
+            .state_name(state)
+            .and_then(|key| placement::growths::torn(key, at, tables, &self.block_tags, &block_at));
+        if let Some(left) = left {
+            self.put(at, &left);
         }
     }
 

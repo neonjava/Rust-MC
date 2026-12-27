@@ -51,6 +51,7 @@
 - Death messages appear in the language of each player and name who is to blame: "was doomed to fall by" after a push, "whilst fighting" after a blow, and the weapon if it has a name. Compasses for the last death work, and biome colors blend as on the official server since clients get the hash of the seed.
 - Others hear you eat and drink at the right moments. Chorus fruit teleports you, and ominous bottles are heard.
 - Others see and hear the blocks you break, and everybody sees the torches, plants and door halves that come down with them. Those who drown let out bubbles. A dried ghast is heard when it is placed.
+- Vines, lichen, corals, amethyst, dripstone, chorus, mushrooms, lily pads and other growths need their hold, as on the official server. Vines and lichen lose only the side whose wall is gone, and mushrooms do not stay in bright light.
 - Charged creepers explode with twice the power; they were as weak as plain ones.
 - The server tells everyone the age of the world once a second, so mods and proxies that measure its speed work, and checks every 15 seconds instead of 5 whether a player is still there.
 - Blocks sound as on the official server when others place them, walk or fall on them, over 1,200 of them. Creepers, cats, foxes and other soft walkers are heard on what they walk on. Falls raise dust, and whoever mines a block is seen and heard by others.

@@ -130,7 +130,6 @@ pub fn is_solid(state_key: &str, tags: &BlockTags) -> bool {
                 | "end_portal"
                 | "end_rod"
                 | "frogspawn"
-                | "frosted_ice"
                 | "heavy_core"
                 | "kelp"
                 | "kelp_plant"
@@ -331,6 +330,7 @@ fn middle_of_bottom(block: &str, name: &str, props: &Props, tags: &BlockTags) ->
                 | "heavy_core"
                 | "honey_block"
                 | "lily_pad"
+                | "sea_pickle"
                 | "turtle_egg"
         )
         || match name {

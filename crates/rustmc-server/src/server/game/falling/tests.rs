@@ -53,6 +53,10 @@ fn test_tables() -> Arc<RegistryTables> {
     add("minecraft:torch", None);
     add("minecraft:infested_stone", None);
     add("minecraft:tall_grass[half=lower]", None);
+    for sides in ["true,south=true", "false,south=true"] {
+        let vine = format!("minecraft:vine[east=false,north={sides},up=false,west=false]");
+        add(&vine, None);
+    }
     add("minecraft:tall_grass[half=upper]", None);
     add("minecraft:short_grass", None);
     add("minecraft:white_carpet", None);
