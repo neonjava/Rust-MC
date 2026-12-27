@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::server::game::animals::cats::tests::{FEET, OWNER, end, person, with_one};
+use crate::server::game::harm::Striker;
 use crate::server::game::mobs::Mind;
 use crate::server::game::monsters::MonsterTypeIds;
 use crate::server::game::paths::{Aim, Route};
@@ -99,7 +100,13 @@ fn a_wolf_bites_and_the_zombie_turns_on_it() {
 fn a_struck_wolf_turns_back_after_a_moment() {
     let (mut game, dir, ids) = pack(&[24.5], None);
     let zombie = monster(&mut game, MonsterKind::Zombie, 36.5);
-    game.strike_animal(ids[0], 1.0, (zombie, [25.5, FEET, 24.5]), 0.4, false);
+    game.strike_animal(
+        ids[0],
+        1.0,
+        Striker::mob(zombie, [25.5, FEET, 24.5]),
+        0.4,
+        false,
+    );
     let mut animal = game.animals.remove(&ids[0]).expect("a wolf");
     animal.on_ground = true;
     animal.wolf.as_mut().expect("a wolf").foe = Some(Foe::Monster(zombie));

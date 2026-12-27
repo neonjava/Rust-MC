@@ -4,43 +4,68 @@
 //!
 //! Why: hostile monsters and player-vs-player fights need server-authoritative
 //! damage mitigation, knockback, hurt animations, and difficulty scaling.
-//! Done: `Difficulty` enum (`Peaceful/Easy/Normal/Hard`) with `Change Difficulty`
-//! packet (`10`); full vanilla armor points + toughness formula; 10-tick player hurt immunity,
-//! `Damage Event`, `Hurt Animation`, `Set Entity Motion` knockback, and PvP
-//! `attack_player`.
-//! TODO: attack cooldown sweep scaling, critical-hit jumping multiplier,
-//! enchantments (Protection, Sharpness, Knockback), and armor durability wear.
+//! Done: `Difficulty` with its packet (`10`); armor points and toughness, and how
+//! hits wear armor; the ticks after a hit in which only a stronger one counts; what a
+//! player who is hit and those near by see, hear and are pushed by. The blows of players
+//! are in `blow.rs`.
+//! TODO: enchantments (Protection, Sharpness, Knockback).
 //!
 //! Sources: minecraft.wiki `Armor` (defense points, toughness, and damage
 //! formula `damage * (1 - clamp(max(def/5, def - 4*damage/(tough+8)), 0, 20)/25)`),
 //! `Difficulty`; `Change Difficulty` (`10`) and `Set Entity Motion`
-//! (`103`) verified live on Official Java 26.3 (`docs/PROVENANCE.md`).
+//! (`103`) verified live on Official Java 26.3 (`docs/PROVENANCE.md`); hits on players
+//! with a second client that watches (docs/provenance/fights.md).
 
-use super::game_rules::GameRule;
+mod blow;
+
 use std::sync::Arc;
 
 use super::attributes::Attribute;
+use super::harm::{Striker, counted};
 use super::health::{Cause, takes_damage};
+use super::mobs::knocked;
+use super::stride::kept;
 use super::{Game, Player};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
 use crate::protocol::entity_spawn::velocity::put_velocity;
 use crate::server::connection::{ConnectionId, Outgoing};
+use crate::world::inventory::{CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT};
 
-/// Invulnerability ticks after a player takes entity damage.
+/// Ticks after a hit in which only a stronger one counts, for what it does more.
 pub const PLAYER_HURT_IMMUNITY_TICKS: u32 = 10;
-/// Knockback impulse applied on melee hits.
 /// How far a sound is heard, and how many places it can have in a block.
 const SOUND_RANGE: f64 = 16.0;
 const SOUND_PLACES: f64 = 8.0;
-const PVP_KNOCKBACK_HORIZ: f64 = 0.4;
-const PVP_KNOCKBACK_VERT: f64 = 0.35;
+/// How a blow pushes a player.
+const PUSH: f64 = 0.4;
+/// What others hear of a player who is hit, and of one who dies.
+pub(super) const HURT: &str = "minecraft:entity.player.hurt";
+const DEATH: &str = "minecraft:entity.player.death";
+/// What a tick does to the speed of a body that falls.
+const GRAVITY: f64 = 0.08;
+const AIR_DRAG: f64 = 0.98;
+/// How a body that stands is pulled down.
+const STANDING_FALL: f64 = -GRAVITY * AIR_DRAG;
+/// The share of the damage that each piece of armor takes, and the least it takes.
+const ARMOR_WEAR: f32 = 0.25;
+const LEAST_WEAR: u32 = 1;
 
 /// World difficulty; one type shared with hunger, read from `server.properties`.
 pub use super::hunger::Difficulty;
 
 impl Player {
+    /// How the player moves as far as the server knows: only up and down.
+    fn speed(&self) -> [f64; 3] {
+        let falls = if self.on_ground {
+            STANDING_FALL
+        } else {
+            (self.pace.rise() - GRAVITY) * AIR_DRAG
+        };
+        [0.0, falls, 0.0]
+    }
+
     /// The defense points and the toughness of what the player wears.
     pub(super) fn armor(&self) -> (f32, f32) {
         let value = |attribute| self.attributes.value(attribute) as f32;
@@ -53,20 +78,40 @@ impl Player {
     }
 }
 
-/// From where a player at `to` was hit, as an angle that clients shake along.
-pub(super) fn hurt_yaw(from: [f64; 3], to: [f64; 3]) -> f32 {
-    (from[0] - to[0]).atan2(to[2] - from[2]).to_degrees() as f32
+/// How a hit moves a player.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Push {
+    /// A blow of a mob or an arrow. Players are told a tick later what is left of it.
+    ByMob,
+    /// The touch of a slime, of which they are told at once.
+    ByTouch,
+    /// The blow of a player, who may push on along x and z with some force.
+    ByPlayer { further: Option<([f64; 2], f64)> },
+    /// An explosion, whose own packet moves the player.
+    ByBlast([f64; 3]),
+    /// A throw, given as what is left of it after a tick.
+    Thrown([f64; 3]),
 }
 
-/// How a hit from `from` pushes a player at `to`.
-pub(super) fn pushed_off(from: [f64; 3], to: [f64; 3]) -> [f64; 3] {
-    let [dx, dz] = [0, 2].map(|axis| to[axis] - from[axis]);
-    let away = dx.hypot(dz).max(0.001);
-    [
-        dx / away * PVP_KNOCKBACK_HORIZ,
-        PVP_KNOCKBACK_VERT,
-        dz / away * PVP_KNOCKBACK_HORIZ,
-    ]
+/// A speed that others, and maybe the player, still have to be told.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Pushed {
+    velocity: [f64; 3],
+    /// Whether the player knows it already.
+    is_known: bool,
+}
+
+/// From where a player at `to` who looks along `yaw` was hit, as an angle that their
+/// client shakes along.
+pub(super) fn hurt_yaw(from: [f64; 3], to: [f64; 3], yaw: f32) -> f32 {
+    let along = (from[2] - to[2]).atan2(from[0] - to[0]).to_degrees();
+    along as f32 - yaw
+}
+
+/// What is left of a speed after one tick.
+fn a_tick_later([x, y, z]: [f64; 3], on_ground: bool) -> [f64; 3] {
+    let kept = kept(on_ground);
+    [x * kept, (y - GRAVITY) * AIR_DRAG, z * kept]
 }
 
 /// Vanilla armor mitigation formula (`minecraft.wiki/Armor`).
@@ -93,19 +138,10 @@ pub fn entity_motion_packet(entity_id: i32, velocity: [f64; 3]) -> Packet {
 /// Which of the volume sliders a sound belongs to, as clients number them.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum SoundSource {
+    Blocks = 4,
     Hostile = 5,
     Neutral = 6,
     Players = 7,
-}
-
-/// The speed of a body at `at` after a blow from `from` that pushes it `sideways`
-/// and `up`.
-pub(super) fn pushed(from: [f64; 3], at: [f64; 3], [sideways, up]: [f64; 2]) -> [f64; 3] {
-    /// Closer than this there is no direction to push in.
-    const TOO_CLOSE: f64 = 0.001;
-    let [x, z] = [at[0] - from[0], at[2] - from[2]];
-    let length = x.hypot(z).max(TOO_CLOSE);
-    [x / length * sideways, up, z / length * sideways]
 }
 
 impl Game {
@@ -130,139 +166,157 @@ impl Game {
         }
     }
 
-    /// Applies entity-sourced combat damage to a player (hurt immunity, shield
-    /// block, armor reduction, hurt/damage packets, knockback, and death).
+    /// Hurts a player by a blow, unless a shield stops it or an earlier one still
+    /// protects them. Returns whether it hurt.
     pub(super) fn damage_player_from_entity(
         &mut self,
-        target_id: ConnectionId,
-        raw_damage: f32,
-        attacker_eid: i32,
-        source_pos: [f64; 3],
-        knockback: Option<[f64; 3]>,
+        id: ConnectionId,
+        damage: f32,
+        striker: Striker,
+        push: Push,
         cause: Cause,
     ) -> bool {
-        let Some(player) = self.players.get(&target_id) else {
+        let Some(player) = self.players.get(&id) else {
             return false;
         };
-        if player.health.dead || !takes_damage(player.game_mode) || raw_damage <= 0.0 {
+        if player.health.dead || !takes_damage(player.game_mode) || damage <= 0.0 {
             return false;
         }
-        let (target_eid, target_pos) = (player.entity_id, player.position);
-        if self.block_blow(target_id, raw_damage, source_pos) {
-            if matches!(cause, Cause::Player(_)) {
-                self.knock_shield_down(target_id, attacker_eid);
+        let at = player.position;
+        let entity_id = player.entity_id;
+        if let Some(is_broken) = self.block_blow(id, damage, striker.from) {
+            // A shield that breaks shows as a hit, which hurts nobody.
+            if is_broken {
+                let packet = self.blow_packet(entity_id, &striker);
+                self.tell_who_sees(entity_id, packet);
             }
+            if matches!(cause, Cause::Player(_)) {
+                self.knock_shield_down(id, striker.id);
+            }
+            self.play_pain(id, at, HURT);
             return false;
         }
-        let Some(player) = self.players.get(&target_id) else {
+        let Some(player) = self.players.get_mut(&id) else {
             return false;
         };
-        if player.hurt_ticks > 0 {
+        let is_new = player.hurt_ticks == 0;
+        let Some(counts) = counted(damage, player.hurt_ticks, player.last_hurt) else {
             return false;
-        }
+        };
+        player.last_hurt = damage;
         let (defense, toughness) = player.armor();
-        let final_damage = player.resisted(damage_after_armor(raw_damage, defense, toughness));
-        if let Some(p) = self.players.get_mut(&target_id) {
-            p.hurt_ticks = PLAYER_HURT_IMMUNITY_TICKS;
-            p.last_hurt = raw_damage;
+        let left = player.resisted(damage_after_armor(counts, defense, toughness));
+        if is_new {
+            player.hurt_ticks = PLAYER_HURT_IMMUNITY_TICKS;
+            self.note_blow(striker.id, entity_id);
+            let packet = self.blow_packet(entity_id, &striker);
+            self.tell_who_sees(entity_id, packet);
+            self.push_player(id, striker.from, push);
         }
-
-        self.note_blow(attacker_eid, target_eid);
-        let yaw = hurt_yaw(source_pos, target_pos);
-        self.broadcast_player_damage(target_id, target_eid, attacker_eid, yaw);
-
-        let vel = knockback.unwrap_or_else(|| pushed_off(source_pos, target_pos));
-        if let Some(p) = self.players.get(&target_id) {
-            p.handle
-                .send(Outgoing::Packet(entity_motion_packet(target_eid, vel)));
+        self.wear_armor(id, counts);
+        self.damage(id, left, cause);
+        if is_new {
+            self.play_pain(id, at, HURT);
         }
-        self.damage(target_id, final_damage, cause);
         true
     }
 
-    /// Handles PvP melee attack when a player strikes another player entity.
-    pub(super) fn try_attack_player(&mut self, attacker_id: ConnectionId, target_eid: i32) -> bool {
-        let Some(target_id) = self
-            .players
-            .iter()
-            .find_map(|(id, p)| (p.entity_id == target_eid && *id != attacker_id).then_some(*id))
-        else {
-            return false;
+    /// Pushes a player who was hit from `from`, and lets their client shake.
+    pub(super) fn push_player(&mut self, id: ConnectionId, from: [f64; 3], push: Push) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
         };
-        let Some(attacker) = self.players.get(&attacker_id) else {
-            return true;
+        let (at, on_ground, speed) = (player.position, player.on_ground, player.speed());
+        let struck = knocked(speed, from, (at, on_ground), PUSH);
+        let (now, later) = match push {
+            Push::ByMob => (None, a_tick_later(struck, on_ground)),
+            Push::ByTouch => (Some(struck), a_tick_later(struck, on_ground)),
+            Push::ByPlayer { further } => {
+                let whole = further.map_or(struck, |([x, z], force)| {
+                    let behind = [at[0] - x, at[1], at[2] - z];
+                    knocked(struck, behind, (at, on_ground), force)
+                });
+                (Some(whole), speed)
+            }
+            Push::ByBlast(push) => {
+                let blown = std::array::from_fn(|axis| speed[axis] + push[axis]);
+                (None, a_tick_later(blown, on_ground))
+            }
+            Push::Thrown(left) => (None, left),
         };
-        let attacker_eid = attacker.entity_id;
-        let attacker_name = attacker.profile.name.clone();
-        let attacker_pos = attacker.position;
-        let eye = super::reach::eye_position(attacker_pos, attacker.sneaking);
-        let (damage, reach) = (attacker.blow_damage(), attacker.blow_reach());
-        if !self.game_rules.is_on(GameRule::Pvp) {
-            return true;
+        player.pushed = Some(Pushed {
+            velocity: later,
+            is_known: now.is_some(),
+        });
+        // Explosions do not say from where they hit.
+        if !matches!(push, Push::ByBlast(_)) {
+            let mut body = Vec::new();
+            put_varint(player.entity_id as u32, &mut body);
+            body.extend(hurt_yaw(from, at, player.yaw).to_be_bytes());
+            let shake = Packet {
+                id: clientbound::HURT_ANIMATION,
+                body,
+            };
+            player.handle.send(Outgoing::Packet(shake));
         }
-        let Some(target) = self.players.get(&target_id) else {
-            return true;
-        };
-        let cx = eye[0].clamp(target.position[0] - 0.3, target.position[0] + 0.3);
-        let cy = eye[1].clamp(target.position[1], target.position[1] + 1.8);
-        let cz = eye[2].clamp(target.position[2] - 0.3, target.position[2] + 0.3);
-        let d2 = (eye[0] - cx).powi(2) + (eye[1] - cy).powi(2) + (eye[2] - cz).powi(2);
-        if d2 > reach * reach {
-            return true;
+        if let Some(speed) = now {
+            let packet = entity_motion_packet(player.entity_id, speed);
+            player.handle.send(Outgoing::Packet(packet));
         }
-        let _ = self.damage_player_from_entity(
-            target_id,
-            damage,
-            attacker_eid,
-            attacker_pos,
-            None,
-            Cause::Player(attacker_name),
-        );
-        true
     }
 
-    fn broadcast_player_damage(
-        &self,
-        target_id: ConnectionId,
-        target_eid: i32,
-        attacker_eid: i32,
-        hurt_yaw: f32,
-    ) {
-        let mut dmg_body = Vec::new();
-        put_varint(target_eid as u32, &mut dmg_body);
-        put_varint(0, &mut dmg_body);
-        put_varint((attacker_eid + 1) as u32, &mut dmg_body);
-        put_varint((attacker_eid + 1) as u32, &mut dmg_body);
-        dmg_body.push(0);
-        self.tell_of_hit(target_id, target_eid, dmg_body, hurt_yaw);
+    /// Lets all, the player included, be told that a hit left the player only the speed
+    /// that the server knows.
+    pub(super) fn stop_player(&mut self, id: ConnectionId) {
+        if let Some(player) = self.players.get_mut(&id) {
+            player.pushed = Some(Pushed {
+                velocity: player.speed(),
+                is_known: false,
+            });
+        }
     }
 
-    /// Sends a `Damage Event`, and how the player `target_id` shakes, to them and
-    /// to those who see them.
-    pub(super) fn tell_of_hit(
-        &self,
-        target_id: ConnectionId,
-        target_eid: i32,
-        damage_event: Vec<u8>,
-        hurt_yaw: f32,
-    ) {
-        let dmg = Arc::new(Packet {
-            id: clientbound::DAMAGE_EVENT,
-            body: damage_event,
-        });
+    /// Tells how players move who were pushed in the last tick.
+    pub(super) fn tell_pushes(&mut self) {
+        let mut told = Vec::new();
+        for (&id, player) in &mut self.players {
+            if let Some(pushed) = player.pushed.take() {
+                let packet = entity_motion_packet(player.entity_id, pushed.velocity);
+                told.push((id, player.entity_id, Arc::new(packet), !pushed.is_known));
+            }
+        }
+        for (id, entity_id, packet, to_self) in told {
+            self.send_about(id, entity_id, &packet, to_self);
+        }
+    }
 
-        let mut hurt_body = Vec::new();
-        put_varint(target_eid as u32, &mut hurt_body);
-        hurt_body.extend(hurt_yaw.to_be_bytes());
-        let hurt = Arc::new(Packet {
-            id: clientbound::HURT_ANIMATION,
-            body: hurt_body,
-        });
+    /// Lets others hear what a player who was hit at `at` cries, `hurt` or, if that
+    /// killed them, their death.
+    pub(super) fn play_pain(&mut self, id: ConnectionId, at: [f64; 3], hurt: &str) {
+        let is_dead = self.players.get(&id).is_some_and(|one| one.health.dead);
+        let cry = if is_dead { DEATH } else { hurt };
+        self.play_sound_to_others(SoundSource::Players, at, cry, [1.0; 2], Some(id));
+    }
 
-        for (vid, viewer) in &self.players {
-            if *vid == target_id || viewer.seen.contains(&target_eid) {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&dmg)));
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&hurt)));
+    /// Wears what a player has on by a hit of `damage`.
+    pub(super) fn wear_armor(&mut self, id: ConnectionId, damage: f32) {
+        let wear = ((damage * ARMOR_WEAR) as u32).max(LEAST_WEAR);
+        for slot in [HEAD_SLOT, CHEST_SLOT, LEGS_SLOT, FEET_SLOT] {
+            let player = self.players.get(&id);
+            let worn = player.and_then(|player| player.inventory.get_slot(slot));
+            if worn.is_some_and(|worn| self.items.wears_when_hit(worn.item())) {
+                self.wear_item(id, slot, wear);
+            }
+        }
+    }
+
+    /// Sends what happens to the entity `about` to all who see it, and to the player who
+    /// it is.
+    pub(super) fn tell_who_sees(&self, about: i32, packet: Packet) {
+        let packet = Arc::new(packet);
+        for viewer in self.players.values() {
+            if viewer.entity_id == about || viewer.seen.contains(&about) {
+                viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
             }
         }
     }

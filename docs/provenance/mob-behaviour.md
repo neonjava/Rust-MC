@@ -298,6 +298,11 @@ The other kinds were compared in the same way:
 | Silverfish | 19 of 19 | 20 of 25 | 20 of 22 | 17 of 22 | 19 of 19 |
 | Endermite | 19 of 19 | 24 of 24 | 18 of 19 | 19 of 21 | 19 of 19 |
 
+After the changes to [fights](fights.md) the 182 scenes below gave 4,533 of 4,777 values that agree,
+and 96 scenes in full; there are more values because steps on soft paws and blows are now
+heard. With 48 copies the scenes of struck and killed foxes were the same as before those changes:
+a struck fox runs more than an official one.
+
 All 182 scenes of both rounds together: 4,124 of 4,359 values agree, and 97 scenes in every value.
 What the others are:
 

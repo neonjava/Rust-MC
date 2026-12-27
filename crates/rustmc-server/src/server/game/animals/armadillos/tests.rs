@@ -5,7 +5,7 @@
 use super::*;
 use crate::server::game::animals::cats::tests::{FEET, end, person, with_one};
 use crate::server::game::animals::packets::animal_metadata_packet;
-use crate::server::game::harm::{Hazard, Source};
+use crate::server::game::harm::{Hazard, Source, Striker};
 use crate::server::game::monsters::{MonsterKind, MonsterTypeIds};
 
 fn with_armadillo() -> (Game, std::path::PathBuf, i32) {
@@ -41,7 +41,7 @@ fn state(animal: &Animal) -> State {
 
 fn hit(game: &mut Game, id: i32, by: i32) {
     let from = [23.5, FEET, 24.5];
-    game.hurt_animal(id, 1.0, Source::Creature { id: by, from });
+    game.hurt_animal(id, 1.0, Source::Creature(Striker::mob(by, from)));
 }
 
 fn sprinter(x: f64) -> Person {

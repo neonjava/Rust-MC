@@ -4,7 +4,8 @@
 //! Why: a monster that knows of a player at once, runs into them in a straight
 //! line and stops there is no opponent.
 //! Done: noticing a player in sight after a moment, reach measured between the
-//! bodies, skeletons that circle, leaps of spiders, and going for a wolf that bit it.
+//! bodies, skeletons that circle, leaps of spiders, going for a mob that bit it,
+//! endermen after endermites, and pushing on against a raised shield.
 //! When it sets off after whom it noticed: `mobs::pursuit`.
 //! TODO: how long a monster looks for a player it lost, sneaking, invisible
 //! players and heads worn as a disguise.
@@ -32,6 +33,10 @@ const BITES_SOON: u32 = 10;
 pub(super) const SIGHT_EVERY: u64 = 5;
 /// The gap between two bodies over which a monster hits.
 const REACH: f64 = 0.83;
+/// How high the eyes of an endermite are.
+const MITE_EYES: f64 = 0.13;
+/// How far from the middle of a player one that a shield holds off comes.
+const HELD_OFF: f64 = 0.5;
 /// Half the width of a player.
 const PLAYER_HALF_WIDTH: f64 = 0.3;
 
@@ -53,8 +58,8 @@ const CIRCLE_ATTRIBUTE: f64 = 0.25;
 #[derive(Debug, Clone, Default)]
 pub(in crate::server::game) struct Hunt {
     pub target: Option<ConnectionId>,
-    /// The animal that bit it, which it goes for before anybody else.
-    foe: Option<i32>,
+    /// The mob that bit it or that its kind hunts, which it goes for before anybody else.
+    foe: Option<Foe>,
     /// Ticks until it may notice somebody, and whether it would by then.
     look_in: u32,
     is_alert: bool,
@@ -65,6 +70,8 @@ pub(in crate::server::game) struct Hunt {
     seen_ticks: u32,
     /// Whether it swims at its target with all its might.
     pub hurries: bool,
+    /// Whether a shield stopped its last blow, after which it keeps on pushing.
+    pub presses: bool,
     /// How it circles: towards the target or away, and which way round.
     inward: bool,
     leftward: bool,
@@ -89,7 +96,15 @@ impl Hunt {
     pub fn start(&mut self, target: Option<ConnectionId>) {
         self.target = target;
         self.sees = target.is_some();
-        (self.seen_ticks, self.ticks) = (0, 0);
+        (self.seen_ticks, self.ticks, self.presses) = (0, 0, false);
+    }
+
+    /// Goes for another mob from now on.
+    fn go_for(&mut self, foe: Foe) {
+        if self.foe != Some(foe) {
+            self.start(None);
+            (self.foe, self.sees) = (Some(foe), true);
+        }
     }
 
     /// One more tick after the same target. `looks` says whether its sight is
@@ -154,21 +169,41 @@ impl Prey {
 }
 
 impl Monster {
-    /// Lets it go for the animal that bit it, if its kind does that.
-    pub(in crate::server::game) fn turn_on(&mut self, animal: i32) {
+    /// Lets it go for the mob that bit it, if its kind does that.
+    pub(in crate::server::game) fn turn_on(&mut self, biter: Foe) {
         let turns = matches!(
             self.kind.family(),
             Family::Zombie | Family::Creeper | Family::Enderman | Family::Vermin
         );
-        if turns && self.hunt.foe != Some(animal) {
-            self.hunt.start(None);
-            (self.hunt.foe, self.hunt.sees) = (Some(animal), true);
+        if turns {
+            self.hunt.go_for(biter);
         }
     }
 
-    /// Lets it forget the animal, because a player struck it.
-    pub(super) fn turn_from_animals(&mut self) {
+    /// Lets it forget the mob it goes for, because a player struck it.
+    pub(super) fn turn_from_mobs(&mut self) {
         self.hunt.foe = None;
+    }
+
+    /// Notes whether a shield `stopped` its blow. Zombies and spiders then push on against
+    /// their prey and strike whenever their arm is ready, without new rounds. Cave spiders
+    /// and vermin do not mind.
+    pub(super) fn is_held_off(&mut self, stopped: bool) {
+        let minds = self.kind.family() == Family::Zombie || self.kind == MonsterKind::Spider;
+        self.hunt.presses = stopped && minds;
+    }
+
+    /// Its step straight at prey at `feet` whose shield holds it off.
+    pub(super) fn pushes_on(&self, feet: [f64; 3]) -> Option<[f64; 2]> {
+        let presses = self.hunt.presses && self.reaches(feet);
+        let [dx, dz] = [0, 2].map(|axis| feet[axis] - self.position[axis]);
+        let far = dx.hypot(dz);
+        let part = if far > HELD_OFF {
+            self.pace(true) / far
+        } else {
+            0.0
+        };
+        presses.then_some([dx * part, dz * part])
     }
 
     /// Whether it can hit a player whose feet are at `feet`.
@@ -269,9 +304,9 @@ impl Monster {
 }
 
 impl Game {
-    /// The animal that a monster fights, while it lives and is not too far away.
+    /// The mob that a monster fights, while it lives and is not too far away.
     pub(in crate::server::game) fn biter_of(&mut self, mob: &mut Monster) -> Option<Prey> {
-        let id = Foe::Animal(mob.hunt.foe?);
+        let id = mob.hunt.foe?;
         let body = self.body_of(id);
         let square = |feet: [f64; 3], axis: usize| (feet[axis] - mob.position[axis]).powi(2);
         let prey = body.map(|body| Prey {
@@ -291,7 +326,38 @@ impl Game {
         let looks = turn.is_multiple_of(SIGHT_EVERY);
         let looks = looks.then(|| self.is_line_free(mob.eyes(), prey.eyes()));
         mob.hunt.follow(looks);
+        mob.looks_angry();
         Some(prey)
+    }
+
+    /// Where the endermites are.
+    pub(super) fn endermites(&self) -> Vec<(i32, [f64; 3])> {
+        let mobs = self.monsters.iter().filter(|(_, mob)| mob.is_alive());
+        let mites = mobs.filter(|(_, mob)| mob.kind == MonsterKind::Endermite);
+        mites.map(|(id, mob)| (*id, mob.position)).collect()
+    }
+
+    /// Lets an enderman that hunts nobody notice the nearest of these `mites`.
+    pub(super) fn notice_mites(&mut self, mob: &mut Monster, mites: &[(i32, [f64; 3])]) {
+        let is_free = mob.ender.is_some() && mob.hunt.foe.is_none() && mob.hunt.target.is_none();
+        if mites.is_empty() || !is_free || self.random.next_int_bounded(NOTICE_SELDOM) != 0 {
+            return;
+        }
+        let range = mob.kind.chase_range();
+        let square = |[x, y, z]: [f64; 3]| {
+            let [a, b, c] = mob.position;
+            (x - a).powi(2) + (y - b).powi(2) + (z - c).powi(2)
+        };
+        let far = mites.iter().map(|(id, feet)| (square(*feet), *id, *feet));
+        let mut near: Vec<_> = far.filter(|(far, ..)| *far <= range * range).collect();
+        near.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let seen = near.into_iter().take(SIGHT_LINES).find(|(_, _, feet)| {
+            let eyes = [feet[0], feet[1] + MITE_EYES, feet[2]];
+            self.is_line_free(mob.eyes(), eyes)
+        });
+        if let Some((_, id, _)) = seen {
+            mob.hunt.go_for(Foe::Monster(id));
+        }
     }
 
     /// Whom a monster hunts in this tick, among the `players` that can be hurt.
@@ -430,5 +496,29 @@ mod tests {
         );
         let mut zombie = Monster::new_for_test(MonsterKind::Zombie, 1, [0.0; 3]);
         assert!((0..100).all(|_| !zombie.leap(&near, &mut random)));
+    }
+
+    #[test]
+    fn who_strikes_a_shield_pushes_on_until_a_blow_lands() {
+        let feet = [0.0, 0.0, 1.2];
+        for (kind, minds) in [
+            (MonsterKind::Zombie, true),
+            (MonsterKind::Spider, true),
+            (MonsterKind::CaveSpider, false),
+            (MonsterKind::Silverfish, false),
+        ] {
+            let mut mob = Monster::new_for_test(kind, 1, [0.0; 3]);
+            assert_eq!(mob.pushes_on(feet), None);
+            mob.is_held_off(true);
+            assert_eq!(mob.pushes_on(feet).is_some(), minds, "{kind:?}");
+            mob.is_held_off(false);
+            assert_eq!(mob.pushes_on(feet), None);
+        }
+        let mut zombie = Monster::new_for_test(MonsterKind::Zombie, 1, [0.0; 3]);
+        zombie.is_held_off(true);
+        let [x, z] = zombie.pushes_on(feet).expect("a step");
+        assert!(x == 0.0 && (z - zombie.pace(true)).abs() < 1e-9);
+        assert_eq!(zombie.pushes_on([0.0, 0.0, 0.4]), Some([0.0; 2]));
+        assert_eq!(zombie.pushes_on([0.0, 0.0, 9.0]), None);
     }
 }

@@ -108,10 +108,7 @@ fn the_sun_hurts_a_tick_after_it_lights_a_mob_and_again_when_it_lights_it_anew()
 fn only_a_blow_throws_a_mob() {
     let mut protection = Protection::default();
     let lava = Source::World(Hazard::Lava);
-    let blow = Source::Creature {
-        id: 1,
-        from: [0.0; 3],
-    };
+    let blow = Source::Creature(Striker::mob(1, [0.0; 3]));
     assert_eq!(protection.take(4.0, &lava), Some((4.0, true)));
     assert!(!protection.is_knocked());
     // Within its protection only the part above the last hit counts, and does

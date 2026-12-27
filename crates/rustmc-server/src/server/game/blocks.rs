@@ -374,7 +374,8 @@ impl Game {
             if let Some(hand) = super::appearance::Hand::from_protocol(action.hand) {
                 self.broadcast_use_swing(id, hand);
             }
-            if let Some(&(pos, _)) = edits.as_deref().and_then(<[_]>::first) {
+            if let Some(&(pos, state)) = edits.as_deref().and_then(<[_]>::first) {
+                self.play_placed(pos, state, id);
                 // Does nothing unless it is a sign.
                 self.open_sign_editor(id, pos, true);
                 self.start_tip(pos);

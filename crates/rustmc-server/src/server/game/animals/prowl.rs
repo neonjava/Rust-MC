@@ -12,6 +12,7 @@ use super::pets::Errand;
 use super::species::Doing;
 use super::{Animal, AnimalKind};
 use crate::server::game::Game;
+use crate::server::game::harm::Striker;
 use crate::server::game::mobs::LEAP_UP_OF_CATS;
 
 /// In one of how many ticks it looks for prey, and how far.
@@ -59,7 +60,7 @@ impl Game {
             // One that leapt bites once it is down again.
             if cat.bites_in == 0 && !animal.mind.leaps {
                 cat.bites_in = BITES_EVERY;
-                let ocelot = (animal.entity_id, animal.position);
+                let ocelot = Striker::mob(animal.entity_id, animal.position);
                 self.strike_animal(id, DAMAGE, ocelot, PUSH, false);
             }
             return Some(Errand::to(feet, None));

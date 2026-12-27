@@ -1,0 +1,265 @@
+//! Checks the blows of players against those recorded on the official server.
+
+use std::sync::mpsc::Receiver;
+
+use super::*;
+use crate::item::ItemStack;
+use crate::java_packets::play::clientbound;
+use crate::java_wire::{put_varint, read_varint};
+use crate::net::framing::Packet;
+use crate::server::connection::Outgoing;
+use crate::server::game::digging::ActiveDig;
+use crate::server::game::falling::tests::{add_player, test_game};
+use crate::server::game::fluids::tests::fill_floor;
+use crate::server::items::ItemTable;
+use crate::world::inventory::HEAD_SLOT;
+
+const HAND: f64 = 4.0;
+const SWORD: f64 = 1.6;
+const WOODEN_AXE: f64 = 0.8;
+
+#[test]
+fn a_blow_right_after_another_is_weak() {
+    let part = |ticks, speed| share(charge(ticks, speed));
+    // Half a tick of 12.5 has passed.
+    assert!((part(0, SWORD) - 0.2013).abs() < 1e-3);
+    assert!((part(5, SWORD) - 0.3549).abs() < 1e-3);
+    assert!((part(10, WOODEN_AXE) - 0.3411).abs() < 1e-3);
+    assert!((part(12, SWORD) - 1.0).abs() < 1e-6);
+    assert!((part(100, HAND) - 1.0).abs() < 1e-6);
+}
+
+#[test]
+fn weapons_are_ready_after_their_own_time() {
+    let ready = |speed| (0..60).find(|ticks| charge(*ticks, speed) > STRONG);
+    assert_eq!(ready(HAND), Some(5));
+    assert_eq!(ready(SWORD), Some(11));
+    assert_eq!(ready(WOODEN_AXE), Some(23));
+}
+
+#[test]
+fn a_look_along_z_is_yaw_zero() {
+    for (yaw, way) in [(0.0, [0.0, 1.0]), (90.0, [-1.0, 0.0]), (180.0, [0.0, -1.0])] {
+        let [x, z] = ahead(yaw);
+        assert!(
+            (x - way[0]).abs() < 1e-6 && (z - way[1]).abs() < 1e-6,
+            "{yaw}"
+        );
+    }
+}
+
+/// What a player with `item` would do who last struck long ago.
+fn ready(item: &str, change: impl Fn(&mut Player)) -> Swing {
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    let _told = add_player(&mut game, 1, [8.5, 70.0, 8.5]);
+    let player = game.players.get_mut(&1).expect("player");
+    let slot = player.inventory.held_slot();
+    let stack = ItemStack::try_new(item, 1, 1).expect("stack");
+    player.inventory.set_slot(slot, Some(stack)).expect("slot");
+    change(player);
+    let swing = player.swing(100, true);
+    let _ = std::fs::remove_dir_all(dir);
+    swing
+}
+
+#[test]
+fn a_sword_sweeps_when_nothing_else_happens() {
+    let sword = "minecraft:iron_sword";
+    assert!(ready(sword, |_| {}).sweeps);
+    assert!(!ready("minecraft:iron_axe", |_| {}).sweeps);
+    assert!(!ready(sword, |player| player.on_ground = false).sweeps);
+    assert!(!ready(sword, |player| player.struck_at = 98).sweeps);
+    let runs = ready(sword, |player| player.sprinting = true);
+    assert!(runs.rams && !runs.sweeps && !runs.is_critical);
+}
+
+const GROUND: i32 = 69;
+const FEET: f64 = GROUND as f64 + 1.0;
+const STRIKER: ConnectionId = 1;
+const STRUCK: ConnectionId = 2;
+const BESIDE: ConnectionId = 3;
+
+/// A flat place, a player who looks along z, one two blocks in front of them, and another
+/// one beside that, with what each of them is told.
+fn fight() -> (Game, std::path::PathBuf, [Receiver<Outgoing>; 3]) {
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    fill_floor(&mut game, GROUND, 0..16, 0..16);
+    let told = [
+        (STRIKER, [8.5, FEET, 6.5]),
+        (STRUCK, [8.5, FEET, 8.5]),
+        (BESIDE, [9.5, FEET, 8.5]),
+    ]
+    .map(|(id, at)| add_player(&mut game, id, at));
+    game.tick = 100;
+    (game, dir, told)
+}
+
+/// The packets with `id` that somebody got.
+fn bodies(told: &Receiver<Outgoing>, id: u32) -> Vec<Vec<u8>> {
+    let packets = std::iter::from_fn(|| told.try_recv().ok());
+    let of = |packet: &Packet| (packet.id == id).then(|| packet.body.clone());
+    let bodies = packets.filter_map(|packet| match packet {
+        Outgoing::Packet(packet) => of(&packet),
+        Outgoing::Shared(packet) => of(&packet),
+        _ => None,
+    });
+    bodies.collect()
+}
+
+fn hold(game: &mut Game, id: ConnectionId, item: &str) {
+    let player = game.players.get_mut(&id).expect("player");
+    let slot = player.inventory.held_slot();
+    let stack = ItemStack::try_new(item, 1, 1).expect("stack");
+    player.inventory.set_slot(slot, Some(stack)).expect("slot");
+}
+
+fn strike(game: &mut Game, id: ConnectionId, target: ConnectionId) {
+    let mut body = Vec::new();
+    put_varint(game.players[&target].entity_id as u32, &mut body);
+    game.attack_entity(id, &body).expect("a blow");
+}
+
+fn health(game: &Game, id: ConnectionId) -> f32 {
+    game.players[&id].health.health
+}
+
+#[test]
+fn a_sword_hurts_and_pushes_who_stands_beside() {
+    let (mut game, dir, _told) = fight();
+    hold(&mut game, STRIKER, "minecraft:iron_sword");
+    strike(&mut game, STRIKER, STRUCK);
+    assert_eq!(health(&game, BESIDE), 20.0 - SWEEP_DAMAGE);
+    assert!(health(&game, STRUCK) < 20.0);
+    assert_eq!(health(&game, STRIKER), 20.0);
+    // The next blow comes too early to sweep.
+    game.players.get_mut(&BESIDE).expect("player").hurt_ticks = 0;
+    game.tick += 1;
+    strike(&mut game, STRIKER, STRUCK);
+    assert_eq!(health(&game, BESIDE), 20.0 - SWEEP_DAMAGE);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_player_who_is_struck_flies_at_once_and_one_a_mob_struck_a_tick_later() {
+    let (mut game, dir, told) = fight();
+    let is_told = |game: &Game| {
+        let id = game.players[&STRUCK].entity_id;
+        let motions = bodies(&told[1], clientbound::SET_ENTITY_MOTION);
+        let who = |body: &Vec<u8>| read_varint(body).ok().flatten().map(|(who, _)| who);
+        motions.iter().any(|body| who(body) == Some(id as u32))
+    };
+    strike(&mut game, STRIKER, STRUCK);
+    assert!(is_told(&game));
+    game.players.get_mut(&STRUCK).expect("player").hurt_ticks = 0;
+    game.tell_pushes();
+    let _ = is_told(&game);
+    let mob = Striker::mob(77, [8.5, FEET, 7.5]);
+    let cause = Cause::Mob("Zombie");
+    assert!(game.damage_player_from_entity(STRUCK, 1.0, mob, Push::ByMob, cause));
+    assert!(!is_told(&game));
+    game.tell_pushes();
+    assert!(is_told(&game));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_blow_reaches_nobody_far_away_or_dead() {
+    let (mut game, dir, _told) = fight();
+    game.players.get_mut(&STRUCK).expect("player").position[2] = 13.0;
+    strike(&mut game, STRIKER, STRUCK);
+    assert_eq!(health(&game, STRUCK), 20.0);
+    game.players.get_mut(&STRIKER).expect("player").health.dead = true;
+    strike(&mut game, STRIKER, BESIDE);
+    assert_eq!(health(&game, BESIDE), 20.0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_dead_player_lies_there_for_a_second() {
+    let (mut game, dir, told) = fight();
+    let id = game.players[&STRUCK].entity_id;
+    game.players
+        .get_mut(&STRIKER)
+        .expect("player")
+        .seen
+        .insert(id);
+    game.players.get_mut(&STRUCK).expect("player").health.health = 0.5;
+    strike(&mut game, STRIKER, STRUCK);
+    assert!(game.players[&STRUCK].health.dead);
+    let events = |told| bodies(told, clientbound::ENTITY_EVENT);
+    let last = |events: Vec<Vec<u8>>| events.last().and_then(|body| body.last().copied());
+    assert_eq!(last(events(&told[0])), Some(3));
+    game.tick += 19;
+    game.bury_players();
+    assert!(events(&told[0]).is_empty() && game.players[&STRIKER].seen.contains(&id));
+    game.tick += 1;
+    game.bury_players();
+    assert_eq!(last(events(&told[0])), Some(60));
+    assert!(!game.players[&STRIKER].seen.contains(&id));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn armour_wears_by_a_quarter_of_the_blow() {
+    let (mut game, dir, _told) = fight();
+    game.items = ItemTable::from_reports(&[(
+        "iron_helmet",
+        r#"{"components":{"minecraft:max_stack_size":1,"minecraft:max_damage":165,
+            "minecraft:equippable":{"slot":"head"}}}"#,
+    )]);
+    let mut wears = |damage: f32| {
+        let player = game.players.get_mut(&STRUCK).expect("player");
+        let helmet = ItemStack::try_new("minecraft:iron_helmet", 1, 1).expect("stack");
+        let slots = &mut player.inventory;
+        slots.set_slot(HEAD_SLOT, Some(helmet)).expect("slot");
+        game.wear_armor(STRUCK, damage);
+        let worn = game.players[&STRUCK].inventory.get_slot(HEAD_SLOT);
+        worn.expect("a helmet").components().damage().unwrap_or(0)
+    };
+    assert_eq!([1.0, 7.9, 8.0, 20.0].map(&mut wears), [1, 1, 2, 5]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn every_fourth_blow_at_a_block_is_heard() {
+    let (mut game, dir, told) = fight();
+    let player = game.players.get_mut(&BESIDE).expect("player");
+    player.position[0] += 100.0;
+    let dig = ActiveDig {
+        pos: (8, GROUND, 7),
+        face: 1,
+        start_tick: game.tick,
+        last_stage: None,
+    };
+    for _ in 0..8 {
+        game.tick += 1;
+        game.show_hit(&dig);
+    }
+    let events = |told| bodies(told, clientbound::LEVEL_EVENT);
+    let heard: Vec<_> = events(&told[1])
+        .iter()
+        .map(|body| i32::from_be_bytes([body[0], body[1], body[2], body[3]]))
+        .collect();
+    assert_eq!(heard, [2019, 2019, 2019, 2020, 2019, 2019, 2019, 2020]);
+    assert!(events(&told[2]).is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn nobody_strikes_more_often_than_hands_can() {
+    let (mut game, dir, told) = fight();
+    let striker = game.players[&STRIKER].entity_id;
+    let beside = game.players.get_mut(&BESIDE).expect("player");
+    beside.seen.insert(striker);
+    for _ in 0..2 {
+        for _ in 0..1_000 {
+            strike(&mut game, STRIKER, STRUCK);
+            game.punch(STRIKER, &[]).expect("a swing");
+        }
+        // Every other one of those that count is a swing.
+        let swings = bodies(&told[2], clientbound::SWING_ANIMATION).len();
+        assert_eq!(swings, usize::from(MOST_BLOWS / 2));
+        game.tick += 1;
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

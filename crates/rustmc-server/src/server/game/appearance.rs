@@ -429,6 +429,14 @@ impl Game {
         }
     }
 
+    /// Shows a mob strike with its hand.
+    pub(super) fn show_mob_swing(&self, entity_id: i32) {
+        self.tell_who_sees(
+            entity_id,
+            swing_animation_packet(entity_id, Hand::Main, SwingAnimation::DEFAULT),
+        );
+    }
+
     /// Broadcasts the swing of an attack or punch with the main hand item.
     fn broadcast_attack_swing(&self, id: ConnectionId) {
         let Some(player) = self.players.get(&id) else {
@@ -496,7 +504,14 @@ impl Game {
         if !body.is_empty() {
             return Err(reason::BAD_PACKET);
         }
-        self.broadcast_attack_swing(id);
+        let now = self.tick;
+        let Some(player) = self.players.get_mut(&id) else {
+            return Ok(());
+        };
+        player.struck_at = now;
+        if player.may_strike(now) {
+            self.broadcast_attack_swing(id);
+        }
         Ok(())
     }
 

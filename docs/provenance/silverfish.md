@@ -83,5 +83,5 @@ infested block with its axis and three mobs that RustMC had added.
 ## Not done
 
 - That silverfish prefer to walk on stone.
-- Endermen that attack endermites, and ender pearls, which bring them.
+- Ender pearls, which bring endermites. How endermen hunt them: [fights](fights.md).
 - The effect Infested, and spawners.

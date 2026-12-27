@@ -24,6 +24,7 @@
 use super::super::Game;
 use super::super::animals::physics::is_passable_block;
 use super::super::attributes::Attribute;
+use super::super::block_sounds::Faller;
 use super::super::falling::split_state;
 use super::super::fluids::FluidKind;
 use super::super::health::takes_damage;
@@ -35,7 +36,7 @@ use crate::server::join::GameMode;
 use crate::vanilla::feature::BlockTags;
 
 /// Blocks a mob can fall without damage.
-const SAFE_DISTANCE: f64 = 3.0;
+pub(super) const SAFE_DISTANCE: f64 = 3.0;
 /// Keeps a height that is a hair too low from costing a point of damage.
 const ROUNDING: f64 = 1.0e-6;
 /// What is left of the damage on soft blocks, and of the distance on beds.
@@ -171,6 +172,8 @@ fn new_start<'a>(
 /// How a fall ended.
 pub(super) struct Landing {
     pub distance: f64,
+    /// How much of it lay before the last tick.
+    pub before: f64,
     pub hit: Option<(f32, Hazard)>,
 }
 
@@ -192,9 +195,14 @@ pub(super) fn mob_fall<'a>(
     if start.is_some() {
         exposure.reset_fall();
     }
+    let before = exposure.fall_distance(from[1]);
     let distance = exposure.moved(start.unwrap_or(from[1]), to[1], on_ground, true)?;
     let hit = ground(to, shape.half_width, tags, state_at).damage(distance, SAFE_DISTANCE);
-    Some(Landing { distance, hit })
+    Some(Landing {
+        distance,
+        before,
+        hit,
+    })
 }
 
 impl Game {
@@ -229,6 +237,7 @@ impl Game {
         if new_start.is_some() || player.floats() {
             player.health.exposure.reset_fall();
         }
+        let before = player.health.exposure.fall_distance(from[1]);
         let distance = player.health.exposure.moved(
             new_start.unwrap_or(from[1]),
             to[1],
@@ -239,8 +248,10 @@ impl Game {
         let safe = player.attributes.value(Attribute::SafeFallDistance);
         if let Some(distance) = distance {
             self.trample(to, distance, None);
+            self.raise_dust(to, before, safe);
         }
         if hurts && let Some((damage, hazard)) = distance.and_then(|d| ground.damage(d, safe)) {
+            self.play_landing(Faller::Player(id), to, damage);
             self.hurt_by_world(id, damage, hazard);
         }
     }

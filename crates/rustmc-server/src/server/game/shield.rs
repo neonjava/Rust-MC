@@ -3,9 +3,9 @@
 //! Why: they are the only defence against arrows and creepers without armor, and
 //! axes are the answer to them.
 //! Done: the time until a raised shield stops blows, the side it protects, what is
-//! blocked, wear, and axes that knock it down for some seconds.
-//! TODO: other players hear a blocked blow also as a hurt player, and see a
-//! shield that breaks as a hit.
+//! blocked, wear, and axes that knock it down for some seconds. How mobs go on after a
+//! blow at one: `monsters::hunt`.
+//! TODO: nothing known.
 //!
 //! Sources: blows of all strengths and from all sides, arrows, axes, creepers and
 //! zombies on the official Java 26.3 server (docs/provenance/shields.md).
@@ -17,6 +17,7 @@ use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_string, put_varint};
 use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
+use crate::server::items::BlockingInfo;
 
 /// How loud a shield is when it is knocked down.
 const KNOCKED_DOWN_VOLUME: f32 = 0.8;
@@ -63,33 +64,41 @@ impl Game {
         true
     }
 
-    /// Lets a player stop a blow that comes from `from`. Returns whether they did.
-    pub(super) fn block_blow(&mut self, id: ConnectionId, damage: f32, from: [f64; 3]) -> bool {
-        let Some(player) = self.players.get(&id) else {
-            return false;
-        };
-        let Some(state) = player.in_use.as_ref().filter(|used| player.can_use(used)) else {
-            return false;
-        };
+    /// The shield, and its slot, with which a player would stop a blow from `from`.
+    fn shield_against(&self, id: ConnectionId, from: [f64; 3]) -> Option<(&BlockingInfo, u8)> {
+        let player = self.players.get(&id)?;
+        let state = player.in_use.as_ref().filter(|used| player.can_use(used))?;
         let Use::Block { since } = state.what else {
-            return false;
+            return None;
         };
-        let Some(shield) = self.items.blocking(&state.item) else {
-            return false;
-        };
-        let up_for = self.tick.saturating_sub(since);
-        if up_for < shield.delay_ticks || !is_in_front(player.position, player.yaw, from) {
-            return false;
-        }
-        let (at, slot) = (player.position, state.slot);
+        let shield = self.items.blocking(&state.item)?;
+        let is_up = self.tick.saturating_sub(since) >= shield.delay_ticks;
+        let stops = is_up && is_in_front(player.position, player.yaw, from);
+        stops.then_some((shield, state.slot))
+    }
+
+    /// Whether a player would stop a blow from `from`.
+    pub(super) fn stops_blow(&self, id: ConnectionId, from: [f64; 3]) -> bool {
+        self.shield_against(id, from).is_some()
+    }
+
+    /// Lets a player stop a blow that comes from `from`. Returns whether that broke the
+    /// shield, or `None` if they did not stop it.
+    pub(super) fn block_blow(
+        &mut self,
+        id: ConnectionId,
+        damage: f32,
+        from: [f64; 3],
+    ) -> Option<bool> {
+        let (shield, slot) = self.shield_against(id, from)?;
         let (wear, sound) = (shield.wear(damage), shield.sound.clone());
+        let at = self.players.get(&id)?.position;
         // One that breaks makes only that sound.
-        if !self.wear_item(id, slot, wear)
-            && let Some(sound) = sound
-        {
+        let is_broken = self.wear_item(id, slot, wear);
+        if !is_broken && let Some(sound) = sound {
             self.play_shield_sound(at, &sound, 1.0);
         }
-        true
+        Some(is_broken)
     }
 
     /// Takes the shield down for a while if the blow it stopped came from a weapon

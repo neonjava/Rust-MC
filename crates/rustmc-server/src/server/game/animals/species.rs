@@ -268,6 +268,11 @@ static TRAITS: [Traits; AnimalKind::ALL.len()] = [
 const FISH: &[&str] = &["minecraft:cod", "minecraft:salmon"];
 
 impl AnimalKind {
+    /// Whether its steps have no sound of their own, so that the ground is heard.
+    pub(super) fn walks_softly(self) -> bool {
+        matches!(self, Self::Cat | Self::Ocelot | Self::Rabbit | Self::Fox)
+    }
+
     pub const ALL: [Self; 11] = [
         Self::Cow,
         Self::Pig,

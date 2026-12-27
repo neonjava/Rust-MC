@@ -21,10 +21,11 @@ use super::game_rules::GameRule;
 use std::collections::BTreeMap;
 
 use super::Game;
-use super::combat::{SoundSource, pushed};
+use super::combat::{Push, SoundSource};
 use super::effects::{Effect, EffectKind};
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::damage_to_player;
+use super::harm::Striker;
 use super::health::{Cause, is_in_void};
 use super::movement::room::Room;
 use crate::item::ItemStack;
@@ -43,8 +44,6 @@ const STAYS: i16 = 1_200;
 const SHAKE: u8 = 7;
 /// How it pushes who it hits, the same at any speed.
 const PUSH: f64 = 0.4;
-/// What players are told of it: what is left after a tick on the ground.
-const PLAYER_PUSH: [f64; 2] = [0.2184, 0.2752];
 /// Half the width, and half the height, of an arrow.
 const HALF_SIZE: f64 = 0.25;
 /// How far from its shooter an arrow has to be before it can hit them.
@@ -446,6 +445,7 @@ impl Game {
         let speed = arrow.is.placed.velocity;
         let at = arrow.position();
         let from = std::array::from_fn(|axis| at[axis] - speed[axis]);
+        let striker = Striker::archer(attacker, arrow.entity_id, from);
         let hurt = match body.who {
             Victim::Player(_) if by_player && !self.game_rules.is_on(GameRule::Pvp) => false,
             Victim::Player(id) => {
@@ -456,17 +456,11 @@ impl Game {
                 };
                 let name = shooter.map_or("Arrow", |shooter| shooter.name.as_str());
                 let cause = Cause::Arrow(name.to_owned());
-                let push = self
-                    .players
-                    .get(&id)
-                    .map(|p| pushed(from, p.position, PLAYER_PUSH));
-                self.damage_player_from_entity(id, damage, attacker, from, push, cause)
+                self.damage_player_from_entity(id, damage, striker, Push::ByMob, cause)
             }
-            Victim::Animal(id) => self.strike_animal(id, damage, (attacker, from), PUSH, by_player),
+            Victim::Animal(id) => self.strike_animal(id, damage, striker, PUSH, by_player),
             Victim::Monster(id) if self.is_enderman(id) => false,
-            Victim::Monster(id) => {
-                self.strike_monster(id, damage, (attacker, from), PUSH, by_player)
-            }
+            Victim::Monster(id) => self.strike_monster(id, damage, striker, PUSH, by_player),
         };
         if !hurt {
             return false;

@@ -187,8 +187,8 @@ impl Game {
         // chunk and not one by one.
         let mut crowds: HashMap<(i32, i32), Crowd> = HashMap::new();
         for (id, player) in &self.players {
-            // A dead player's entity is gone until they respawn.
-            if player.health.dead {
+            // The body of a dead player lies there for a while, and is gone until they respawn.
+            if player.health.dead && player.lies_until.is_none() {
                 continue;
             }
             let snapshot = Snapshot::of(player);

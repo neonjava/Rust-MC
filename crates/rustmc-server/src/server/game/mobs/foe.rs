@@ -11,6 +11,8 @@
 use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
 use crate::server::game::blocks::PLAYER_HEIGHT;
+use crate::server::game::combat::Push;
+use crate::server::game::harm::Striker;
 use crate::server::game::health::{Cause, takes_damage};
 use crate::server::game::stride::kept;
 
@@ -39,14 +41,55 @@ pub(in crate::server::game) struct FoeBody {
     pub height: f64,
 }
 
+impl FoeBody {
+    /// Its lowest and its highest corner.
+    fn corners(&self) -> [[f64; 3]; 2] {
+        let ([x, y, z], half) = (self.feet, self.half_width);
+        [
+            [x - half, y, z - half],
+            [x + half, y + self.height, z + half],
+        ]
+    }
+
+    /// How far the nearest part of it is from `point`.
+    pub fn away_from(&self, point: [f64; 3]) -> f64 {
+        let [low, high] = self.corners();
+        let nearest = (0..3).map(|axis| point[axis].clamp(low[axis], high[axis]));
+        let squares = nearest.zip(point).map(|(near, part)| (near - part).powi(2));
+        squares.sum::<f64>().sqrt()
+    }
+
+    /// Whether its feet are within `reach` of `point`.
+    pub fn is_within(&self, point: [f64; 3], reach: f64) -> bool {
+        let squares = (0..3).map(|axis| (self.feet[axis] - point[axis]).powi(2));
+        squares.sum::<f64>() < reach * reach
+    }
+
+    /// Whether it touches `other` with `more` room on each side of it.
+    pub fn touches(&self, other: &Self, more: [f64; 3]) -> bool {
+        let ([low, high], [other_low, other_high]) = (self.corners(), other.corners());
+        (0..3).all(|axis| {
+            low[axis] < other_high[axis] + more[axis] && high[axis] > other_low[axis] - more[axis]
+        })
+    }
+}
+
 impl Game {
     /// The body of a foe that lives and can be hurt.
     pub(in crate::server::game) fn body_of(&self, foe: Foe) -> Option<FoeBody> {
+        if let Foe::Player(id) = foe {
+            let player = self.players.get(&id)?;
+            takes_damage(player.game_mode).then_some(())?;
+        }
+        self.room_of(foe)
+    }
+
+    /// The body of a foe that lives, also of a player whom nothing hurts.
+    pub(in crate::server::game) fn room_of(&self, foe: Foe) -> Option<FoeBody> {
         let (feet, (half_width, height)) = match foe {
             Foe::Player(id) => {
-                let player = self.players.get(&id)?;
-                let can_hurt = !player.health.dead && takes_damage(player.game_mode);
-                can_hurt.then_some((player.position, (PLAYER_HALF_WIDTH, PLAYER_HEIGHT)))?
+                let player = self.players.get(&id).filter(|one| !one.health.dead)?;
+                (player.position, (PLAYER_HALF_WIDTH, PLAYER_HEIGHT))
             }
             Foe::Animal(id) => {
                 let animal = self.animals.get(&id).filter(|animal| animal.is_alive())?;
@@ -77,24 +120,23 @@ impl Game {
         Some(Foe::Player(*id))
     }
 
-    /// Hurts a foe by the horns of the animal `attacker`, which throws it back by `push`
+    /// Hurts a foe by the horns of a `goat`, which throws it back by `push`
     /// along x and z.
     pub(in crate::server::game) fn ram_foe(
         &mut self,
         foe: Foe,
         damage: f32,
-        (attacker, name): ((i32, [f64; 3]), &'static str),
+        (goat, name): (Striker, &'static str),
         push: [f64; 2],
     ) {
         if let Foe::Player(id) = foe {
             // Clients are told how fast they still are after a tick on the ground.
             let [x, z] = push.map(|part| part * kept(true));
-            let thrown = Some([x, THROWN_UP, z]);
-            let ((entity_id, from), cause) = (attacker, Cause::Mob(name));
-            self.damage_player_from_entity(id, damage, entity_id, from, thrown, cause);
+            let thrown = Push::Thrown([x, THROWN_UP, z]);
+            self.damage_player_from_entity(id, damage, goat, thrown, Cause::Mob(name));
             return;
         }
-        if !self.strike_foe(foe, damage, (attacker, name), BLOW) {
+        if !self.strike_foe(foe, damage, (goat, name), BLOW) {
             return;
         }
         let body = match foe {
@@ -117,26 +159,31 @@ impl Game {
         }
     }
 
-    /// Hurts a foe by a blow from the animal `attacker`, which is called `name` and
+    /// Hurts a foe by a blow from the mob `striker`, which is called `name` and
     /// pushes with `force`. A monster may turn on it.
     pub(in crate::server::game) fn strike_foe(
         &mut self,
         foe: Foe,
         damage: f32,
-        (attacker, name): ((i32, [f64; 3]), &'static str),
+        (striker, name): (Striker, &'static str),
         force: f64,
     ) -> bool {
         match foe {
             Foe::Player(id) => {
-                let (entity_id, from) = attacker;
-                let cause = Cause::Mob(name);
-                self.damage_player_from_entity(id, damage, entity_id, from, None, cause)
+                self.damage_player_from_entity(id, damage, striker, Push::ByMob, Cause::Mob(name))
             }
-            Foe::Animal(id) => self.strike_animal(id, damage, attacker, force, false),
+            Foe::Animal(id) => self.strike_animal(id, damage, striker, force, false),
             Foe::Monster(id) => {
-                let hurts = self.strike_monster(id, damage, attacker, force, false);
+                let hurts = self.strike_monster(id, damage, striker, force, false);
+                // An animal that strikes is not kept among the others meanwhile.
+                let is_monster = self.monsters.contains_key(&striker.id);
+                let biter = if is_monster {
+                    Foe::Monster
+                } else {
+                    Foe::Animal
+                };
                 if hurts && let Some(mob) = self.monsters.get_mut(&id) {
-                    mob.turn_on(attacker.0);
+                    mob.turn_on(biter(striker.id));
                 }
                 hurts
             }

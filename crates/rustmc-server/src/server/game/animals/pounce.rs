@@ -13,6 +13,7 @@ use super::pets::{Errand, distance};
 use super::species::Doing;
 use super::{Animal, AnimalKind};
 use crate::server::game::Game;
+use crate::server::game::harm::Striker;
 use crate::server::game::mobs::{Foe, FoeBody, LEAP_UP};
 
 /// In one of how many ticks it looks for prey, how far, and at how many of them.
@@ -86,7 +87,7 @@ impl Game {
         if let Some(body) = self.body_of(foe)
             && distance(body.feet, animal.position) <= LANDS_WITHIN
         {
-            let who = (animal.entity_id, animal.position);
+            let who = Striker::mob(animal.entity_id, animal.position);
             if self.bite(foe, DAMAGE, (who, animal.kind.display_name())) {
                 let voice = (animal.kind, animal.voice_type, false);
                 self.play_voice(animal.position, voice, "bite");

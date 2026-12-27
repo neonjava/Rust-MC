@@ -7,13 +7,17 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
-use std::sync::mpsc::sync_channel;
+use std::sync::mpsc::{Receiver, sync_channel};
 
 use crate::chunk_adapter::RegistryTables;
+use crate::net::identity::GameProfile;
+use crate::net::login::{ClientSettings, JoinRequest};
 use crate::protocol::ids::ProtocolIds;
 use crate::server::config::ServerConfig;
+use crate::server::connection::{ConnectionHandle, ConnectionId, Event, Outgoing};
 use crate::server::game::{Game, Rules, World};
 use crate::server::items::ItemTable;
+use crate::server::join::GameMode;
 use crate::server::ops::Ops;
 use crate::server::world::column::Column;
 use crate::server::world::flat::Block;
@@ -91,6 +95,36 @@ fn test_tables() -> Arc<RegistryTables> {
 /// A game without players or terrain, for tests of other parts of it.
 pub(in crate::server::game) fn test_game(chunks: &[(i32, i32)]) -> (Game, PathBuf) {
     empty_game(test_tables(), BlockTags::for_tests(), chunks)
+}
+
+/// Adds a player in Survival who stands at `at` and looks south. Returns what they are told
+/// from then on.
+pub(in crate::server::game) fn add_player(
+    game: &mut Game,
+    id: ConnectionId,
+    at: [f64; 3],
+) -> Receiver<Outgoing> {
+    const ROOM: usize = 4_096;
+    let (handle, told) = ConnectionHandle::for_test(id, ROOM);
+    let profile = GameProfile {
+        uuid: [id as u8; 16],
+        name: format!("Player{id}"),
+        properties: Vec::new(),
+    };
+    let join = JoinRequest {
+        profile,
+        settings: ClientSettings::default(),
+    };
+    game.handle(Event::Joined {
+        handle,
+        join: Box::new(join),
+    });
+    let player = game.players.get_mut(&id).expect("they joined");
+    (player.position, player.on_ground) = (at, true);
+    (player.awaiting_teleport, player.game_mode) = (None, GameMode::Survival);
+    player.health.exposure.forget_fall();
+    while told.try_recv().is_ok() {}
+    told
 }
 
 fn empty_game(

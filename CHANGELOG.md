@@ -21,6 +21,17 @@
   - Poison from splash bottles works on mobs: it takes 1 health every 25 ticks, but never the last. Undead monsters and spiders are immune.
   - Mobs, items, arrows and other entities are shown from as far away as on the official server, from 64 blocks for arrows to 160 for most animals.
   - Armadillos look around while they walk, and monsters are silent for a while after a blow.
+- Fights were compared with the official server in the same way, blow by blow:
+  - Weapons need their time between two blows. A blow that comes too early does less, down to a fifth, so fast clicking no longer wins.
+  - Critical hits while you fall, sweeps of swords that also hit whoever stands beside, and a harder push while you sprint, each with its sound and particles.
+  - Others see and hear when a player is hurt, dies, is pushed or stops a blow with a shield, and by what. A dead player lies there for a second.
+  - Armor wears when you are hit, and breaks with its sound and pieces.
+  - The view shakes to the side the blow came from. Mobs and arrows push a tick later than players and slimes do, as there.
+  - Mobs swing their arms when they strike, and dead mobs vanish in a puff of smoke.
+  - After a blow at a shield, zombies and spiders push on and strike again after a second; zombies did so too early.
+  - Endermen hunt endermites, which bite back.
+  - Mobs with somebody right behind them turn round by the left.
+- Blocks sound as on the official server when others place them, walk or fall on them, over 1,200 of them. Creepers, cats, foxes and other soft walkers are heard on what they walk on. Falls raise dust, and whoever mines a block is seen and heard by others.
 - Mobs in water: zombies and skeletons sink and walk on the ground, other mobs paddle at the surface and climb out over a low bank, all swim as slowly as on the official server, and streams carry them away, so farms that wash mobs along work. Lava is thicker than water.
 - Lightning strikes in thunderstorms, as often as on the official server. It hurts whoever is near, lights fires, charges creepers, whose explosion is then twice as strong, and cleans copper. Lightning rods within 128 blocks draw it, and players, animals and monsters in the open do too. `/summon lightning_bolt` works.
 - Fire is alive: it gets older, spreads to wood, wool, leaves and plants, burns them away and goes out, as fast as on the official server. It lasts on netherrack and magma, and rain puts it out. Lava lights wood near it. The game rule `fire_spread_radius_around_player` limits or stops it.

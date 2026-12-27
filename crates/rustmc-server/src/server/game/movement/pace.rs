@@ -28,6 +28,9 @@ pub struct Pace {
     moved: bool,
     hovering: bool,
     hover_ticks: u32,
+    /// How far up the last move went, and how far sideways.
+    rise: f64,
+    way: f64,
 }
 
 impl Pace {
@@ -64,16 +67,31 @@ impl Pace {
         far > REACH * REACH * f64::from(counted)
     }
 
-    /// Notes a move that went `rise` up, with or without something `near` that
-    /// can hold a player.
-    pub fn note_height(&mut self, rise: f64, near: bool) {
-        self.hovering = rise >= -LEAST_SINK && !near;
+    /// Notes a move of `step`, with or without something `near` that can hold a
+    /// player.
+    pub fn note_step(&mut self, step: [f64; 3], near: bool) {
+        self.rise = step[1];
+        self.way = step[0].hypot(step[2]);
+        self.hovering = self.rise >= -LEAST_SINK && !near;
+    }
+
+    /// How far up the last move went.
+    pub fn rise(&self) -> f64 {
+        self.rise
+    }
+
+    /// How far sideways the player goes in a tick now.
+    pub fn way(&self) -> f64 {
+        self.way
     }
 
     /// Ends a server tick at `position`; `true` if the player has been hovering
     /// for too long. `exempt` players may stay in the air.
     pub fn server_tick(&mut self, position: [f64; 3], exempt: bool) -> bool {
         self.origin = position;
+        if self.moves == 0 {
+            self.way = 0.0;
+        }
         self.moves = 0;
         if exempt || !self.hovering {
             self.hover_ticks = 0;
@@ -124,7 +142,7 @@ mod tests {
     fn hovers(rise: f64, near: bool, exempt: bool) -> Option<u32> {
         let mut pace = Pace::default();
         (1..=200).find(|_| {
-            pace.note_height(rise, near);
+            pace.note_step([0.0, rise, 0.0], near);
             pace.server_tick([0.0; 3], exempt)
         })
     }
@@ -140,9 +158,20 @@ mod tests {
     }
 
     #[test]
+    fn who_sends_no_move_stands_still() {
+        let mut pace = Pace::default();
+        assert!(!pace.is_too_far([0.3, 0.0, 0.4]));
+        pace.note_step([0.3, 0.1, 0.4], true);
+        pace.server_tick([0.3, 0.0, 0.4], false);
+        assert_eq!((pace.way(), pace.rise()), (0.5, 0.1));
+        pace.server_tick([0.3, 0.0, 0.4], false);
+        assert_eq!(pace.way(), 0.0);
+    }
+
+    #[test]
     fn being_sent_back_does_not_reset_the_time_in_the_air() {
         let mut pace = Pace::default();
-        pace.note_height(0.0, false);
+        pace.note_step([0.0; 3], false);
         let kicked = (1..=200).find(|_| {
             pace.restart([0.0; 3]);
             pace.server_tick([0.0; 3], false)

@@ -17,8 +17,12 @@ its sounds and its wear also stand in the official item report
 | Sound | `item.shield.block`, volume 1, pitch 0.8 to 1.2 |
 | Worn out | `Entity Event` 47, no other sound of the shield, and the blow is still stopped |
 
-- A blocked blow does not protect from the next one, as a hit does. A zombie hits a
-  shield every 20 ticks.
+- A blocked blow does not protect from the next one, as a hit does.
+- After a blocked blow, zombies, husks, drowned and spiders push on against the player and
+  strike again every 20 ticks, until a blow lands or the player is out of reach. Without a
+  shield, or with one that points away, the second blow of a zombie that walked up to the
+  player comes after 16 ticks. Cave spiders, silverfish and endermites do not push on
+  (four to six copies of each, 27 December 2026).
 - An arrow bounces off with a tenth of its speed and can be picked up.
 - A blow with an axe is stopped, and takes the shield down: `Cooldown` with
   `minecraft:shield` and 100 ticks, `item.shield.break` at volume 0.8, and index 8 is
@@ -27,4 +31,5 @@ its sounds and its wear also stand in the official item report
 RustMC gave the same for a sword from the front, from behind and too early, an axe, an
 arrow, a zombie and a creeper.
 
-Not done: other players hear a blocked blow also as `entity.player.hurt`.
+Others near by hear a blocked blow also as `entity.player.hurt`, and a shield that breaks
+shows as a hit: `Damage Event` without any damage.

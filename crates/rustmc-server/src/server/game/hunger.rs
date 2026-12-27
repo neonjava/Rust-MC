@@ -352,7 +352,7 @@ impl Game {
     }
 
     /// Whether the block at the player's feet is water.
-    fn player_in_water(&self, position: [f64; 3]) -> bool {
+    pub(super) fn player_in_water(&self, position: [f64; 3]) -> bool {
         let bx = position[0].floor() as i32;
         let by = position[1].floor() as i32;
         let bz = position[2].floor() as i32;

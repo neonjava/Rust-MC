@@ -15,6 +15,7 @@ mod animals;
 mod appearance;
 mod arrows;
 pub mod attributes;
+mod block_sounds;
 mod blocks;
 mod bottles;
 mod chat;
@@ -49,6 +50,7 @@ mod lightning;
 mod mobs;
 pub mod monsters;
 mod movement;
+mod particles;
 mod paths;
 mod players;
 mod potions;
@@ -212,6 +214,15 @@ struct Player {
     hurt_ticks: u32,
     /// The damage of the hit that `hurt_ticks` protects from.
     last_hurt: f32,
+    /// The tick from which the time until the next blow is counted.
+    struck_at: u64,
+    /// The last tick in which they struck or swung an arm, and how often.
+    blows: (u64, u8),
+    /// How a hit moves them, until all are told.
+    pushed: Option<combat::Pushed>,
+    /// Until when others see them lie dead.
+    lies_until: Option<u64>,
+    feet: mobs::Voice,
     xp: xp::PlayerXp,
     chat_spam: chat::SpamCount,
     command_spam: chat::SpamCount,
@@ -278,6 +289,8 @@ pub struct Game {
     animals: HashMap<i32, animals::Animal>,
     /// The blows since wolves last heard of them.
     blows: Vec<animals::Blow>,
+    /// Mobs that players struck since the last tick.
+    struck_mobs: Vec<i32>,
     falling: BTreeMap<i32, falling::FallingBlock>,
     resting_heights: falling::heights::RestingHeights,
     /// Which blocks grow as time passes, and which chunks do now.
@@ -403,6 +416,7 @@ impl Game {
             sign_writers: signs::SignWriters::default(),
             animals: HashMap::new(),
             blows: Vec::new(),
+            struck_mobs: Vec::new(),
             falling: BTreeMap::new(),
             resting_heights: Default::default(),
             growers: growing::Growers::new(&source.tables),
@@ -657,6 +671,11 @@ impl Game {
                 health: health::Health::restored(&data, position[1]),
                 hurt_ticks: 0,
                 last_hurt: 0.0,
+                struck_at: self.tick,
+                blows: (self.tick, 0),
+                pushed: None,
+                lies_until: None,
+                feet: mobs::Voice::default(),
                 xp: xp::PlayerXp::from_data(&data),
                 recorded: persist::Recorded::of(&data.inventory),
                 inventory: data.inventory,
@@ -842,6 +861,9 @@ impl Game {
         // Changes go to those who already see a player before new viewers
         // get the player whole.
         self.sync_entity_data();
+        self.tell_pushes();
+        self.tell_struck_mobs();
+        self.bury_players();
         self.track_players();
         self.sync_equipment();
         self.tick_digging();

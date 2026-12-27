@@ -265,6 +265,10 @@ struct Item {
     blocking: Option<BlockingInfo>,
     /// Ticks for which a blow of it takes a shield down.
     disables_blocking: u64,
+    /// What a blow with it wears it.
+    wear_of_blow: u32,
+    /// Whether hits wear it when it is worn.
+    wears_when_hit: bool,
     use_remainder: Option<String>,
     /// The burn time and speed providers of `minecraft:cooking_fuel`.
     cooking_fuel: Option<(String, String)>,
@@ -286,6 +290,8 @@ impl Item {
             consumable: None,
             blocking: None,
             disables_blocking: 0,
+            wear_of_blow: 0,
+            wears_when_hit: true,
             use_remainder: None,
             cooking_fuel: None,
             attack_animation: SwingAnimation::DEFAULT,
@@ -374,6 +380,16 @@ impl ItemTable {
         self.lookup(item).map_or(0, |item| item.disables_blocking)
     }
 
+    /// What a blow with `item` wears it.
+    pub fn wear_of_blow(&self, item: &str) -> u32 {
+        self.lookup(item).map_or(0, |item| item.wear_of_blow)
+    }
+
+    /// Whether hits wear `item` when somebody has it on.
+    pub fn wears_when_hit(&self, item: &str) -> bool {
+        self.lookup(item).is_some_and(|item| item.wears_when_hit)
+    }
+
     /// The item left behind when consuming `item` (`minecraft:use_remainder`),
     /// such as `minecraft:bowl` or `minecraft:glass_bottle`.
     pub fn use_remainder(&self, item: &str) -> Option<&str> {
@@ -418,6 +434,18 @@ impl ItemTable {
         match item.split_once(':') {
             Some(_) => self.items.get(item),
             None => self.items.get(&format!("minecraft:{item}")),
+        }
+    }
+
+    /// A table for tests from item reports, each without its folder and ending.
+    #[cfg(test)]
+    pub fn from_reports(reports: &[(&str, &str)]) -> Self {
+        let read = |(name, text): &(&str, &str)| {
+            let item = parse_item(text).expect("an item report");
+            (format!("minecraft:{name}"), item)
+        };
+        Self {
+            items: reports.iter().map(read).collect(),
         }
     }
 
@@ -665,6 +693,17 @@ fn parse_item(text: &str) -> Result<Item, &'static str> {
     let disables_blocking = components
         .get("minecraft:weapon")
         .map_or(0, |weapon| ticks(weapon, "disable_blocking_for_seconds"));
+    let wear_of_blow = components.get("minecraft:weapon").map_or(0, |weapon| {
+        let wear = weapon.get("item_damage_per_attack");
+        wear.and_then(serde_json::Value::as_u64)
+            .and_then(|wear| u32::try_from(wear).ok())
+            .unwrap_or(1)
+    });
+    let wears_when_hit = components
+        .get("minecraft:equippable")
+        .and_then(|worn| worn.get("damage_on_hurt"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
     let use_remainder = components
         .get("minecraft:use_remainder")
         .and_then(|r| r.get("id"))
@@ -687,6 +726,8 @@ fn parse_item(text: &str) -> Result<Item, &'static str> {
         consumable,
         blocking,
         disables_blocking,
+        wear_of_blow,
+        wears_when_hit,
         use_remainder,
         cooking_fuel,
         attack_animation,

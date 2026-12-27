@@ -4,8 +4,8 @@
 //! and without steps players do not hear what comes up behind them.
 //! Done: calls after a silence that get likelier with each tick, their pitch,
 //! the higher one of young mobs, and a step for each stretch of way.
-//! TODO: the steps of creepers, which sound like the block below them and need
-//! a table of what blocks sound like.
+//! The steps of kinds that sound like the block below them: `block_sounds`.
+//! TODO: nothing known.
 //!
 //! Sources: 429 calls and the steps of 144 mobs, and 32 young animals, on the
 //! official 26.3 server (docs/provenance/mob-behaviour.md).

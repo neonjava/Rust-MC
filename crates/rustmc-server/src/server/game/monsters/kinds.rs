@@ -57,9 +57,18 @@ pub enum MonsterKind {
 type Size = (f64, f64, f64);
 
 /// The names of its sounds.
+/// What is heard when a kind walks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Step {
+    Own(&'static str),
+    /// That of the block below.
+    Ground,
+    Silent,
+}
+
 struct Voice {
     ambient: Option<&'static str>,
-    step: Option<&'static str>,
+    step: Step,
     hurt: &'static str,
     death: &'static str,
 }
@@ -69,7 +78,7 @@ macro_rules! voice {
     ($kind:literal) => {
         Voice {
             ambient: Some(concat!("minecraft:entity.", $kind, ".ambient")),
-            step: Some(concat!("minecraft:entity.", $kind, ".step")),
+            step: Step::Own(concat!("minecraft:entity.", $kind, ".step")),
             hurt: concat!("minecraft:entity.", $kind, ".hurt"),
             death: concat!("minecraft:entity.", $kind, ".death"),
         }
@@ -169,7 +178,7 @@ static TRAITS: [Traits; MonsterKind::ALL.len()] = [
         // It is silent, and its steps sound like the ground.
         voice: Voice {
             ambient: None,
-            step: None,
+            step: Step::Ground,
             hurt: "minecraft:entity.creeper.hurt",
             death: "minecraft:entity.creeper.death",
         },
@@ -288,7 +297,7 @@ static TRAITS: [Traits; MonsterKind::ALL.len()] = [
         stands_frost: false,
         voice: Voice {
             ambient: None,
-            step: None,
+            step: Step::Ground,
             hurt: "minecraft:entity.slime.hurt",
             death: "minecraft:entity.slime.death",
         },
@@ -307,7 +316,7 @@ static TRAITS: [Traits; MonsterKind::ALL.len()] = [
         // Its steps sound like the ground.
         voice: Voice {
             ambient: Some("minecraft:entity.enderman.ambient"),
-            step: None,
+            step: Step::Ground,
             hurt: "minecraft:entity.enderman.hurt",
             death: "minecraft:entity.enderman.death",
         },
@@ -326,7 +335,7 @@ static TRAITS: [Traits; MonsterKind::ALL.len()] = [
         // Her steps sound like the ground.
         voice: Voice {
             ambient: Some("minecraft:entity.witch.ambient"),
-            step: None,
+            step: Step::Ground,
             hurt: "minecraft:entity.witch.hurt",
             death: "minecraft:entity.witch.death",
         },
@@ -345,7 +354,7 @@ static TRAITS: [Traits; MonsterKind::ALL.len()] = [
         stands_frost: false,
         voice: Voice {
             ambient: Some("minecraft:entity.silverfish.ambient"),
-            step: None,
+            step: Step::Silent,
             hurt: "minecraft:entity.silverfish.hurt",
             death: "minecraft:entity.silverfish.death",
         },
@@ -363,7 +372,7 @@ static TRAITS: [Traits; MonsterKind::ALL.len()] = [
         stands_frost: false,
         voice: Voice {
             ambient: Some("minecraft:entity.endermite.ambient"),
-            step: None,
+            step: Step::Silent,
             hurt: "minecraft:entity.endermite.hurt",
             death: "minecraft:entity.endermite.death",
         },
@@ -383,7 +392,7 @@ static TRAITS: [Traits; MonsterKind::ALL.len()] = [
         // Clients let its wings flap.
         voice: Voice {
             ambient: Some("minecraft:entity.phantom.ambient"),
-            step: None,
+            step: Step::Silent,
             hurt: "minecraft:entity.phantom.hurt",
             death: "minecraft:entity.phantom.death",
         },
@@ -601,7 +610,7 @@ impl MonsterKind {
     }
 
     /// How its feet sound.
-    pub(super) fn step_sound(self) -> Option<&'static str> {
+    pub(super) fn step(self) -> Step {
         self.traits().voice.step
     }
 

@@ -26,10 +26,11 @@
 
 use super::super::Game;
 use super::super::animals::physics::is_passable_block;
+use super::super::block_sounds::Faller;
 use super::super::falling::split_state;
 use super::super::health::{VOID_DAMAGE, is_in_void};
 use super::exposure::FIRE_BURN_TICKS;
-use super::landing::mob_fall;
+use super::landing::{SAFE_DISTANCE, mob_fall};
 use super::{Exposure, Hazard, Shape, Surroundings, cells, counted, fluid_in, short, surroundings};
 use crate::server::game::fluids::FluidKind;
 use crate::vanilla::feature::BlockTags;
@@ -84,14 +85,59 @@ impl Default for Frailty {
     }
 }
 
+/// Who strikes, with what, and from where.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Striker {
+    /// The entity that is to blame.
+    pub id: i32,
+    /// The entity that hit: an arrow, or the striker.
+    pub with: i32,
+    pub from: [f64; 3],
+    /// The `minecraft:damage_type`, by which clients choose what they show.
+    pub kind: &'static str,
+}
+
+impl Striker {
+    fn itself(id: i32, from: [f64; 3], kind: &'static str) -> Self {
+        Self {
+            id,
+            with: id,
+            from,
+            kind,
+        }
+    }
+
+    pub fn mob(id: i32, from: [f64; 3]) -> Self {
+        Self::itself(id, from, "minecraft:mob_attack")
+    }
+
+    /// A goat, which does not mean it: others do not turn on it.
+    pub fn goat(id: i32, from: [f64; 3]) -> Self {
+        Self::itself(id, from, "minecraft:mob_attack_no_aggro")
+    }
+
+    pub fn player(id: i32, from: [f64; 3]) -> Self {
+        Self::itself(id, from, "minecraft:player_attack")
+    }
+
+    /// Somebody who blew up at `from`.
+    pub fn explosion(id: i32, from: [f64; 3]) -> Self {
+        Self::itself(id, from, "minecraft:player_explosion")
+    }
+
+    /// Who shot the arrow `arrow`.
+    pub fn archer(id: i32, arrow: i32, from: [f64; 3]) -> Self {
+        Self {
+            with: arrow,
+            ..Self::itself(id, from, "minecraft:arrow")
+        }
+    }
+}
+
 /// Who or what hurts a mob.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Source {
-    /// The entity `id`, or something it did, at `from`.
-    Creature {
-        id: i32,
-        from: [f64; 3],
-    },
+    Creature(Striker),
     World(Hazard),
 }
 
@@ -176,7 +222,7 @@ impl Protection {
         if fresh {
             // An early hit has this tick still to run.
             self.ticks = PROTECTED_TICKS - u32::from(early);
-            if matches!(source, Source::Creature { .. }) {
+            if matches!(source, Source::Creature(_)) {
                 self.knocked = KNOCKED_TICKS;
             }
         }
@@ -312,6 +358,14 @@ impl Game {
             })
     }
 
+    fn faller_of(&self, id: i32) -> Faller {
+        match self.monsters.get(&id) {
+            Some(monster) if monster.hopper.is_some() => Faller::Slime,
+            Some(_) => Faller::Monster,
+            None => Faller::Animal,
+        }
+    }
+
     /// Hurts the mobs that moved this tick, given with the place each came
     /// from, for what they touch and how they fell.
     pub(in crate::server::game) fn harm_mobs(&mut self, moved: &[(i32, [f64; 3])]) {
@@ -338,12 +392,17 @@ impl Game {
             if let Some(landing) = &landing {
                 let room = 4.0 * shape.half_width * shape.half_width * shape.height;
                 self.trample(position, landing.distance, Some(room));
+                let safe = SAFE_DISTANCE + f64::from(body.frailty.falls_further);
+                self.raise_dust(position, landing.before, safe);
             }
             let fall = landing
                 .and_then(|landing| landing.hit)
                 .filter(|_| body.frailty.falls)
                 .map(|(amount, hazard)| (amount - body.frailty.falls_further, hazard))
                 .filter(|(amount, _)| *amount > 0.0);
+            if let Some((damage, _)) = fall {
+                self.play_landing(self.faller_of(id), position, damage);
+            }
             if at.in_lava {
                 exposure.slow_fall(position[1]);
             }

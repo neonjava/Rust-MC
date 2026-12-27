@@ -438,8 +438,8 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
 
     // 4. Kill adult cow `a_eid` with diamond sword (slot 2: 7 + 7 = 14 >= 10 HP) -> drops beef/leather!
     send_held(&mut client, 2);
-    // A blow in the same tick still counts as one with the item before.
-    collect_for(&mut client, Duration::from_millis(100));
+    // A sword is only ready 12.5 ticks after it came into the hand.
+    collect_for(&mut client, Duration::from_millis(700));
     send_attack(&mut client, a_eid);
     let pkts1 = collect_for(&mut client, Duration::from_millis(650));
     assert!(
@@ -609,8 +609,8 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
 
     // 4. Kill chicken in one diamond sword hit (7 >= 4 HP) -> drops chicken!
     send_held(&mut client, 2);
-    // A blow in the same tick still counts as one with the item before.
-    collect_for(&mut client, Duration::from_millis(100));
+    // A sword is only ready 12.5 ticks after it came into the hand.
+    collect_for(&mut client, Duration::from_millis(700));
     // The first chicken may have walked out of reach by now.
     send_command(&mut client, &format!("summon chicken 2.0 {base_y} 0.5"));
     let pkts = collect_until(&mut client, Duration::ZERO, |seen| {

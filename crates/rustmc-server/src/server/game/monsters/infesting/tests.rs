@@ -6,6 +6,7 @@ use super::super::super::falling::tests::test_game;
 use super::super::super::fluids::tests::fill_floor;
 use super::super::{Difficulty, MonsterTypeIds};
 use super::*;
+use crate::server::game::harm::Striker;
 
 const GROUND: i32 = 70;
 const FEET: f64 = GROUND as f64 + 1.0;
@@ -50,7 +51,7 @@ fn woken(game: &mut Game, mob: &mut Monster, places: &[Pos]) -> Vec<bool> {
     let id = 99;
     let from = mob.position;
     let vermin = mob.vermin.as_mut().expect("vermin");
-    vermin.is_hurt_by(&Source::Creature { id, from });
+    vermin.is_hurt_by(&Source::Creature(Striker::mob(id, from)));
     for _ in 0..CALLS_AFTER {
         game.call_others(mob);
     }
@@ -118,10 +119,7 @@ fn only_somebody_and_magic_alarm_it() {
         vermin.calls_in > 0
     };
     let silverfish = MonsterKind::Silverfish;
-    let creature = Source::Creature {
-        id: 1,
-        from: [0.0; 3],
-    };
+    let creature = Source::Creature(Striker::mob(1, [0.0; 3]));
     assert!(hurt(silverfish, creature));
     assert!(hurt(silverfish, Source::World(Hazard::Magic)));
     for hazard in [Hazard::Fall, Hazard::Burning, Hazard::Cactus, Hazard::Drown] {

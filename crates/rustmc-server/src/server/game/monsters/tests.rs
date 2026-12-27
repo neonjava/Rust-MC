@@ -27,7 +27,7 @@ fn after_death(wait: Option<u32>) -> (Vec<String>, bool) {
     let at = [8.5, 70.0, 8.5];
     let id = game.spawn_monster(MonsterKind::Zombie, at).expect("zombie");
     if let Some(wait) = wait {
-        assert!(game.strike_monster(id, 1.0, (99, at), PUNCH, true));
+        assert!(game.strike_monster(id, 1.0, Striker::player(99, at), PUNCH, true));
         let mob = game.monsters.get_mut(&id).expect("zombie");
         mob.provoked_ticks -= wait;
         mob.protection = Protection::default();
@@ -139,7 +139,7 @@ fn a_blow_moves_a_tough_zombie_less_and_hushes_it() {
         let mob = game.monsters.get_mut(&id).expect("zombie");
         assert!((0.0..=0.05).contains(&mob.toughness), "as new ones have");
         (mob.toughness, mob.on_ground) = (toughness, false);
-        assert!(game.strike_monster(id, 1.0, (99, [7.5, 70.0, 8.5]), PUNCH, true));
+        assert!(game.strike_monster(id, 1.0, Striker::player(99, [7.5, 70.0, 8.5]), PUNCH, true));
         let mut mob = game.monsters.remove(&id).expect("zombie");
         let calls = (0..SILENCE).any(|_| mob.mind.voice.calls(SILENCE, &mut game.random));
         assert!(!calls, "it is silent for a while");

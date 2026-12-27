@@ -11,6 +11,8 @@
 //! Sources: minecraft.wiki `Explosion` (damage and exposure); damage and push of
 //! 365 bodies on the official 26.3 server (docs/provenance/explosions.md).
 
+use crate::server::game::combat::Push;
+use crate::server::game::harm::Striker;
 use std::collections::HashMap;
 
 use super::shapes::Shapes;
@@ -317,9 +319,8 @@ impl Game {
                     let _ = self.damage_player_from_entity(
                         id,
                         damage_to_player(damage, self.difficulty),
-                        blast.source,
-                        blast.center,
-                        Some(push),
+                        Striker::explosion(blast.source, blast.center),
+                        Push::ByBlast(push),
                         Cause::Explosion(blast.source_name),
                     );
                 }

@@ -62,9 +62,9 @@ use flying::{Flyer, SWOOP_SOUND, SWOOP_VOLUME};
 use hopping::Hopper;
 use hunt::Hunt;
 use infesting::{ENTITY_EVENT_POOF, Vermin};
-use kinds::Family;
 pub use kinds::MonsterKind;
 pub(super) use kinds::MonsterTypeIds;
+use kinds::{Family, Step};
 use packets::{
     ExplodeIds, drink_packet, explode_packet, monster_metadata_packet, monster_spawn_packets,
     remove_entity,
@@ -75,12 +75,14 @@ use turning::Turning;
 use villager::Villager;
 use witch::Witch;
 
-use super::animals::{BODY_TURN, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, PUNCH, is_passable_block};
+use super::animals::{
+    BODY_TURN, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, ENTITY_EVENT_SMOKE, PUNCH, is_passable_block,
+};
 use super::arrows::Shot;
-use super::combat::{Difficulty, SoundSource, damage_after_armor};
+use super::combat::{Difficulty, Push, SoundSource, damage_after_armor};
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
-use super::harm::{EASY_DROP, Exposure, Protection, Source, drop_dared};
+use super::harm::{EASY_DROP, Exposure, Protection, Source, Striker, drop_dared};
 use super::health::{Cause, takes_damage};
 use super::mobs::{
     Foe, Gaze, Look, Manner, Mind, Pursuit, STEP_VOLUME, Told, Turn, ahead, knocked, pitch, show,
@@ -99,7 +101,6 @@ use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::recipes::FurnaceKind;
 use crate::server::connection::{ConnectionId, Outgoing};
-use crate::server::join::GameMode;
 use crate::server::world::column::MAX_Y;
 use crate::server::world::view::chunk_of;
 use crate::storage::mobs::SavedMob;
@@ -261,42 +262,13 @@ impl Game {
         }
     }
 
-    /// Handles player melee attack on a hostile monster. Returns `true` if
-    /// `entity_id` belongs to a monster.
-    pub(super) fn try_attack_monster(&mut self, id: ConnectionId, entity_id: i32) -> bool {
-        if !self.monsters.contains_key(&entity_id) {
-            return false;
-        }
-        let Some(player) = self.players.get(&id) else {
-            return true;
-        };
-        if player.health.dead || player.game_mode == GameMode::Spectator {
-            return true;
-        }
-        let attacker_eid = player.entity_id;
-        let attacker_pos = player.position;
-        let eye = super::reach::eye_position(player.position, player.sneaking);
-        let (damage, reach) = (player.blow_damage(), player.blow_reach());
-        let Some(mob) = self.monsters.get_mut(&entity_id) else {
-            return true;
-        };
-        if !mob.is_alive()
-            || !mob.protection.lets_through(damage)
-            || mob.distance_sq_to_eye(eye) > reach * reach
-        {
-            return true;
-        }
-        self.strike_monster(entity_id, damage, (attacker_eid, attacker_pos), PUNCH, true);
-        true
-    }
-
-    /// Hurts a monster by a blow from `attacker`, which pushes it with `force`.
+    /// Hurts a monster by a blow of `striker`, which pushes it with `force`.
     /// Returns whether it hurt; a player makes it angry and gets experience.
     pub(super) fn strike_monster(
         &mut self,
         entity_id: i32,
         damage: f32,
-        (attacker, from): (i32, [f64; 3]),
+        striker: Striker,
         force: f64,
         by_player: bool,
     ) -> bool {
@@ -309,14 +281,14 @@ impl Game {
         let pos = mob.position;
         if by_player {
             mob.provoked_ticks = PROVOKED_TICKS;
-            mob.turn_from_animals();
+            mob.turn_from_mobs();
         }
         if mob.protection.is_over() {
             let force = force * (1.0 - mob.toughness);
-            mob.velocity = knocked(mob.velocity, from, (pos, mob.on_ground), force);
+            mob.velocity = knocked(mob.velocity, striker.from, (pos, mob.on_ground), force);
         }
-        self.note_blow(attacker, entity_id);
-        let source = Source::Creature { id: attacker, from };
+        self.note_blow(striker.id, entity_id);
+        let source = Source::Creature(striker);
         self.hurt_monster(entity_id, damage, source);
         true
     }
@@ -346,7 +318,7 @@ impl Game {
             mob.mind.voice.hushes(SILENCE);
         }
         let armor_helps = match source {
-            Source::Creature { .. } => true,
+            Source::Creature(_) => true,
             Source::World(hazard) => hazard.armor_helps(),
         };
         if let (Some(witch), Source::World(hazard)) = (&mob.witch, source) {
@@ -360,7 +332,7 @@ impl Game {
         }
         mob.health = (mob.health - damage).max(0.0);
         mob.left_alone_ticks = 0;
-        if fresh && matches!(source, Source::Creature { .. }) {
+        if fresh && matches!(source, Source::Creature(_)) {
             mob.mind.jolted = true;
         }
         mob.meta_dirty = true;
@@ -387,7 +359,7 @@ impl Game {
             self.entity_work.note(entity_id, mob.chunk());
         }
         match source {
-            Source::Creature { id, .. } if fresh => self.broadcast_blow(entity_id, id),
+            Source::Creature(striker) if fresh => self.broadcast_blow(entity_id, &striker),
             Source::World(hazard) if fresh => {
                 self.broadcast_world_damage(None, entity_id, hazard);
             }
@@ -427,10 +399,7 @@ impl Game {
             *speed += push;
         }
         mob.mind.jolted = true;
-        let source = Source::Creature {
-            id: blast.source,
-            from: blast.center,
-        };
+        let source = Source::Creature(Striker::explosion(blast.source, blast.center));
         self.hurt_monster(id, damage, source);
     }
 
@@ -450,6 +419,7 @@ impl Game {
         self.spawn_phantoms();
 
         let cats = self.feared_cats();
+        let mites = self.endermites();
         let wolves = self.feared_wolves();
         let armadillos = self.feared_armadillos();
         let targets: Vec<(ConnectionId, [f64; 3])> = self
@@ -484,6 +454,7 @@ impl Game {
             if let Some(left) = mob.dying_ticks {
                 if left <= 1 {
                     self.split_slime(&mob);
+                    self.broadcast_monster_event(eid, ENTITY_EVENT_SMOKE);
                     to_remove.push(eid);
                     continue;
                 }
@@ -518,6 +489,7 @@ impl Game {
                 continue;
             }
 
+            self.notice_mites(&mut mob, &mites);
             let biter = self.biter_of(&mut mob);
             let prey = if biter.is_some() {
                 biter
@@ -539,6 +511,7 @@ impl Game {
                 for (sound, high) in hopped.sounds {
                     sounds.push((mob.position, sound, volume, high));
                 }
+                self.let_step(&mut mob, before);
                 self.put_back(mob, before);
                 stepped.push((eid, before));
                 continue;
@@ -580,8 +553,11 @@ impl Game {
                 && !mob.swelling
             {
                 let cannot_go = !mob.plans_ways() && !self.is_fluid_at(mob.position);
+                mob.hunt.presses &= mob.reaches(prey.feet);
                 let pursuit = &mut mob.mind.pursuit;
-                turn = pursuit.turn(how, (prey.feet, cannot_go), &mut self.random);
+                if !mob.hunt.presses {
+                    turn = pursuit.turn(how, (prey.feet, cannot_go), &mut self.random);
+                }
                 if pursuit.is_new() && flight.is_none() {
                     // Before it sets off, a spider that is near enough can leap.
                     mob.leap(prey, &mut self.random);
@@ -636,6 +612,9 @@ impl Game {
                         }
                         let leaps = mob.leap(&prey, &mut self.random);
                         comes = turn != Turn::Rests && !leaps;
+                        if comes && let Some(on) = mob.pushes_on(prey.feet) {
+                            (way, comes) = (on, false);
+                        }
                     }
                     Family::Skeleton => {
                         if let Some(round) = mob.circle(&prey, &mut self.random) {
@@ -741,27 +720,31 @@ impl Game {
 
             let before = mob.position;
             self.step_monster_physics(&mut mob, way);
-            let [dx, dz] = [0, 2].map(|axis| mob.position[axis] - before[axis]);
-            if let Some(step) = mob.kind.step_sound()
-                && mob.mind.voice.steps(dx.hypot(dz), mob.on_ground)
-            {
-                sounds.push((mob.position, step, STEP_VOLUME, 1.0));
-            }
+            self.let_step(&mut mob, before);
             self.put_back(mob, before);
             stepped.push((eid, before));
         }
         self.harm_mobs(&stepped);
 
         for (victim, eid, pos, kind, damage) in melee_hits {
+            let striker = Striker::mob(eid, pos);
+            // Slimes and phantoms have no hand to strike with.
+            let is_touch = kind.family() == Family::Slime;
+            if !is_touch && kind.family() != Family::Phantom {
+                self.show_mob_swing(eid);
+            }
             let Foe::Player(player) = victim else {
-                if let Foe::Animal(id) = victim {
-                    self.strike_animal(id, damage, (eid, pos), PUNCH, false);
-                }
+                self.strike_foe(victim, damage, (striker, kind.display_name()), PUNCH);
                 continue;
             };
+            let push = if is_touch { Push::ByTouch } else { Push::ByMob };
             let cause = Cause::Mob(kind.display_name());
-            let hurt = self.damage_player_from_entity(player, damage, eid, pos, None, cause);
-            if hurt && kind.family() == Family::Slime {
+            let stopped = self.stops_blow(player, pos);
+            if let Some(mob) = self.monsters.get_mut(&eid) {
+                mob.is_held_off(stopped);
+            }
+            let hurt = self.damage_player_from_entity(player, damage, striker, push, cause);
+            if hurt && is_touch {
                 let high = pitch(false, &mut self.random);
                 self.play_monster_sound(pos, "minecraft:entity.slime.attack", 1.0, high);
             }
@@ -822,6 +805,19 @@ impl Game {
             self.entity_work.note_crossing(mob.entity_id, chunk, next);
         }
         self.monsters.insert(mob.entity_id, mob);
+    }
+
+    /// Lets the step be heard that a monster takes on its way from `before`.
+    fn let_step(&mut self, mob: &mut Monster, before: [f64; 3]) {
+        let [dx, dz] = [0, 2].map(|axis| mob.position[axis] - before[axis]);
+        if !mob.mind.voice.steps(dx.hypot(dz), mob.on_ground) {
+            return;
+        }
+        match mob.kind.step() {
+            Step::Own(sound) => self.play_monster_sound(mob.position, sound, STEP_VOLUME, 1.0),
+            Step::Ground => self.play_block_step(mob.position, SoundSource::Hostile, None),
+            Step::Silent => {}
+        }
     }
 
     /// Lightning charges a creeper for good.

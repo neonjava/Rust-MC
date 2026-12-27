@@ -119,6 +119,10 @@ impl Game {
             };
             self.wake(id);
             self.teleport_player(id, position, turns);
+            // They stand there until their client says something else.
+            if let Some(player) = self.players.get_mut(&id) {
+                player.on_ground = true;
+            }
             if let Some(target) = &facing {
                 self.face(id, target);
             }

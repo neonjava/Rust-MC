@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::server::game::animals::cats::tests::{FEET, end, person, with_one};
+use crate::server::game::harm::Striker;
 use crate::server::game::monsters::MonsterKind;
 
 /// How far and how high a rabbit is in each tick after it sets off at that pace.
@@ -209,7 +210,13 @@ fn one_that_runs_already_runs_on_after_a_blow() {
     animal.rabbit.as_mut().expect("a rabbit").flees_to = away;
     let id = animal.entity_id;
     game.animals.insert(id, animal);
-    game.strike_animal(id, 1.0, (9_999, [23.5, FEET, 24.5]), 0.4, true);
+    game.strike_animal(
+        id,
+        1.0,
+        Striker::player(9_999, [23.5, FEET, 24.5]),
+        0.4,
+        true,
+    );
     game.tick_animals();
     let animal = &game.animals[&id];
     assert!(animal.panic_ticks > 0 && animal.wander_target.is_none());
@@ -276,7 +283,13 @@ fn one_in_ten_leaves_a_foot_if_a_player_killed_it() {
     let mut feet = |by_player| {
         let kills = (0..1_000).filter(|_| {
             game.animals.insert(id, animal.clone());
-            assert!(game.strike_animal(id, 8.0, (1, animal.position), 0.0, by_player));
+            assert!(game.strike_animal(
+                id,
+                8.0,
+                Striker::player(1, animal.position),
+                0.0,
+                by_player
+            ));
             let is_foot = |drop: &crate::server::game::drops::Dropped| {
                 drop.item.stack.item() == "minecraft:rabbit_foot"
             };

@@ -80,6 +80,14 @@ impl ConnectionHandle {
         }
     }
 
+    /// One that ends in a queue instead of a socket.
+    #[cfg(test)]
+    pub fn for_test(id: ConnectionId, room: usize) -> (Self, Receiver<Outgoing>) {
+        let (outbound, queue) = sync_channel(room);
+        let nowhere = SocketAddr::from(([127, 0, 0, 1], 1));
+        (Self::new(id, nowhere, outbound), queue)
+    }
+
     /// Queues a packet without waiting. `false` means the client is not
     /// keeping up or is gone. Callers may ignore it: the game loop drops
     /// every player whose connection `is_behind` on its next tick.

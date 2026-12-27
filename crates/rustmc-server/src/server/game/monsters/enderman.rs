@@ -102,6 +102,13 @@ impl Ender {
 }
 
 impl Monster {
+    /// Lets an enderman that fights another mob show it. Its next target shows after that.
+    pub(super) fn looks_angry(&mut self) {
+        if let Some(ender) = &mut self.ender {
+            self.meta_dirty |= ender.show(ender.is_stared_at, true);
+        }
+    }
+
     /// Whether it stands still under the gaze of its target.
     pub(super) fn is_frozen(&self) -> bool {
         self.ender.as_ref().is_some_and(|ender| ender.is_frozen)

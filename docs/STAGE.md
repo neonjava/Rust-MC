@@ -80,6 +80,8 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [x] Armadillos: rolling up, scutes, brushing, and spiders that fear them
 - [x] Cats and ocelots: taming, trust, naps, gifts, and creepers and phantoms that fear them
 - [x] Crops, farmland, saplings and other plants that grow, with bone meal and hoes
+- [x] Blows that need their time, critical hits, sweeps, and hits that others see and hear
+- [x] Sounds of blocks that others place, walk on, fall on and mine
 - [x] Bows with arrows you can collect again, and shields that stop blows, arrows and explosions
 - [x] Status effects of players, from food and commands
 - [x] Beds: sleeping, skipping the night and coming back there after death

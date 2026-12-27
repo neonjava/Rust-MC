@@ -130,9 +130,10 @@ impl Game {
         let Some(player) = self.players.get_mut(&id) else {
             return Ok(());
         };
-        player
-            .pace
-            .note_height(position[1] - player.position[1], near);
+        player.pace.note_step(
+            std::array::from_fn(|axis| position[axis] - player.position[axis]),
+            near,
+        );
         let prev_position = player.position;
         let prev_on_ground = player.on_ground;
         player.position = position;
@@ -147,6 +148,7 @@ impl Game {
                 return Err(reason::SLOW);
             }
         }
+        self.step_of_player(id, prev_position);
         self.after_move(id, prev_position, on_ground);
         self.after_move_hunger(id, prev_position, position, prev_on_ground, on_ground);
         Ok(())

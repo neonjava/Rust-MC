@@ -35,10 +35,10 @@ pub(in crate::server::game) fn speed(attribute: f64, factor: f64) -> f64 {
     PACE * (attribute * factor).powi(2)
 }
 
-/// An angle between -180 and 180 degrees.
+/// An angle from -180 up to 180 degrees. Half a turn is -180, so that a mob turns right
+/// around by its left.
 pub(super) fn wrapped(angle: f32) -> f32 {
-    let angle = (angle + 180.0).rem_euclid(360.0) - 180.0;
-    if angle == -180.0 { 180.0 } else { angle }
+    (angle + 180.0).rem_euclid(360.0) - 180.0
 }
 
 /// `from` turned towards `to`, by `most` degrees at most.
@@ -141,7 +141,9 @@ mod tests {
     #[test]
     fn angles_turn_the_short_way() {
         assert_eq!(turned(170.0, -170.0, 90.0), -170.0);
-        assert_eq!(turned(170.0, -170.0, 10.0), 180.0);
+        assert_eq!(turned(170.0, -170.0, 10.0), -180.0);
+        // Whoever is right behind it, it turns to by its left.
+        assert_eq!(turned(0.0, 180.0, 90.0), -90.0);
         assert_eq!(turned(0.0, -120.0, 90.0), -90.0);
         assert_eq!(yaw_along([0.0, 1.0]), Some(0.0));
         assert_eq!(yaw_along([-1.0, 0.0]), Some(90.0));

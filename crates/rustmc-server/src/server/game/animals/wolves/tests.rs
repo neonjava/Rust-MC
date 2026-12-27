@@ -7,6 +7,7 @@ use super::*;
 use crate::server::game::animals::cats::tests::{FEET, OWNER, end, with_one};
 use crate::server::game::animals::packets::animal_metadata_packet;
 use crate::server::game::animals::species::VoiceType;
+use crate::server::game::harm::Striker;
 
 fn armor(wear: u32) -> ItemStack {
     let mut armor = ItemStack::try_new(ARMOR, 1, 1).expect("armor");
@@ -39,10 +40,7 @@ fn armor_takes_blows_until_it_breaks_but_no_magic() {
     let id = pet.entity_id;
     pet.wolf.as_mut().expect("a wolf").armor = Some(armor(50));
     game.animals.insert(id, pet);
-    let bite = Source::Creature {
-        id: 99,
-        from: [20.0, FEET, 24.5],
-    };
+    let bite = Source::Creature(Striker::mob(99, [20.0, FEET, 24.5]));
     let worn = |game: &Game| {
         let wolf = game.animals[&id].wolf.as_ref().expect("a wolf");
         wolf.armor

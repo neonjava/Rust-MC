@@ -8,6 +8,8 @@ use super::super::super::harm::{Hazard, Source};
 use super::super::packets::monster_metadata_packet;
 use super::super::{Difficulty, MonsterTypeIds};
 use super::*;
+use crate::server::game::harm::Striker;
+use crate::server::game::mobs::Foe;
 
 const GROUND: i32 = 70;
 const FEET: f64 = GROUND as f64 + 1.0;
@@ -115,7 +117,10 @@ fn harm_by_the_world_drives_it_away_and_blows_do_not() {
         })
     };
     let from = [55.5, FEET, 56.5];
-    assert!(!flees(&mut game, Source::Creature { id: 99, from }));
+    assert!(!flees(
+        &mut game,
+        Source::Creature(Striker::player(99, from))
+    ));
     assert!(flees(&mut game, Source::World(Hazard::Drown)));
     end(game, dir);
 }
@@ -215,4 +220,38 @@ fn clients_are_told_of_gaze_anger_and_block() {
     mob.ender.as_mut().expect("ender").show(false, false);
     let calm = [0x11, 0x08, 0x00, 0x12, 0x08, 0x00, 0x10, 0x0f, 0x00, 0xff];
     assert_eq!(told(&mob), [&health[..], &calm].concat());
+}
+
+#[test]
+fn it_hunts_endermites_and_they_bite_back() {
+    let (mut game, dir, id) = with_enderman();
+    let far = [56.5 + 12.0, FEET, 56.5];
+    let mite = game.spawn_monster(MonsterKind::Endermite, far);
+    let mite = mite.expect("an endermite");
+    let mut mob = game.monsters.remove(&id).expect("one");
+    let mites = game.endermites();
+    assert_eq!(mites.len(), 1);
+    let noticed = (0..200).find(|_| {
+        game.notice_mites(&mut mob, &mites);
+        game.biter_of(&mut mob).is_some()
+    });
+    assert!(noticed.is_some());
+    assert_eq!(mob.call(false), Some("minecraft:entity.enderman.scream"));
+    game.monsters.insert(id, mob);
+    let striker = Striker::mob(id, [56.5, FEET, 56.5]);
+    let calm = game.monsters.remove(&mite).map(|mut mob| {
+        let is_calm = game.biter_of(&mut mob).is_none();
+        game.monsters.insert(mite, mob);
+        is_calm
+    });
+    assert_eq!(calm, Some(true));
+    assert!(game.strike_foe(Foe::Monster(mite), 1.0, (striker, "Enderman"), 0.4));
+    let mut mob = game.monsters.remove(&mite).expect("an endermite");
+    let prey = game.biter_of(&mut mob).expect("the enderman");
+    assert_eq!(prey.id, Foe::Monster(id));
+    // One that is gone is forgotten.
+    let mut mob = game.monsters.remove(&id).expect("one");
+    assert!(game.biter_of(&mut mob).is_none());
+    assert!(game.endermites().is_empty());
+    end(game, dir);
 }

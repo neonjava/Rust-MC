@@ -13,6 +13,7 @@ use super::species::{Doing, VoiceType};
 use super::{Animal, AnimalKind};
 use crate::server::game::Game;
 use crate::server::game::falling::split_state;
+use crate::server::game::harm::Striker;
 use crate::server::game::mobs::{Foe, FoeBody};
 use crate::server::game::movement::room::Room;
 use crate::vanilla::random::RandomSource;
@@ -290,7 +291,7 @@ impl Game {
             (DAMAGE, PUSH)
         };
         let who = (
-            (animal.entity_id, animal.position),
+            Striker::goat(animal.entity_id, animal.position),
             animal.kind.display_name(),
         );
         self.ram_foe(foe, damage, who, towards.map(|part| part * push));

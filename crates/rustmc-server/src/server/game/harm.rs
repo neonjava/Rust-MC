@@ -25,12 +25,13 @@
 //! Done: everything above, and campfires, magma blocks and cactus.
 //! TODO: showing the forced crouch and crawl to other players; the same dangers
 //! for dropped items; sweet berry bushes and wither roses; Fire Resistance, Water
-//! Breathing, Respiration and fire protection; wear on armor that takes a hit.
+//! Breathing, Respiration and fire protection.
 //!
 //! Sources: measurements on the official Java 26.3 server; the damage type and
 //! tag files of its data report; minecraft.wiki `Damage` (sneaking on magma).
 
 use super::game_rules::GameRule;
+use crate::server::game::combat::Push;
 use std::sync::Arc;
 
 mod exposure;
@@ -40,7 +41,7 @@ pub(super) mod mobs;
 
 pub use exposure::{Exposure, Harmed};
 pub(super) use mobs::{EASY_DROP, drop_dared};
-pub use mobs::{Frailty, MobBody, Protection, Source};
+pub use mobs::{Frailty, MobBody, Protection, Source, Striker};
 
 use super::Game;
 use super::combat::damage_after_armor;
@@ -123,6 +124,16 @@ pub enum Hazard {
 }
 
 impl Hazard {
+    /// What others hear of a player whom it hurts.
+    fn cry(self) -> &'static str {
+        match self {
+            Self::Drown => "minecraft:entity.player.hurt_drown",
+            Self::Freeze => "minecraft:entity.player.hurt_freeze",
+            _ if self.is_fire() => "minecraft:entity.player.hurt_on_fire",
+            _ => super::combat::HURT,
+        }
+    }
+
     /// The damage type the client is told.
     pub fn damage_type(self) -> &'static str {
         match self {
@@ -296,7 +307,7 @@ pub struct Surroundings {
 
 /// The part of a hit of `amount` that counts while `protected` ticks remain
 /// from a hit of `last`.
-fn counted(amount: f32, protected: u32, last: f32) -> Option<f32> {
+pub(super) fn counted(amount: f32, protected: u32, last: f32) -> Option<f32> {
     let above = if protected == 0 {
         amount
     } else {
@@ -653,6 +664,7 @@ impl Game {
             return false;
         };
         player.last_hurt = amount;
+        let at = player.position;
         let mut dealt = above;
         if hazard.armor_helps() {
             let (defense, toughness) = player.armor();
@@ -667,45 +679,40 @@ impl Game {
             player.hurt_ticks = super::combat::PLAYER_HURT_IMMUNITY_TICKS;
             match culprit {
                 Some(culprit) => self.show_spell(id, hazard, culprit),
-                None => self.broadcast_world_damage(Some(id), entity_id, hazard),
+                None => {
+                    self.broadcast_world_damage(Some(id), entity_id, hazard);
+                    if hazard != Hazard::Drown {
+                        self.stop_player(id);
+                    }
+                }
             }
+        }
+        if hazard.armor_helps() {
+            self.wear_armor(id, above);
         }
         let cause = culprit.map_or(Cause::World(hazard), |culprit| Cause::Spell(culprit.name));
         self.damage(id, dealt, cause);
+        if fresh {
+            self.play_pain(id, at, hazard.cry());
+        }
         true
     }
 
     /// Shows how a bottle hurts a player, and pushes them.
-    fn show_spell(&self, id: ConnectionId, hazard: Hazard, culprit: &Culprit) {
+    fn show_spell(&mut self, id: ConnectionId, hazard: Hazard, culprit: &Culprit) {
         let Some(player) = self.players.get(&id) else {
             return;
         };
         let entity_id = player.entity_id;
-        let mut body = Vec::new();
-        let kind = self.dynamic_ids.damage_type_id(hazard.damage_type());
-        // An entity is told as one more than its number.
-        for number in [
-            entity_id as u32,
-            kind.unwrap_or(0),
-            culprit.entity_id as u32 + 1,
-            culprit.missile_id as u32 + 1,
-        ] {
-            put_varint(number, &mut body);
-        }
-        // No source position.
-        body.push(0);
-        let push = super::combat::pushed_off(culprit.from, player.position);
-        player
-            .handle
-            .send(Outgoing::Packet(super::combat::entity_motion_packet(
-                entity_id, push,
-            )));
-        self.tell_of_hit(
-            id,
-            entity_id,
-            body,
-            super::combat::hurt_yaw(culprit.from, player.position),
-        );
+        let striker = Striker {
+            id: culprit.entity_id,
+            with: culprit.missile_id,
+            from: culprit.from,
+            kind: hazard.damage_type(),
+        };
+        let packet = self.blow_packet(entity_id, &striker);
+        self.tell_who_sees(entity_id, packet);
+        self.push_player(id, culprit.from, Push::ByMob);
     }
 
     /// `Damage Event` without an attacker, to those who see it and, if it is a
@@ -733,27 +740,31 @@ impl Game {
         }
     }
 
-    /// Tells everyone who sees the mob `entity_id` that `attacker` hit it. Only players get
+    /// Tells everyone who sees the mob `entity_id` that `striker` hit it. Only players get
     /// `Hurt Animation` as well.
-    pub(super) fn broadcast_blow(&self, entity_id: i32, attacker: i32) {
-        // TODO: the type of the damage, which decides how a blow looks and sounds (#348).
-        const ANY_DAMAGE: u32 = 0;
-        const NO_PLACE: u8 = 0;
-        // Entities are sent one higher, since 0 stands for nobody.
-        let culprit = (attacker + 1) as u32;
-        let mut body = Vec::new();
-        for part in [entity_id as u32, ANY_DAMAGE, culprit, culprit] {
-            put_varint(part, &mut body);
-        }
-        body.push(NO_PLACE);
-        let packet = Arc::new(Packet {
-            id: clientbound::DAMAGE_EVENT,
-            body,
-        });
+    pub(super) fn broadcast_blow(&self, entity_id: i32, striker: &Striker) {
+        let packet = Arc::new(self.blow_packet(entity_id, striker));
         for viewer in self.players.values() {
             if viewer.seen.contains(&entity_id) {
                 viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
             }
+        }
+    }
+
+    /// `Damage Event` for a blow at the entity `struck`.
+    pub(super) fn blow_packet(&self, struck: i32, striker: &Striker) -> Packet {
+        const NO_PLACE: u8 = 0;
+        let kind = self.dynamic_ids.damage_type_id(striker.kind).unwrap_or(0);
+        let mut body = Vec::new();
+        // Entities are sent one higher, since 0 stands for nobody.
+        let [culprit, with] = [striker.id, striker.with].map(|id| id as u32 + 1);
+        for part in [struck as u32, kind, culprit, with] {
+            put_varint(part, &mut body);
+        }
+        body.push(NO_PLACE);
+        Packet {
+            id: clientbound::DAMAGE_EVENT,
+            body,
         }
     }
 }

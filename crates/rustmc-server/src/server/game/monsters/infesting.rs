@@ -92,7 +92,7 @@ impl Vermin {
     /// Makes a silverfish call for help if `source` is somebody or magic.
     pub fn is_hurt_by(&mut self, source: &Source) {
         let is_alarmed = match source {
-            Source::Creature { .. } => true,
+            Source::Creature(_) => true,
             Source::World(hazard) => matches!(hazard, Hazard::Magic | Hazard::Spell),
         };
         if self.age.is_none() && self.calls_in == 0 && is_alarmed {

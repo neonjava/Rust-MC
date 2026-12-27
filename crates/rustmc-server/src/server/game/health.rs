@@ -19,11 +19,13 @@
 use super::game_rules::GameRule;
 use std::sync::Arc;
 
-use super::Game;
+use super::animals::{ENTITY_EVENT_DEATH, ENTITY_EVENT_SMOKE};
 use super::attributes::Gear;
 use super::chat::system_message;
+use super::digging::entity_event_packet;
 use super::effects::Effects;
 use super::harm::{Body, Exposure, Hazard};
+use super::{Game, Player};
 use crate::chunk_adapter::OVERWORLD_MIN_Y as MIN_Y;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_nbt_text, put_varint, read_varint};
@@ -45,6 +47,8 @@ const VOID: f64 = (MIN_Y - 64) as f64;
 /// Void damage and how often it repeats.
 pub const VOID_DAMAGE: f32 = 4.0;
 pub const VOID_INTERVAL_TICKS: u64 = 10;
+/// Ticks for which others see a dead player lie there.
+const LIES_FOR: u64 = 20;
 /// Client Status action: respawn after death.
 pub const ACTION_RESPAWN: u32 = 0;
 
@@ -251,6 +255,7 @@ impl Game {
             return;
         };
         player.health.dead = true;
+        player.lies_until = Some(self.tick + LIES_FOR);
         player.statistics.time_since_rest = 0;
         player.in_use = None;
         player.health.exposure.reset_fall();
@@ -270,6 +275,41 @@ impl Game {
         let Some(entity_id) = self.players.get(&id).map(|player| player.entity_id) else {
             return;
         };
+        self.tell_who_sees(
+            entity_id,
+            entity_event_packet(entity_id, ENTITY_EVENT_DEATH),
+        );
+        if is_told && let Some(packet) = system_message(&message) {
+            self.tell_all(packet);
+        }
+        crate::server::log::event("player_died", &[("message", &message)]);
+    }
+
+    /// Takes away the bodies of players who died a while ago.
+    pub(super) fn bury_players(&mut self) {
+        let now = self.tick;
+        let is_over = |player: &Player| player.lies_until.is_some_and(|until| until <= now);
+        let over = self.players.iter().filter(|(_, player)| is_over(player));
+        for id in over.map(|(&id, _)| id).collect::<Vec<_>>() {
+            self.bury(id, true);
+        }
+    }
+
+    /// Takes the body of a dead player away, with or without a puff of smoke.
+    fn bury(&mut self, id: ConnectionId, with_smoke: bool) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        if player.lies_until.take().is_none() {
+            return;
+        }
+        let entity_id = player.entity_id;
+        if with_smoke {
+            self.tell_who_sees(
+                entity_id,
+                entity_event_packet(entity_id, ENTITY_EVENT_SMOKE),
+            );
+        }
         let mut body = Vec::new();
         RemoveEntitiesPacket::single(entity_id).encode_payload(&mut body);
         let removed = Arc::new(Packet {
@@ -281,10 +321,6 @@ impl Game {
                 viewer.handle.send(Outgoing::Shared(Arc::clone(&removed)));
             }
         }
-        if is_told && let Some(packet) = system_message(&message) {
-            self.tell_all(packet);
-        }
-        crate::server::log::event("player_died", &[("message", &message)]);
     }
 
     /// Drops what a player carries where they died, and their experience.
@@ -361,6 +397,7 @@ impl Game {
         let Ok(home) = self.come_home(id) else {
             return;
         };
+        self.bury(id, false);
         let spawn = home.map_or_else(|| self.arrival(mode), |stand| stand.position);
         let compass = self.compass_target();
         let tick = self.tick;
@@ -371,6 +408,7 @@ impl Game {
             return;
         };
         player.revives_since = None;
+        player.struck_at = tick;
         if let Some(home) = home {
             (player.yaw, player.pitch) = (home.yaw, 0.0);
         }

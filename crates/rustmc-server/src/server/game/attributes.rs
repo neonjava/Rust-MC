@@ -566,13 +566,17 @@ impl Player {
         self.attributes.blow_reach()
     }
 
-    /// Takes over what the player holds and wears, and their game mode.
-    pub(super) fn refresh_attributes(&mut self, items: &ItemTable) {
+    /// Takes over what the player holds and wears, and their game mode. A new weapon is
+    /// ready only some time after the tick `now`.
+    pub(super) fn refresh_attributes(&mut self, items: &ItemTable, now: u64) {
         let worn = super::appearance::equipment_refs(&self.inventory);
-        for ((had, now), place) in self.gear.iter_mut().zip(worn).zip(PLACES) {
-            let now = now.map(ItemStack::item);
-            if had.as_deref() == now {
+        for ((had, new), place) in self.gear.iter_mut().zip(worn).zip(PLACES) {
+            let new = new.map(ItemStack::item);
+            if had.as_deref() == new {
                 continue;
+            }
+            if place.is_none() {
+                self.struck_at = now;
             }
             let of = |item| {
                 let all = items.modifiers(item).iter();
@@ -581,10 +585,10 @@ impl Player {
             for old in had.as_deref().into_iter().flat_map(of) {
                 self.attributes.remove(old.attribute, &old.modifier.id);
             }
-            for new in now.into_iter().flat_map(of) {
-                self.attributes.set(new.attribute, new.modifier.clone());
+            for one in new.into_iter().flat_map(of) {
+                self.attributes.set(one.attribute, one.modifier.clone());
             }
-            *had = now.map(Into::into);
+            *had = new.map(Into::into);
         }
         let creative = self.game_mode == GameMode::Creative;
         for (attribute, id, amount) in [
@@ -611,7 +615,7 @@ impl Game {
     pub(super) fn tick_attributes(&mut self) {
         let mut updates = Vec::new();
         for (&id, player) in &mut self.players {
-            player.refresh_attributes(&self.items);
+            player.refresh_attributes(&self.items, self.tick);
             player.refresh_health();
             let id_of = |name: &str| self.ids.attribute_id(name);
             if let Some(packet) = player.attributes.changes(player.entity_id, id_of) {

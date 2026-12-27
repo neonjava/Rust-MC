@@ -86,7 +86,9 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [How mobs behave](provenance/mob-behaviour.md) | How mobs walk, look, hunt, push, sound and stay with their young |
 | [Ranges of entities](provenance/entity-ranges.md) | From how far away players see mobs, items, arrows and other entities |
 | [Bows and arrows](provenance/bows.md) | Drawing, flight, hits and picking up |
+| [Fights](provenance/fights.md) | How strong blows are, what they push, wear and sound like, what others see of them, and endermen against endermites |
 | [Shields](provenance/shields.md) | What they stop, from which side, wear, and axes |
+| [Sounds of blocks](provenance/block-sounds.md) | What blocks sound like when they are placed, walked and fallen on |
 | [Explosions](provenance/explosions.md) | Blast resistance of every block; which blocks break and what they drop |
 | **Bedrock Edition** | |
 | [Bedrock Edition](provenance/bedrock.md) | Bedrock session packets; Bedrock batch framing; Bedrock chunk packets |

@@ -56,9 +56,8 @@ use std::sync::Arc;
 use foxes::Fox;
 use goats::Goat;
 pub(super) use pack::Blow;
-use packets::{
-    animal_metadata_packet, animal_spawn_packets, decode_attack, decode_interact, remove_entity,
-};
+pub(super) use packets::decode_attack;
+use packets::{animal_metadata_packet, animal_spawn_packets, decode_interact, remove_entity};
 pub(super) use physics::is_passable_block;
 pub(super) use species::{Animal, AnimalTypeIds};
 pub use species::{AnimalKind, dye_color_of, wool_item_of};
@@ -69,7 +68,7 @@ use super::Game;
 use super::combat::SoundSource;
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
-use super::harm::{EASY_DROP, Exposure, Protection, Source};
+use super::harm::{EASY_DROP, Exposure, Protection, Source, Striker};
 use super::mobs::{
     Gaze, Habits, Look, Mind, STEP_VOLUME, Told, ahead, between, flight_from, knocked, pitch, show,
     turned, yaw_along,
@@ -124,6 +123,8 @@ pub(super) const PUNCH: f64 = 0.4;
 
 /// Entity Event status bytes verified live on Official 26.3.
 pub const ENTITY_EVENT_DEATH: u8 = 3;
+/// Entity Event code of a dead body that goes up in smoke.
+pub const ENTITY_EVENT_SMOKE: u8 = 60;
 pub const ENTITY_EVENT_SHEEP_EAT: u8 = 10;
 pub const ENTITY_EVENT_LOVE_HEARTS: u8 = 18;
 
@@ -392,49 +393,13 @@ impl Game {
         Ok(())
     }
 
-    /// Handles `serverbound::ATTACK` on a passive animal: damage, knockback,
-    /// panic, death, and adult-only drops.
-    pub(super) fn attack_entity(
-        &mut self,
-        id: ConnectionId,
-        body: &[u8],
-    ) -> Result<(), &'static str> {
-        let entity_id = decode_attack(body).ok_or(super::blocks::MALFORMED)?;
-        let Some(player) = self.players.get(&id) else {
-            return Ok(());
-        };
-        if player.health.dead || player.game_mode == GameMode::Spectator {
-            return Ok(());
-        }
-        let attacker_eid = player.entity_id;
-        let attacker_pos = player.position;
-        let eye = super::reach::eye_position(player.position, player.sneaking);
-        let (damage, reach) = (player.blow_damage(), player.blow_reach());
-
-        let Some(animal) = self.animals.get_mut(&entity_id) else {
-            if !self.try_attack_monster(id, entity_id) {
-                let _ = self.try_attack_player(id, entity_id);
-            }
-            return Ok(());
-        };
-        if !animal.is_alive()
-            || !animal.protection.lets_through(animal.softened(damage))
-            || animal.distance_sq_to_eye(eye) > reach * reach
-        {
-            return Ok(());
-        }
-
-        self.strike_animal(entity_id, damage, (attacker_eid, attacker_pos), PUNCH, true);
-        Ok(())
-    }
-
-    /// Hurts an animal by a blow from `attacker`, which pushes it with `force`.
+    /// Hurts an animal by a blow of `striker`, which pushes it with `force`.
     /// Returns whether it hurt; a death by a player leaves experience.
     pub(super) fn strike_animal(
         &mut self,
         entity_id: i32,
         damage: f32,
-        (attacker, from): (i32, [f64; 3]),
+        striker: Striker,
         force: f64,
         by_player: bool,
     ) -> bool {
@@ -451,10 +416,15 @@ impl Game {
                 // Blows throw it 1.15 blocks high and others 0.96, as if it did not fall before.
                 animal.velocity[1] = 0.0;
             }
-            animal.velocity = knocked(animal.velocity, from, (pos, animal.on_ground), force);
+            animal.velocity = knocked(
+                animal.velocity,
+                striker.from,
+                (pos, animal.on_ground),
+                force,
+            );
         }
-        self.note_blow(attacker, entity_id);
-        let source = Source::Creature { id: attacker, from };
+        self.note_blow(striker.id, entity_id);
+        let source = Source::Creature(striker);
         let killed = self.hurt_animal(entity_id, damage, source) == Some(true);
         if killed && grown && by_player && self.game_rules.is_on(GameRule::MobDrops) {
             let xp = 1 + (self.random.next_int() % 3);
@@ -491,14 +461,14 @@ impl Game {
             animal.health = (animal.health - damage).max(0.0);
         }
         let rolls = match source {
-            Source::Creature { id, .. } if fresh && animal.health > 0.0 => {
+            Source::Creature(Striker { id, .. }) if fresh && animal.health > 0.0 => {
                 self.roll_up_from(entity_id, id)
             }
             _ => false,
         };
         let animal = self.animals.get_mut(&entity_id)?;
         match source {
-            Source::Creature { .. } if fresh => {
+            Source::Creature(_) if fresh => {
                 // Wolves bite back.
                 if animal.wolf.is_some() {
                     animal.halts = between(pack::TURNS_AFTER, &mut self.random);
@@ -547,7 +517,7 @@ impl Game {
         }
 
         match source {
-            Source::Creature { id, .. } if fresh => self.broadcast_blow(entity_id, id),
+            Source::Creature(striker) if fresh => self.broadcast_blow(entity_id, &striker),
             Source::World(hazard) if fresh => {
                 self.broadcast_world_damage(None, entity_id, hazard);
             }
@@ -595,10 +565,7 @@ impl Game {
             *speed += push;
         }
         animal.mind.jolted = true;
-        let source = Source::Creature {
-            id: blast.source,
-            from: blast.center,
-        };
+        let source = Source::Creature(Striker::explosion(blast.source, blast.center));
         self.hurt_animal(id, damage, source);
     }
 
@@ -661,6 +628,7 @@ impl Game {
             self.entity_work.note_age(chunk);
             if let Some(left) = animal.dying_ticks {
                 if left <= 1 {
+                    self.broadcast_animal_event(eid, ENTITY_EVENT_SMOKE);
                     to_remove.push(eid);
                     continue;
                 }
@@ -964,7 +932,11 @@ impl Game {
             self.drop_item_stack("minecraft:egg", 1, [pos[0], pos[1] + 0.3, pos[2]]);
         }
         for (pos, voice, what) in heard {
-            self.play_voice(pos, voice, what);
+            if what == "step" && voice.0.walks_softly() {
+                self.play_block_step(pos, SoundSource::Neutral, None);
+            } else {
+                self.play_voice(pos, voice, what);
+            }
         }
         for eid in to_remove {
             self.remove_animal_for_viewers(eid);

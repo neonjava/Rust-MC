@@ -5,6 +5,7 @@
 use super::super::pounce::SEES;
 use super::*;
 use crate::server::game::animals::cats::tests::{FEET, end, person, with_one};
+use crate::server::game::harm::Striker;
 use crate::server::game::mobs::Gaze;
 use crate::server::game::paths::Aim;
 
@@ -236,7 +237,7 @@ fn a_dead_one_leaves_what_it_carried() {
     fox(&mut animal).mouth = Some(item("minecraft:egg", 2));
     let id = animal.entity_id;
     game.animals.insert(id, animal);
-    assert!(game.strike_animal(id, 20.0, (1, HERE), 0.0, false));
+    assert!(game.strike_animal(id, 20.0, Striker::mob(1, HERE), 0.0, false));
     let left: Vec<_> = game
         .drops
         .values()
@@ -288,7 +289,7 @@ fn a_blow_wakes_it_and_a_leap_into_water_ends() {
     fox(&mut animal).rest = Rest::Sleeps;
     let id = animal.entity_id;
     game.animals.insert(id, animal);
-    game.strike_animal(id, 1.0, (1, HERE), 0.0, false);
+    game.strike_animal(id, 1.0, Striker::mob(1, HERE), 0.0, false);
     let mut animal = game.animals.remove(&id).expect("the fox");
     assert!(!fox(&mut animal).is_asleep());
     // It swims and never comes to the ground.
@@ -421,7 +422,7 @@ fn the_last_blow_throws_it_as_far_as_any_other() {
     let id = animal.entity_id;
     game.animals.insert(id, animal);
     let from = [HERE[0] - 2.0, HERE[1], HERE[2]];
-    assert!(game.strike_animal(id, 100.0, (1, from), 0.4, false));
+    assert!(game.strike_animal(id, 100.0, Striker::mob(1, from), 0.4, false));
     let mut dead = game.animals.remove(&id).expect("the fox");
     assert!(!dead.is_alive());
     let mut highest = 0.0_f64;

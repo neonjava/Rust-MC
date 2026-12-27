@@ -56,7 +56,9 @@ use std::sync::Arc;
 
 use super::Game;
 use super::effects::{EffectKind, Effects};
+use super::fluids::level_event_packet;
 use super::reach::eye_height;
+use super::use_block::block_centre;
 use crate::chunk_adapter::StateKind;
 use crate::discovery_java::actions::{PlayerAction, PlayerActionStatus};
 use crate::item::ItemStack;
@@ -69,7 +71,7 @@ use crate::server::join::GameMode;
 use crate::server::placement;
 use crate::server::world::view::chunk_of;
 use crate::vanilla::feature::BlockTags;
-use crate::world::inventory::{HEAD_SLOT, OFF_HAND_SLOT};
+use crate::world::inventory::{CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT, OFF_HAND_SLOT};
 
 pub use hardness::{block_hardness, block_requires_tool};
 
@@ -88,16 +90,29 @@ const ENVIRONMENT_PENALTY: f32 = 5.0;
 const WATER_EYE_INSET: f64 = 0.111_111_11;
 /// Maximum distance (blocks) at which other players receive Block Destroy Stage.
 const DESTROY_STAGE_RANGE: f64 = 32.0;
+/// World Events of a blow at a block. One of every four is also heard.
+const EVENT_BLOCK_HIT: i32 = 2019;
+const EVENT_BLOCK_HIT_HEARD: i32 = 2020;
+const HEARD_EVERY: u64 = 4;
+/// How far away blows at a block are seen.
+const HIT_RANGE: f64 = 64.0;
 /// Destroy stage byte sent in `Block Destruction` to clear cracks (`-1` as i8).
 const CLEAR_DESTROY_STAGE: u8 = 255;
 /// `Entity Event` status code for main-hand item break (sound + particles).
 pub const ENTITY_EVENT_MAINHAND_BREAK: u8 = 47;
 pub const ENTITY_EVENT_OFFHAND_BREAK: u8 = 48;
+/// The same for what somebody wears.
+const ENTITY_EVENT_HEAD_BREAK: u8 = 49;
+const ENTITY_EVENT_CHEST_BREAK: u8 = 50;
+const ENTITY_EVENT_LEGS_BREAK: u8 = 51;
+const ENTITY_EVENT_FEET_BREAK: u8 = 52;
 
 /// Active Survival digging progress for one player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActiveDig {
     pub pos: (i32, i32, i32),
+    /// The side of the block that is hit.
+    pub face: u8,
     pub start_tick: u64,
     pub last_stage: Option<u8>,
 }
@@ -232,7 +247,7 @@ fn block_destruction_packet(entity_id: i32, (x, y, z): (i32, i32, i32), stage: u
     }
 }
 
-fn entity_event_packet(entity_id: i32, status: u8) -> Packet {
+pub(super) fn entity_event_packet(entity_id: i32, status: u8) -> Packet {
     let mut body = Vec::with_capacity(5);
     body.extend(entity_id.to_be_bytes());
     body.push(status);
@@ -325,6 +340,25 @@ impl Game {
         }
     }
 
+    /// Shows and lets everybody near hear one more tick of blows at a block, the digger
+    /// as well.
+    pub(super) fn show_hit(&self, dig: &ActiveDig) {
+        let ticks = self.tick.saturating_sub(dig.start_tick);
+        let event = if ticks.is_multiple_of(HEARD_EVERY) {
+            EVENT_BLOCK_HIT_HEARD
+        } else {
+            EVENT_BLOCK_HIT
+        };
+        let packet = Arc::new(level_event_packet(event, dig.pos, dig.face.into(), false));
+        let middle = block_centre(dig.pos);
+        for viewer in self.players.values() {
+            let away = (0..3).map(|axis| (viewer.position[axis] - middle[axis]).powi(2));
+            if away.sum::<f64>() < HIT_RANGE.powi(2) {
+                viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
+            }
+        }
+    }
+
     /// Advances active Survival digs every game tick to keep onlookers' block
     /// cracks (`Block Destruction`) in sync with official 26.3.
     pub(super) fn tick_digging(&mut self) {
@@ -379,6 +413,7 @@ impl Game {
             let Some(player) = self.players.get(&id) else {
                 continue;
             };
+            self.show_hit(&dig);
             let held = player.inventory.held_item();
             let delta = destroy_progress_per_tick(
                 base,
@@ -510,6 +545,7 @@ impl Game {
                 if let Some(player) = self.players.get_mut(&id) {
                     player.digging = Some(ActiveDig {
                         pos: action.pos,
+                        face: action.face,
                         start_tick: self.tick,
                         last_stage: initial_stage,
                     });
@@ -676,7 +712,7 @@ impl Game {
         self.wear_item(id, slot, cost);
     }
 
-    /// Wears the item in a hand down by `cost`, less by chance with Unbreaking. One
+    /// Wears the item in a hand or on the body down by `cost`, less by chance with Unbreaking. One
     /// that is worn out breaks, which everybody sees. Returns whether it broke.
     pub(super) fn wear_item(&mut self, id: ConnectionId, slot: u8, cost: u32) -> bool {
         let Some(player) = self.players.get_mut(&id) else {
@@ -711,10 +747,13 @@ impl Game {
             return false;
         }
         let entity_id = player.entity_id;
-        let status = if slot == OFF_HAND_SLOT {
-            ENTITY_EVENT_OFFHAND_BREAK
-        } else {
-            ENTITY_EVENT_MAINHAND_BREAK
+        let status = match slot {
+            OFF_HAND_SLOT => ENTITY_EVENT_OFFHAND_BREAK,
+            HEAD_SLOT => ENTITY_EVENT_HEAD_BREAK,
+            CHEST_SLOT => ENTITY_EVENT_CHEST_BREAK,
+            LEGS_SLOT => ENTITY_EVENT_LEGS_BREAK,
+            FEET_SLOT => ENTITY_EVENT_FEET_BREAK,
+            _ => ENTITY_EVENT_MAINHAND_BREAK,
         };
         let event = Arc::new(entity_event_packet(entity_id, status));
         for (&viewer_id, viewer) in &self.players {
