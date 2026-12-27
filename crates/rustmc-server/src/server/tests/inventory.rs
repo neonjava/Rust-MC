@@ -3,7 +3,7 @@
 //! Why: losing items at a restart is the worst thing a server can do.
 
 use super::*;
-use crate::item::ItemStack;
+use crate::item::{ItemComponents, ItemStack};
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::slot::{decode_slot, encode_slot};
 
@@ -105,9 +105,48 @@ fn items_the_selected_slot_and_health_survive_a_restart() {
     assert!((15.0..20.0).contains(&left), "still hurt: {left}");
 }
 
+/// Writes `stack` as clients send it from the Creative menu: with the length of each
+/// component before it. Every component is encoded by itself to learn its length.
+fn encode_creative_slot(
+    stack: &ItemStack,
+    ids: &ProtocolIds,
+    dynamic: &DynamicRegistryIds,
+    out: &mut Vec<u8>,
+) {
+    let all = stack.components();
+    let mut parts = Vec::new();
+    if let Some(damage) = all.damage() {
+        parts.push(ItemComponents::new().with_damage(damage));
+    }
+    if let Some(name) = all.custom_name() {
+        parts.push(ItemComponents::new().with_custom_name(name));
+    }
+    for (enchantment, level) in all.enchantments() {
+        let one = ItemComponents::new().with_enchantment(enchantment, *level);
+        parts.push(one.expect("enchantment"));
+    }
+    let start = |count: u8| {
+        let mut start = vec![1];
+        put_varint(ids.item_id(stack.item()).expect("item"), &mut start);
+        start.extend([count, 0]);
+        start
+    };
+    out.extend(start(parts.len() as u8));
+    for part in parts {
+        let one = ItemStack::try_new(stack.item(), 1, 1).expect("stack");
+        let one = one.with_components(part).expect("component");
+        let mut encoded = Vec::new();
+        encode_slot(&Some(one), ids, dynamic, &mut encoded).expect("slot");
+        let component = &encoded[start(1).len()..];
+        let (_, type_length) = read_varint(component).unwrap().unwrap();
+        out.extend(&component[..type_length]);
+        put_varint((component.len() - type_length) as u32, out);
+        out.extend(&component[type_length..]);
+    }
+}
+
 #[test]
 fn dropped_items_send_full_components_and_creative_drop_throws_with_limit() {
-    use crate::item::ItemComponents;
     use crate::protocol::entity_spawn::METADATA_TERMINATOR;
 
     let server = start(false, None);
@@ -134,7 +173,7 @@ fn dropped_items_send_full_components_and_creative_drop_throws_with_limit() {
     // #178 + #177: creative drop (slot -1) throws the stack, and its entity
     // metadata carries every component.
     let mut drop_sword = (-1i16).to_be_bytes().to_vec();
-    encode_slot(&Some(sword), &ids, &dynamic, &mut drop_sword).expect("slot");
+    encode_creative_slot(&sword, &ids, &dynamic, &mut drop_sword);
     client.send(play::serverbound::SET_CREATIVE_MODE_SLOT, &drop_sword);
 
     let spawn = receive_until(&mut client, play::clientbound::ADD_ENTITY);

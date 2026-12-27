@@ -20,7 +20,7 @@ use std::fmt;
 use crate::item::{ItemStack, ItemStackError};
 use crate::java_wire::read_i16_be;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
-use crate::protocol::slot::{SlotError, decode_slot};
+use crate::protocol::slot::{SlotError, decode_creative_slot};
 
 /// Why a Set Creative Mode Slot packet was rejected.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -251,8 +251,7 @@ impl PlayerInventory {
     /// (Slot). Armor (`5..=8`), main inventory (`9..=35`), hotbar (`36..=44`) and
     /// off-hand (`45`) window slots are stored; crafting slots are accepted and
     /// not stored; a drop (`-1`) returns the decoded stack so the caller can
-    /// throw it. An item carrying a component RustMC does not model yet is
-    /// valid creative input: the slot is cleared rather than the player kicked.
+    /// throw it. Components that RustMC does not know are left out of the item.
     ///
     /// Sources: minecraft.wiki `Java Edition protocol/Packets` (Set Creative
     /// Mode Slot), `Java Edition protocol/Slot data`, `Java Edition
@@ -268,9 +267,8 @@ impl PlayerInventory {
         if window_slot != WINDOW_CREATIVE_DROP_SLOT && !WINDOW_PLAYER_SLOTS.contains(&window_slot) {
             return Err(CreativeSlotError::Malformed);
         }
-        let decoded = match decode_slot(rest, ids, dynamic) {
+        let decoded = match decode_creative_slot(rest, ids, dynamic) {
             Ok((stack, consumed)) if consumed == rest.len() => stack,
-            Err(SlotError::UnsupportedComponent(_)) => None,
             Err(SlotError::InvalidStack(ItemStackError::InvalidCount(_))) => {
                 return Ok(CreativeChange::Done);
             }

@@ -13,6 +13,8 @@ Measured on the official 26.3 server with bots, as a black box.
   rounds with 1,837 clicks showed no difference. Two earlier runs had found that
   shift-clicking a stack of wearable items wears one and moves the rest, and that
   a creative menu item above its stack size is not stored.
+  In Set Creative Mode Slot the length of each added component stands before its value; in all
+  other packets it does not. RustMC leaves out the components it does not know.
 - **Thrown items** (52 throws) start 0.3 below the eyes with 0.3 blocks per tick
   along the view and 0.1 upwards. The upward part varies by up to 0.1 (standard
   deviation 0.041), the sideways part by up to 0.02.

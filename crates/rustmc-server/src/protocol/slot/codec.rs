@@ -171,15 +171,47 @@ pub fn encode_slot(
     Ok(())
 }
 
+/// Whether each component says how long it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lengths {
+    /// No: one that is not known ends the reading.
+    Unsaid,
+    /// Yes: those that are not known are left out.
+    Said,
+}
+
 /// Decodes one Java Edition 26.3 (protocol 777) `Slot` from the prefix of `input`,
 /// returning `(slot, bytes_consumed)`.
 ///
 /// Unknown component type IDs or any removed-component entry return
 /// [`SlotError::UnsupportedComponent`].
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "tests read back what the server writes")
+)]
 pub fn decode_slot(
+    input: &[u8],
+    ids: &ProtocolIds,
+    dynamic_ids: &DynamicRegistryIds,
+) -> Result<(Option<ItemStack>, usize), SlotError> {
+    decode(input, ids, dynamic_ids, Lengths::Unsaid)
+}
+
+/// Decodes the `Slot` of Set Creative Mode Slot, where the length of each component stands
+/// before it. Components that RustMC does not know, and removed ones, are left out.
+pub fn decode_creative_slot(
+    input: &[u8],
+    ids: &ProtocolIds,
+    dynamic_ids: &DynamicRegistryIds,
+) -> Result<(Option<ItemStack>, usize), SlotError> {
+    decode(input, ids, dynamic_ids, Lengths::Said)
+}
+
+fn decode(
     mut input: &[u8],
     ids: &ProtocolIds,
     dynamic_ids: &DynamicRegistryIds,
+    lengths: Lengths,
 ) -> Result<(Option<ItemStack>, usize), SlotError> {
     let start_len = input.len();
     let (raw_count, n) = read_slot_varint(input)?;
@@ -227,128 +259,159 @@ pub fn decode_slot(
         }
         seen_types.push(type_id);
 
-        let Some(type_name) = ids.component_type_name(type_id) else {
-            return Err(SlotError::UnsupportedComponent(type_id));
-        };
-
-        match type_name {
-            COMPONENT_DAMAGE => {
-                let (damage, n) = read_slot_varint(input)?;
-                input = &input[n..];
-                if damage > i32::MAX as u32 {
-                    return Err(SlotError::NegativeComponentInt {
-                        component: COMPONENT_DAMAGE,
-                        raw: damage,
-                    });
-                }
-                components.set_damage(Some(damage));
-            }
-            COMPONENT_CUSTOM_NAME => {
-                let (name, n) = decode_text_component(input, COMPONENT_CUSTOM_NAME)?;
-                input = &input[n..];
-                components.set_custom_name(Some(name));
-            }
-            COMPONENT_ITEM_NAME => {
-                let (name, n) = decode_text_component(input, COMPONENT_ITEM_NAME)?;
-                input = &input[n..];
-                components.set_item_name(Some(name));
-            }
-            COMPONENT_ENCHANTMENTS => {
-                let (map, n) = decode_enchantment_map(input, dynamic_ids)?;
-                input = &input[n..];
-                components
-                    .set_enchantments(map)
-                    .map_err(|err| SlotError::InvalidStack(ItemStackError::from(err)))?;
-            }
-            COMPONENT_REPAIR_COST => {
-                let (cost, n) = read_slot_varint(input)?;
-                input = &input[n..];
-                if cost > i32::MAX as u32 {
-                    return Err(SlotError::NegativeComponentInt {
-                        component: COMPONENT_REPAIR_COST,
-                        raw: cost,
-                    });
-                }
-                components.set_repair_cost(Some(cost));
-            }
-            COMPONENT_STORED_ENCHANTMENTS => {
-                let (map, n) = decode_enchantment_map(input, dynamic_ids)?;
-                input = &input[n..];
-                components
-                    .set_stored_enchantments(map)
-                    .map_err(|err| SlotError::InvalidStack(ItemStackError::from(err)))?;
-            }
-            COMPONENT_POTION_CONTENTS => {
-                let (potion, n) = decode_potion_contents(input, ids)?;
-                input = &input[n..];
-                components
-                    .set_potion(Some(potion))
-                    .map_err(|err| SlotError::InvalidStack(ItemStackError::from(err)))?;
-            }
-            COMPONENT_SUSPICIOUS_STEW_EFFECTS => {
-                let (effects, n) = decode_suspicious_stew_effects(input, ids)?;
-                input = &input[n..];
-                components
-                    .set_suspicious_stew_effects(effects)
-                    .map_err(|err| SlotError::InvalidStack(ItemStackError::from(err)))?;
-            }
-            COMPONENT_TRIM => {
-                let (trim, n) = decode_trim(input, dynamic_ids)?;
-                input = &input[n..];
-                components.set_trim(Some(trim));
-            }
-            COMPONENT_INSTRUMENT => {
-                let (instrument, n) = decode_instrument(input, dynamic_ids)?;
-                input = &input[n..];
-                components
-                    .set_instrument(Some(instrument))
-                    .map_err(|err| SlotError::InvalidStack(ItemStackError::from(err)))?;
-            }
-            COMPONENT_OMINOUS_BOTTLE_AMPLIFIER => {
-                let (raw_amp, n) = read_slot_varint(input)?;
-                input = &input[n..];
-                let Ok(amp) = u8::try_from(raw_amp) else {
-                    return Err(SlotError::InvalidOminousBottleAmplifier(raw_amp));
-                };
-                components
-                    .set_ominous_bottle_amplifier(Some(amp))
-                    .map_err(|_| SlotError::InvalidOminousBottleAmplifier(raw_amp))?;
-            }
-            COMPONENT_DYED_COLOR => {
-                let (bytes, rest) = input.split_first_chunk::<4>().ok_or(SlotError::Truncated)?;
-                input = rest;
-                components.set_dyed_color(Some(i32::from_be_bytes(*bytes)));
-            }
-            COMPONENT_MAP_ID => {
-                let (raw_id, n) = read_slot_varint(input)?;
-                input = &input[n..];
-                components.set_map_id(Some(raw_id as i32));
-            }
-            COMPONENT_FIREWORK_EXPLOSION => {
-                let (explosion, n) = decode_firework_explosion(input)?;
-                input = &input[n..];
-                components.set_firework_explosion(Some(explosion));
-            }
-            COMPONENT_FIREWORKS => {
-                let (fireworks, n) = decode_fireworks(input)?;
-                input = &input[n..];
-                components.set_fireworks(Some(fireworks));
-            }
-            COMPONENT_WRITTEN_BOOK_CONTENT => {
-                let (book, n) = decode_written_book_content(input)?;
-                input = &input[n..];
-                components.set_written_book_content(Some(book));
-            }
-            _ => return Err(SlotError::UnsupportedComponent(type_id)),
+        if lengths == Lengths::Unsaid {
+            let read = decode_component(type_id, input, ids, dynamic_ids, &mut components)?;
+            input = &input[read..];
+            continue;
+        }
+        let (length, n) = read_slot_varint(input)?;
+        let (data, rest) = input[n..]
+            .split_at_checked(length as usize)
+            .ok_or(SlotError::Truncated)?;
+        input = rest;
+        match decode_component(type_id, data, ids, dynamic_ids, &mut components) {
+            Ok(read) if read == data.len() => {}
+            Err(SlotError::UnsupportedComponent(_)) => {}
+            Ok(_) => return Err(SlotError::ComponentLength(type_id)),
+            Err(error) => return Err(error),
         }
     }
 
-    if remove_count > 0 {
-        let (removed_type_id, _) = read_slot_varint(input)?;
-        return Err(SlotError::UnsupportedComponent(removed_type_id));
+    for _ in 0..remove_count {
+        let (removed_type_id, n) = read_slot_varint(input)?;
+        if lengths == Lengths::Unsaid {
+            return Err(SlotError::UnsupportedComponent(removed_type_id));
+        }
+        input = &input[n..];
     }
 
     let max_stack = default_max_stack(item_name);
     let stack = ItemStack::try_new(item_name, count, max_stack)?.with_components(components)?;
     Ok((Some(stack), start_len - input.len()))
+}
+
+/// Reads the component `type_id` from the prefix of `input` into `components`; returns how
+/// many bytes it took.
+fn decode_component(
+    type_id: u32,
+    mut input: &[u8],
+    ids: &ProtocolIds,
+    dynamic_ids: &DynamicRegistryIds,
+    components: &mut ItemComponents,
+) -> Result<usize, SlotError> {
+    let start_len = input.len();
+    let Some(type_name) = ids.component_type_name(type_id) else {
+        return Err(SlotError::UnsupportedComponent(type_id));
+    };
+    match type_name {
+        COMPONENT_DAMAGE => {
+            let (damage, n) = read_slot_varint(input)?;
+            input = &input[n..];
+            if damage > i32::MAX as u32 {
+                return Err(SlotError::NegativeComponentInt {
+                    component: COMPONENT_DAMAGE,
+                    raw: damage,
+                });
+            }
+            components.set_damage(Some(damage));
+        }
+        COMPONENT_CUSTOM_NAME => {
+            let (name, n) = decode_text_component(input, COMPONENT_CUSTOM_NAME)?;
+            input = &input[n..];
+            components.set_custom_name(Some(name));
+        }
+        COMPONENT_ITEM_NAME => {
+            let (name, n) = decode_text_component(input, COMPONENT_ITEM_NAME)?;
+            input = &input[n..];
+            components.set_item_name(Some(name));
+        }
+        COMPONENT_ENCHANTMENTS => {
+            let (map, n) = decode_enchantment_map(input, dynamic_ids)?;
+            input = &input[n..];
+            components
+                .set_enchantments(map)
+                .map_err(|err| SlotError::InvalidStack(ItemStackError::from(err)))?;
+        }
+        COMPONENT_REPAIR_COST => {
+            let (cost, n) = read_slot_varint(input)?;
+            input = &input[n..];
+            if cost > i32::MAX as u32 {
+                return Err(SlotError::NegativeComponentInt {
+                    component: COMPONENT_REPAIR_COST,
+                    raw: cost,
+                });
+            }
+            components.set_repair_cost(Some(cost));
+        }
+        COMPONENT_STORED_ENCHANTMENTS => {
+            let (map, n) = decode_enchantment_map(input, dynamic_ids)?;
+            input = &input[n..];
+            components
+                .set_stored_enchantments(map)
+                .map_err(|err| SlotError::InvalidStack(ItemStackError::from(err)))?;
+        }
+        COMPONENT_POTION_CONTENTS => {
+            let (potion, n) = decode_potion_contents(input, ids)?;
+            input = &input[n..];
+            components
+                .set_potion(Some(potion))
+                .map_err(|err| SlotError::InvalidStack(ItemStackError::from(err)))?;
+        }
+        COMPONENT_SUSPICIOUS_STEW_EFFECTS => {
+            let (effects, n) = decode_suspicious_stew_effects(input, ids)?;
+            input = &input[n..];
+            components
+                .set_suspicious_stew_effects(effects)
+                .map_err(|err| SlotError::InvalidStack(ItemStackError::from(err)))?;
+        }
+        COMPONENT_TRIM => {
+            let (trim, n) = decode_trim(input, dynamic_ids)?;
+            input = &input[n..];
+            components.set_trim(Some(trim));
+        }
+        COMPONENT_INSTRUMENT => {
+            let (instrument, n) = decode_instrument(input, dynamic_ids)?;
+            input = &input[n..];
+            components
+                .set_instrument(Some(instrument))
+                .map_err(|err| SlotError::InvalidStack(ItemStackError::from(err)))?;
+        }
+        COMPONENT_OMINOUS_BOTTLE_AMPLIFIER => {
+            let (raw_amp, n) = read_slot_varint(input)?;
+            input = &input[n..];
+            let Ok(amp) = u8::try_from(raw_amp) else {
+                return Err(SlotError::InvalidOminousBottleAmplifier(raw_amp));
+            };
+            components
+                .set_ominous_bottle_amplifier(Some(amp))
+                .map_err(|_| SlotError::InvalidOminousBottleAmplifier(raw_amp))?;
+        }
+        COMPONENT_DYED_COLOR => {
+            let (bytes, rest) = input.split_first_chunk::<4>().ok_or(SlotError::Truncated)?;
+            input = rest;
+            components.set_dyed_color(Some(i32::from_be_bytes(*bytes)));
+        }
+        COMPONENT_MAP_ID => {
+            let (raw_id, n) = read_slot_varint(input)?;
+            input = &input[n..];
+            components.set_map_id(Some(raw_id as i32));
+        }
+        COMPONENT_FIREWORK_EXPLOSION => {
+            let (explosion, n) = decode_firework_explosion(input)?;
+            input = &input[n..];
+            components.set_firework_explosion(Some(explosion));
+        }
+        COMPONENT_FIREWORKS => {
+            let (fireworks, n) = decode_fireworks(input)?;
+            input = &input[n..];
+            components.set_fireworks(Some(fireworks));
+        }
+        COMPONENT_WRITTEN_BOOK_CONTENT => {
+            let (book, n) = decode_written_book_content(input)?;
+            input = &input[n..];
+            components.set_written_book_content(Some(book));
+        }
+        _ => return Err(SlotError::UnsupportedComponent(type_id)),
+    }
+    Ok(start_len - input.len())
 }

@@ -176,6 +176,8 @@ const NBT_TAG_COMPOUND: u8 = 10;
 pub enum SlotError {
     /// Input ended before the full slot payload could be decoded.
     Truncated,
+    /// A component does not take as many bytes as it says.
+    ComponentLength(u32),
     /// A VarInt exceeded 5 bytes or 32 bits, or used a non-canonical encoding.
     InvalidVarInt,
     /// A boolean prefix byte was neither `0x00` nor `0x01`.
@@ -247,6 +249,7 @@ impl fmt::Display for SlotError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Truncated => f.write_str("unexpected end of slot payload"),
+            Self::ComponentLength(id) => write!(f, "component {id} is not as long as it says"),
             Self::InvalidVarInt => f.write_str("invalid or non-canonical VarInt in slot payload"),
             Self::InvalidBoolean(byte) => {
                 write!(f, "invalid boolean byte 0x{byte:02x} in slot payload")

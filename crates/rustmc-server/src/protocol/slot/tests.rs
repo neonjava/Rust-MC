@@ -973,3 +973,33 @@ fn crafting_components_match_official_26_3_wire_bytes_and_roundtrip() {
         assert_eq!(decoded.as_ref(), Some(stack));
     }
 }
+
+#[test]
+fn components_from_the_creative_menu_say_how_long_they_are() {
+    let (ids, dynamic_ids) = synthetic_ids();
+    let of = |body: &[u8]| decode_creative_slot(body, &ids, &dynamic_ids);
+    let of_the_item = |item: u32, rest: &[u8]| {
+        let mut body = vec![1];
+        put_varint(item, &mut body);
+        body.extend(rest);
+        body
+    };
+    // Damage 5 of a sword: as long as it says, one byte longer, and too long.
+    let sword = of_the_item(851, &[1, 0, 3, 1, 5]);
+    let (stack, read) = of(&sword).expect("a sword");
+    assert_eq!(stack.expect("a stack").components().damage(), Some(5));
+    assert_eq!(read, sword.len());
+    let longer = of_the_item(851, &[1, 0, 3, 2, 5, 0]);
+    assert_eq!(of(&longer), Err(SlotError::ComponentLength(3)));
+    let huge = of_the_item(851, &[1, 0, 3, 0xff, 0xff, 0xff, 0xff, 0x0f, 5]);
+    assert_eq!(of(&huge), Err(SlotError::Truncated));
+    for cut in 0..sword.len() {
+        assert_eq!(of(&sword[..cut]), Err(SlotError::Truncated), "{cut} bytes");
+    }
+
+    // One that nobody knows, one that is not read yet and a removed one are left out.
+    let odd = of_the_item(851, &[3, 1, 127, 2, 9, 9, 4, 0, 3, 1, 5, 19]);
+    let (stack, read) = of(&odd).expect("a sword");
+    assert_eq!(stack.expect("a stack").components().damage(), Some(5));
+    assert_eq!(read, odd.len());
+}
