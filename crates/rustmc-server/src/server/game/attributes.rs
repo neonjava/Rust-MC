@@ -282,6 +282,11 @@ impl Attributes {
             .map_or_else(|| attribute.facts().base, |entry| entry.value)
     }
 
+    /// How far from the eyes a creature may be for a blow to count.
+    fn blow_reach(&self) -> f64 {
+        self.value(Attribute::EntityInteractionRange) + BLOW_ALLOWANCE
+    }
+
     pub fn base(&self, attribute: Attribute) -> f64 {
         self.entry(attribute)
             .map_or_else(|| attribute.facts().base, |entry| entry.base)
@@ -546,11 +551,19 @@ pub type Gear = [Option<Box<str>>; PLACES.len()];
 /// How much farther players in Creative reach, for blocks and for creatures.
 const CREATIVE_BLOCK_RANGE: f64 = 0.5;
 const CREATIVE_ENTITY_RANGE: f64 = 2.0;
+/// How much farther than the attribute says a blow reaches: 6 blocks in all in Survival and
+/// 8 in Creative.
+const BLOW_ALLOWANCE: f64 = 3.0;
 
 impl Player {
     /// How far the player reaches for blocks.
     pub(super) fn block_range(&self) -> f64 {
         self.attributes.value(Attribute::BlockInteractionRange)
+    }
+
+    /// How far from the eyes of the player a creature may be for a blow to count.
+    pub(super) fn blow_reach(&self) -> f64 {
+        self.attributes.blow_reach()
     }
 
     /// Takes over what the player holds and wears, and their game mode.

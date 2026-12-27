@@ -108,6 +108,9 @@ fn a_file_keeps_coat_collar_owner_and_trust() {
     assert_eq!(read.pet.owner, None);
 }
 
+/// Within so many ticks everybody who is afraid has set off.
+const HESITATES: u32 = 100;
+
 #[test]
 fn a_stray_comes_for_fish_until_somebody_moves() {
     let (mut game, dir, mut stray) = with_one(AnimalKind::Cat);
@@ -124,10 +127,8 @@ fn a_stray_comes_for_fish_until_somebody_moves() {
         Some(Doing::Creeps)
     );
     moved[0].look[0] = 6.0;
-    assert_eq!(
-        does(game.cat_errand(&mut stray, &moved)),
-        Some(Doing::Bolts)
-    );
+    let flight = (0..HESITATES).find_map(|_| does(game.cat_errand(&mut stray, &moved)));
+    assert_eq!(flight, Some(Doing::Bolts));
     assert!(!cat(&mut stray).creeps);
     end(game, dir);
 }
@@ -137,7 +138,8 @@ fn a_stray_runs_from_whom_it_fears() {
     let (mut game, dir, mut stray) = with_one(AnimalKind::Ocelot);
     let run = |game: &mut Game, stray: &mut Animal, person: Person| {
         cat(stray).flees_to = None;
-        does(game.cat_errand(stray, &[person]))
+        let people = [person];
+        (0..HESITATES).find_map(|_| does(game.cat_errand(stray, &people)))
     };
     assert_eq!(
         run(&mut game, &mut stray, person(37.5, false)),

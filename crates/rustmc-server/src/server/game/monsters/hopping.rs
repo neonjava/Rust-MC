@@ -243,9 +243,10 @@ impl Game {
         } else {
             hopper.push(place, hunts, &mut self.random)
         };
-        let (is_tiny, had_ground) = (hopper.is_tiny(), mob.on_ground);
+        let is_tiny = hopper.is_tiny();
         if hops {
             mob.velocity[1] = JUMP;
+            mob.mind.jolted = true;
             let (name, high) = if is_tiny {
                 ("minecraft:entity.slime.jump_small", 1.4)
             } else {
@@ -255,12 +256,6 @@ impl Game {
         }
         let (sin, cos) = f64::from(mob.yaw).to_radians().sin_cos();
         self.step_monster_physics(mob, [-sin * push, cos * push]);
-        // What it keeps of its speed goes by where the hop began.
-        if had_ground != mob.on_ground {
-            for axis in [0, 2] {
-                mob.velocity[axis] *= kept(had_ground) / kept(mob.on_ground);
-            }
-        }
 
         if let Some(hopper) = &mut mob.hopper {
             if mob.on_ground && !hopper.was_on_ground {

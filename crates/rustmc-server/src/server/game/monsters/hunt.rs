@@ -15,7 +15,7 @@ use super::kinds::Family;
 use super::{Monster, MonsterKind, PROVOKED_TICKS};
 use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
-use crate::server::game::mobs::{Foe, leap_towards, speed};
+use crate::server::game::mobs::{Foe, Pursuit, leap_towards, speed};
 use crate::server::game::reach::EYE_HEIGHT;
 use crate::vanilla::random::RandomSource;
 
@@ -31,6 +31,8 @@ const SETS_OUT: u32 = 10;
 pub(super) const SIGHT_EVERY: u64 = 5;
 /// The gap between two bodies over which a monster hits.
 const REACH: f64 = 0.83;
+/// How near the middles of two bodies a spider comes, or as near as it is wide.
+const CLOSE: f64 = 1.0;
 /// Half the width of a player.
 const PLAYER_HALF_WIDTH: f64 = 0.3;
 
@@ -184,6 +186,21 @@ impl Monster {
         dx.abs() <= sideways && dz.abs() <= sideways && level.contains(&dy)
     }
 
+    /// Whether it hunts in rounds now.
+    pub(super) fn hunts_in_rounds(&self) -> bool {
+        match self.kind.family() {
+            Family::Zombie | Family::Vermin => true,
+            Family::Enderman => !self.is_frozen() && self.hunt.sets_out(),
+            _ => false,
+        }
+    }
+
+    /// Whether a spider is as near to prey at `feet` as it comes by itself.
+    pub(super) fn is_close(&self, feet: [f64; 3]) -> bool {
+        let [dx, dz] = [0, 2].map(|axis| feet[axis] - self.position[axis]);
+        dx.hypot(dz) < (self.bounds().0 * 2.0).max(CLOSE)
+    }
+
     /// The way of a skeleton around a target that it has seen for a while.
     pub(super) fn circle(&mut self, prey: &Prey, random: &mut RandomSource) -> Option<[f64; 2]> {
         let hunt = &mut self.hunt;
@@ -246,8 +263,8 @@ impl Monster {
             return false;
         };
         self.velocity = leap;
-        self.on_ground = false;
         self.mind.jolted = true;
+        self.mind.leaps = true;
         true
     }
 }
@@ -330,6 +347,7 @@ impl Game {
             .take(SIGHT_LINES)
             .find(|prey| self.is_line_free(mob.eyes(), prey.eyes()))?;
         mob.hunt.start(prey.player());
+        mob.mind.pursuit = Pursuit::default();
         Some(prey)
     }
 }
@@ -407,6 +425,7 @@ mod tests {
         let near = prey([3.0, 0.0, 0.0], [0.0; 3]);
         assert!((0..100).any(|_| spider.leap(&near, &mut random)));
         assert_eq!(spider.velocity, [0.4, 0.4, 0.0]);
+        spider.on_ground = false;
         assert!(
             (0..100).all(|_| !spider.leap(&near, &mut random)),
             "in the air"

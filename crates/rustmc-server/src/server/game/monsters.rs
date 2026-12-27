@@ -74,9 +74,7 @@ use turning::Turning;
 use villager::Villager;
 use witch::Witch;
 
-use super::animals::{
-    ATTACK_REACH, BODY_TURN, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, PUNCH, is_passable_block,
-};
+use super::animals::{BODY_TURN, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, PUNCH, is_passable_block};
 use super::arrows::Shot;
 use super::combat::{Difficulty, SoundSource, damage_after_armor};
 use super::entity_files::{ChunkPos, Kept};
@@ -84,15 +82,16 @@ use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, drop_dared};
 use super::health::{Cause, takes_damage};
 use super::mobs::{
-    Foe, Gaze, Look, Mind, STEP_VOLUME, Told, knocked, pitch, show, turned, wander_off, yaw_along,
+    Foe, Gaze, Look, Manner, Mind, STEP_VOLUME, Told, Turn, ahead, knocked, pitch, show, turned,
+    yaw_along,
 };
+use super::paths::Aim;
 use super::potions::bottle_of;
 use super::stride::{Legs, Stance, made_no_way};
 use super::{Game, TICKS_PER_DAY};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
-use crate::java_wire::put_varint;
 use crate::loot::{Context, Death, Loot};
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
@@ -113,17 +112,9 @@ const EXPLOSION_SEEN_WITHIN: f64 = 64.0;
 const PROVOKED_TICKS: u32 = 600;
 /// Ticks after a blow by a player in which its death counts as theirs.
 const REMEMBERED_TICKS: u32 = 100;
-/// How far monsters see who they look at.
-const LOOK_RANGE: f64 = 8.0;
 /// How near a place a monster is there.
 const REACHED: f64 = 0.4;
 const MELEE_COOLDOWN_TICKS: u32 = 20;
-/// Ticks for which one steps up to its prey with a hit. Spiders, which are
-/// faster, do so for a shorter time.
-const STEP_UP_TICKS: u32 = 5;
-const SPIDER_STEP_UP_TICKS: u32 = 3;
-/// Ticks from the first bite of a silverfish until it stands and bites anew.
-const VERMIN_ARRIVES_TICKS: u32 = 8;
 const CREEPER_FUSE_TICKS: u32 = 30;
 const CREEPER_IGNITE_RANGE: f64 = 3.0;
 const CREEPER_CANCEL_RANGE: f64 = 7.0;
@@ -146,13 +137,23 @@ const SPIDER_LIGHT: u8 = 11;
 impl Game {
     /// Spawns a hostile monster at `position`. Blocked on `Difficulty::Peaceful`.
     pub(super) fn spawn_monster(&mut self, kind: MonsterKind, position: [f64; 3]) -> Option<i32> {
+        let yaw = (self.random.next_double() * 360.0 - 180.0) as f32;
+        self.spawn_monster_facing(kind, position, yaw)
+    }
+
+    /// The same for one whose body points to `yaw`.
+    pub(super) fn spawn_monster_facing(
+        &mut self,
+        kind: MonsterKind,
+        position: [f64; 3],
+        yaw: f32,
+    ) -> Option<i32> {
         if self.difficulty == Difficulty::Peaceful {
             return None;
         }
         self.monster_types.get(kind)?;
         let mut uuid = [0u8; 16];
         random_bytes(&mut uuid).ok()?;
-        let yaw = (self.random.next_double() * 360.0 - 180.0) as f32;
         let name = kind.entity_id_name();
         let mut mob = SavedMob::new(name, uuid, position, yaw, kind.max_health());
         if kind.has_young() && self.random.next_float() < YOUNG_CHANCE {
@@ -270,13 +271,13 @@ impl Game {
         let attacker_eid = player.entity_id;
         let attacker_pos = player.position;
         let eye = super::reach::eye_position(player.position, player.sneaking);
-        let damage = player.blow_damage();
+        let (damage, reach) = (player.blow_damage(), player.blow_reach());
         let Some(mob) = self.monsters.get_mut(&entity_id) else {
             return true;
         };
         if !mob.is_alive()
             || !mob.protection.lets_through(damage)
-            || mob.distance_sq_to_eye(eye) > ATTACK_REACH * ATTACK_REACH
+            || mob.distance_sq_to_eye(eye) > reach * reach
         {
             return true;
         }
@@ -351,7 +352,6 @@ impl Game {
         mob.health = (mob.health - damage).max(0.0);
         mob.left_alone_ticks = 0;
         if fresh && matches!(source, Source::Creature { .. }) {
-            mob.on_ground = false;
             mob.mind.jolted = true;
         }
         mob.meta_dirty = true;
@@ -378,10 +378,7 @@ impl Game {
             self.entity_work.note(entity_id, mob.chunk());
         }
         match source {
-            Source::Creature { id, from } if fresh => {
-                let hurt_yaw = (from[0] - pos[0]).atan2(pos[2] - from[2]).to_degrees() as f32;
-                self.broadcast_monster_damage(entity_id, id, hurt_yaw);
-            }
+            Source::Creature { id, .. } if fresh => self.broadcast_blow(entity_id, id),
             Source::World(hazard) if fresh => {
                 self.broadcast_world_damage(None, entity_id, hazard);
             }
@@ -420,7 +417,6 @@ impl Game {
         for (speed, push) in mob.velocity.iter_mut().zip(push) {
             *speed += push;
         }
-        mob.on_ground = false;
         mob.mind.jolted = true;
         let source = Source::Creature {
             id: blast.source,
@@ -552,6 +548,22 @@ impl Game {
             } else {
                 EASY_DROP
             };
+            let hunts = prey.is_some();
+            let clings = mob.kind.family() == Family::Spider;
+            let in_rounds = mob.hunts_in_rounds();
+            let mut turn = Turn::Goes;
+            if let Some(prey) = &prey
+                && (in_rounds || clings)
+            {
+                let how = if clings {
+                    Manner::Clings
+                } else {
+                    Manner::Rounds
+                };
+                turn = mob.mind.pursuit.turn(how, prey.feet, &mut self.random);
+            }
+            // Between two rounds it is like one without prey.
+            let prey = prey.filter(|_| turn != Turn::Rests || clings);
             let mut way = [0.0; 2];
             // Whether the way it goes was already checked for dangers.
             let mut is_checked = false;
@@ -563,7 +575,7 @@ impl Game {
                 mob.wander_target = Some(place);
                 mob.calm_down();
                 let goal = [place[0], mob.position[1], place[1]];
-                let who = mob.traveller(pace, EASY_DROP, WANDER_RANGE);
+                let who = mob.traveller(pace, EASY_DROP, (WANDER_RANGE, Aim::Exactly));
                 let step = self.step_towards(&mut mob.route, &who, goal);
                 (way, is_checked) = (step.by, step.is_checked);
                 if step.is_stuck {
@@ -576,26 +588,22 @@ impl Game {
                 match mob.kind.family() {
                     Family::Enderman if mob.is_frozen() || !mob.hunt.sets_out() => comes = false,
                     Family::Zombie | Family::Spider | Family::Enderman | Family::Vermin => {
-                        let reaches = mob.reaches(prey.feet);
-                        if reaches && mob.attack_cooldown == 0 && mob.hunt.sees {
+                        if turn == Turn::SetsOff && !clings {
+                            (mob.attack_cooldown, mob.route) = (0, None);
+                        }
+                        if mob.attack_cooldown == 0
+                            && mob.hunt.sees
+                            && !mob.mind.leaps
+                            && mob.reaches(prey.feet)
+                        {
                             mob.attack_cooldown = MELEE_COOLDOWN_TICKS;
                             let damage = mob.kind.melee_damage(difficulty);
                             melee_hits.push((prey.id, eid, mob.position, mob.kind, damage));
                         }
-                        // It steps up to its prey with each hit, and is pushed
-                        // back until the next. Behind a corner it walks on.
-                        let since = MELEE_COOLDOWN_TICKS - mob.attack_cooldown;
-                        let steps_up = match mob.kind.family() {
-                            Family::Spider => SPIDER_STEP_UP_TICKS,
-                            _ => STEP_UP_TICKS,
-                        };
-                        if let Some(vermin) = &mut mob.vermin
-                            && vermin.arrives(reaches, since == VERMIN_ARRIVES_TICKS)
-                        {
-                            mob.attack_cooldown = MELEE_COOLDOWN_TICKS;
+                        if clings && mob.hunt.sees && mob.is_close(prey.feet) {
+                            mob.mind.pursuit.ends(prey.feet, &mut self.random);
                         }
-                        let stands = mob.vermin.as_ref().is_some_and(|vermin| vermin.is_there);
-                        comes = !reaches || !mob.hunt.sees || since < steps_up && !stands;
+                        comes = turn != Turn::Rests;
                         mob.leap(&prey, &mut self.random);
                     }
                     Family::Skeleton => {
@@ -644,9 +652,17 @@ impl Game {
                     }
                 }
                 if comes {
-                    let who = mob.traveller(mob.pace(true), deepest, mob.kind.chase_range());
+                    let aim = if in_rounds {
+                        Aim::WHOLE_WAY
+                    } else {
+                        Aim::Exactly
+                    };
+                    let who = mob.traveller(mob.pace(true), deepest, (mob.kind.chase_range(), aim));
                     let step = self.step_towards(&mut mob.route, &who, prey.feet);
                     (way, is_checked) = (step.by, step.is_checked);
+                    if in_rounds && step.is_stuck && mob.route.is_some() {
+                        mob.mind.pursuit.ends(prey.feet, &mut self.random);
+                    }
                 } else if faces.is_none() {
                     let [dx, dz] = [0, 2].map(|axis| prey.feet[axis] - mob.position[axis]);
                     faces = yaw_along([dx, dz]);
@@ -661,18 +677,21 @@ impl Game {
                         mob.wander_target = None;
                     } else {
                         let goal = [target[0], mob.position[1], target[1]];
-                        let who = mob.traveller(mob.pace(false), deepest, WANDER_RANGE);
+                        let how_far = (WANDER_RANGE, Aim::STROLL);
+                        let who = mob.traveller(mob.pace(false), deepest, how_far);
                         let step = self.step_towards(&mut mob.route, &who, goal);
                         (way, is_checked) = (step.by, step.is_checked);
                         if step.is_stuck {
                             mob.wander_target = None;
                         }
                     }
-                } else if self.hide(&mut mob) {
+                } else if !hunts && self.hide(&mut mob) {
                     to_remove.push(eid);
                     continue;
                 } else {
-                    mob.wander_target = wander_off(mob.position, &mut self.random);
+                    let rhythm = mob.kind.rhythm();
+                    let idle = &mut mob.mind.idle;
+                    mob.wander_target = idle.wander_off(mob.position, rhythm, &mut self.random);
                 }
             }
 
@@ -684,21 +703,32 @@ impl Game {
                 mob.wander_target = None;
                 mob.turn_round();
             }
+            if !mob.mind.steers() {
+                way = [0.0; 2];
+            }
             let heading = faces.or_else(|| yaw_along(way));
+            // A head follows where the body was.
+            let body = mob.yaw;
             mob.show_anger();
             if let Some(yaw) = heading {
                 mob.yaw = turned(mob.yaw, yaw, BODY_TURN);
+                if faces.is_none() {
+                    way = ahead(way, mob.yaw);
+                }
             }
             let (eyes, walks) = (mob.eyes(), heading.is_some());
-            let head = (mob.yaw, &mut mob.pitch);
-            self.look_around(&mut mob.mind, eyes, head, (LOOK_RANGE, walks));
+            let head = (body, &mut mob.pitch);
+            let habits = mob.kind.habits();
+            self.look_around(&mut mob.mind, eyes, head, (habits, walks));
+            if walks {
+                mob.mind.look.keeps_near(mob.yaw, habits.neck);
+            }
 
             let before = mob.position;
             self.step_monster_physics(&mut mob, way);
             let [dx, dz] = [0, 2].map(|axis| mob.position[axis] - before[axis]);
             if let Some(step) = mob.kind.step_sound()
-                && mob.on_ground
-                && mob.mind.voice.steps(dx.hypot(dz))
+                && mob.mind.voice.steps(dx.hypot(dz), mob.on_ground)
             {
                 sounds.push((mob.position, step, STEP_VOLUME, 1.0));
             }
@@ -823,7 +853,7 @@ impl Game {
             velocity: mob.velocity,
             on_ground: mob.on_ground,
         };
-        let knocked = mob.protection.is_knocked();
+        let knocked = mob.protection.is_knocked() || mob.mind.leaps;
         if self.stride_in_world(&mut stance, legs, way, knocked)
             && made_no_way(before, &stance, way)
         {
@@ -838,6 +868,7 @@ impl Game {
             velocity: mob.velocity,
             on_ground: mob.on_ground,
         } = stance;
+        mob.mind.has_stepped(mob.on_ground);
     }
 
     pub(super) fn is_monster_solid(&self, x: i32, y: i32, z: i32) -> bool {
@@ -983,33 +1014,6 @@ impl Game {
         for viewer in self.players.values() {
             if viewer.seen.contains(&entity_id) {
                 viewer.handle.send(Outgoing::Shared(Arc::clone(&pkt)));
-            }
-        }
-    }
-
-    fn broadcast_monster_damage(&self, entity_id: i32, attacker_eid: i32, hurt_yaw: f32) {
-        let mut dmg_body = Vec::new();
-        put_varint(entity_id as u32, &mut dmg_body);
-        put_varint(0, &mut dmg_body);
-        put_varint((attacker_eid + 1) as u32, &mut dmg_body);
-        put_varint((attacker_eid + 1) as u32, &mut dmg_body);
-        dmg_body.push(0);
-        let dmg = Arc::new(Packet {
-            id: clientbound::DAMAGE_EVENT,
-            body: dmg_body,
-        });
-
-        let mut hurt_body = Vec::new();
-        put_varint(entity_id as u32, &mut hurt_body);
-        hurt_body.extend(hurt_yaw.to_be_bytes());
-        let hurt = Arc::new(Packet {
-            id: clientbound::HURT_ANIMATION,
-            body: hurt_body,
-        });
-        for viewer in self.players.values() {
-            if viewer.seen.contains(&entity_id) {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&dmg)));
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&hurt)));
             }
         }
     }

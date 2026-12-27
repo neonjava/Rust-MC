@@ -17,6 +17,7 @@ use super::{Animal, AnimalKind};
 use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
 use crate::server::game::movement::room::Room;
+use crate::server::game::paths::Aim;
 use crate::server::game::reach::EYE_HEIGHT;
 use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
@@ -107,17 +108,19 @@ pub(super) struct Person {
 type Goal = ([f64; 3], Doing);
 
 /// What a pet does in a tick, if it is something that other animals do not.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Errand {
     goal: Option<Goal>,
     /// What it cannot take its eyes off.
     watches: Option<[f64; 3]>,
+    aim: Aim,
 }
 
 impl Errand {
     pub const STAYS: Self = Self {
         goal: None,
         watches: None,
+        aim: Aim::Exactly,
     };
 
     /// Goes to a person or looks at them, if it is near enough already.
@@ -126,6 +129,7 @@ impl Errand {
         Self {
             goal: does.map(|does| (feet, does)),
             watches: Some([x, y + EYE_HEIGHT, z]),
+            ..Self::STAYS
         }
     }
 
@@ -133,7 +137,7 @@ impl Errand {
     pub fn along(goal: [f64; 3], does: Doing) -> Self {
         Self {
             goal: Some((goal, does)),
-            watches: None,
+            ..Self::STAYS
         }
     }
 
@@ -142,11 +146,28 @@ impl Errand {
         Self {
             goal: does.map(|does| (feet, does)),
             watches: Some(face),
+            ..Self::STAYS
         }
     }
 
-    pub fn parts(self) -> (Option<Goal>, Option<[f64; 3]>) {
-        (self.goal, self.watches)
+    /// The same, but it stands where its way ends until the goal is somewhere else.
+    pub fn until_the_way_ends(self) -> Self {
+        Self {
+            aim: Aim::WHOLE_WAY,
+            ..self
+        }
+    }
+
+    /// The same, but it does not look at them.
+    pub fn unwatched(self) -> Self {
+        Self {
+            watches: None,
+            ..self
+        }
+    }
+
+    pub fn parts(self) -> (Option<Goal>, Option<[f64; 3]>, Aim) {
+        (self.goal, self.watches, self.aim)
     }
 }
 

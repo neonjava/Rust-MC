@@ -2,10 +2,12 @@
 //!
 //! Why: the whole position of every mob in every tick was nine tenths of what a
 //! player near a farm received.
-//! Done: short moves every third tick, turns of body and head by themselves,
+//! Done: short moves every third tick from its first on, turns of body and head by themselves,
 //! whole positions after a long way and from time to time, and the speed after
 //! a blow. Viewers who come later are shown the place the others know, so that
 //! the short moves fit for all of them.
+//! TODO: nothing known. The official server sends more near players; that is left out on
+//! purpose, since nobody sees a difference.
 //!
 //! Sources: the layout of the packets from minecraft.wiki `Java Edition
 //! protocol/Packets`; when each is sent from recordings of the official 26.3
@@ -58,7 +60,9 @@ pub(in crate::server::game) struct Told {
     pub head: u8,
     on_ground: bool,
     velocity: [f64; 3],
-    /// The tick of the last report, and of the last whole position.
+    /// The tick in which it came, from which the reports are counted, that of the last report,
+    /// and that of the last whole position.
+    since: u64,
     at: u64,
     whole_at: u64,
 }
@@ -80,6 +84,7 @@ impl Told {
             head: angle(pose.head),
             on_ground: pose.on_ground,
             velocity: pose.velocity,
+            since: tick,
             at: tick,
             whole_at: tick,
         }
@@ -92,8 +97,8 @@ impl Told {
 
     /// What to tell viewers in `tick`; more often for one that was `jolted`.
     pub fn news(&mut self, pose: &Pose, tick: u64, jolted: bool) -> Vec<Packet> {
-        let turn = tick.wrapping_add(pose.entity_id as u64);
-        if !jolted && !turn.is_multiple_of(EVERY) {
+        let age = tick.saturating_sub(self.since);
+        if !jolted && !age.is_multiple_of(EVERY) {
             return Vec::new();
         }
         let ticks = tick.saturating_sub(self.at).clamp(1, EVERY) as u32;
@@ -249,6 +254,19 @@ mod tests {
 
     fn angle_of(byte: u8) -> f32 {
         f32::from(byte) * 360.0 / 256.0
+    }
+
+    #[test]
+    fn moves_are_counted_from_when_it_came() {
+        let mut told = Told::new(&pose([0.0; 3]), 100);
+        let mut now = pose([0.0; 3]);
+        let told_at: Vec<u64> = (101..111)
+            .filter(|tick| {
+                now.position[0] += 0.1;
+                !told.news(&now, *tick, false).is_empty()
+            })
+            .collect();
+        assert_eq!(told_at, [103, 106, 109]);
     }
 
     #[test]

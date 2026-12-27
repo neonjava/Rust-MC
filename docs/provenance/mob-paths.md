@@ -17,6 +17,23 @@ shorter than the cost.
 | Water, or beside water | 8; nothing for chickens |
 | On honey | 8 |
 
+## The shape of a way
+
+352 walks of 10 kinds without a goal, on flat ground, were laid over the ways a search on the
+grid finds (25 December 2026). They fit an A* search that goes to all eight neighbours and
+counts the straight distance to the goal one and a half times. That gives the order of
+slanted and straight steps: fox 54 of 54, wolf 49 of 49, pig 49 of 53, sheep 39 of 41, zombie
+36 of 41, cat 31 of 37 and cow 26 of 37. The other walks were cut short.
+
+- The way is over as soon as at most one step along an axis is left to the goal. Goats and
+  armadillos go all the way.
+- A mob turns to the next place when it is within half its width of this one along both axes, or
+  within 0.75 less half its width if it is narrower than 0.75: 0.45 for pigs and zombies, 0.55
+  for chickens.
+- Wide mobs rub past corners for that reason, slowly at the end.
+- One that a leap or a blow took past a place does not go back to it. In RustMC a place is behind
+  a mob that is nearer to the one after it than from that place, or than to that place.
+
 ## How it was compared
 
 18 rooms of 17 by 11 blocks were built on the official server with `/fill`. In each

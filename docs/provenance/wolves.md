@@ -21,7 +21,8 @@ They were summoned on a plateau of stone and followed by their packets, with `/d
 - The anger lasts 400 to 800 ticks (438 to 766 in eight cases) and is renewed while the wolf
   sees its foe. RustMC renews it when 200 ticks are left, to send fewer packets.
 - A bite every 20 ticks takes 3, 4 or 6 health from a player on Easy, Normal and Hard.
-- They leap from 2 to 4 blocks away, with 0.4 blocks a tick up and ahead, like spiders.
+- They leap from 2 to 4 blocks away, with 0.4 blocks a tick up and ahead, like spiders. How they
+  keep up with a foe is in [mob-behaviour.md](mob-behaviour.md#hunts).
 - They hunt sheep, rabbits, foxes and skeletons, but no cows and chickens. A new wolf waits
   about a second before it hunts.
 

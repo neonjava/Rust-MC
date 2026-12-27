@@ -10,7 +10,7 @@ use crate::server::game::monsters::MonsterKind;
 fn course(does: Doing, ticks: usize) -> Vec<[f64; 2]> {
     let (mut game, dir, mut animal) = with_one(AnimalKind::Rabbit);
     (animal.position, animal.on_ground) = ([10.5, FEET, 24.5], true);
-    animal.rabbit.as_mut().expect("a rabbit").rested = REST;
+    animal.rabbit.as_mut().expect("a rabbit").rests = Some(0);
     let way = [animal.kind.pace(does), 0.0];
     let course = (0..ticks).map(|_| {
         game.hop_along(&mut animal, way);
@@ -94,8 +94,12 @@ fn it_runs_from_players_without_a_carrot_and_from_monsters() {
         let mut player = person(24.5 + away, false);
         player.has_carrot = has_carrot;
         animal.rabbit = Some(Rabbit::default());
-        game.rabbit_errand(&mut animal, &[player], dangers)
-            .is_some()
+        // It hesitates for some ticks.
+        let people = [player];
+        (0..100).any(|_| {
+            let errand = game.rabbit_errand(&mut animal, &people, dangers);
+            errand.is_some()
+        })
     };
     let safe = Dangers::default();
     assert!(runs(7.5, false, &safe) && !runs(9.0, false, &safe) && !runs(5.0, true, &safe));
@@ -194,6 +198,50 @@ fn only_stray_cats_hunt_rabbits() {
     assert!(hunts(&mut cat));
     cat.pet.owner = Some([7; 16]);
     assert!(!hunts(&mut cat));
+    end(game, dir);
+}
+
+#[test]
+fn one_that_runs_already_runs_on_after_a_blow() {
+    let (mut game, dir, mut animal) = with_one(AnimalKind::Rabbit);
+    let away = Some([44.5, 24.5]);
+    animal.on_ground = true;
+    animal.rabbit.as_mut().expect("a rabbit").flees_to = away;
+    let id = animal.entity_id;
+    game.animals.insert(id, animal);
+    game.strike_animal(id, 1.0, (9_999, [23.5, FEET, 24.5]), 0.4, true);
+    game.tick_animals();
+    let animal = &game.animals[&id];
+    assert!(animal.panic_ticks > 0 && animal.wander_target.is_none());
+    assert_eq!(animal.rabbit.as_ref().expect("a rabbit").flees_to, away);
+    end(game, dir);
+}
+
+#[test]
+fn it_decides_how_long_it_rests_when_it_lands() {
+    let mut rabbit = Rabbit::default();
+    let [fast, slow] = [Doing::Flees, Doing::Follows].map(|does| AnimalKind::Rabbit.pace(does));
+    // It lands in flight, and wants to go slowly from then on.
+    assert!(rabbit.hop(true, [fast, 0.0]).1.is_none());
+    let mut ticks = 1..;
+    let rested = ticks.find(|_| rabbit.hop(true, [slow, 0.0]).1.is_some());
+    assert_eq!(rested, Some(SHORT_REST));
+}
+
+#[test]
+fn viewers_are_told_of_a_hop_at_once() {
+    let (mut game, dir, mut animal) = with_one(AnimalKind::Rabbit);
+    animal.on_ground = true;
+    for _ in 0..40 {
+        game.hop_along(&mut animal, [0.0; 2]);
+    }
+    assert!(!animal.mind.jolted, "it sits");
+    let way = [animal.kind.pace(Doing::Flees), 0.0];
+    while animal.on_ground {
+        assert!(!animal.mind.jolted, "it still sits");
+        game.hop_along(&mut animal, way);
+    }
+    assert!(animal.mind.jolted);
     end(game, dir);
 }
 

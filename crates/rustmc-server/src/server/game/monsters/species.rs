@@ -20,7 +20,7 @@ use crate::server::game::entity_files::ChunkPos;
 use crate::server::game::harm::mobs::Frailty;
 use crate::server::game::harm::{Exposure, MobBody, Protection, Shape};
 use crate::server::game::mobs::{Mind, Pose};
-use crate::server::game::paths::{Dares, Route, Traveller, Walker};
+use crate::server::game::paths::{Aim, Dares, Route, Traveller, Walker};
 use crate::storage::nbt::Tag;
 
 const HOSTILE_XP_REWARD: u32 = 5;
@@ -123,7 +123,12 @@ impl Monster {
 
     /// It on its way somewhere at `speed`, down drops of up to `deepest`
     /// blocks. It looks no farther than `range`.
-    pub(super) fn traveller(&self, speed: f64, deepest: i32, range: f64) -> Traveller {
+    pub(super) fn traveller(
+        &self,
+        speed: f64,
+        deepest: i32,
+        (range, aim): (f64, Aim),
+    ) -> Traveller {
         let (half_width, height) = self.bounds();
         Traveller {
             position: self.position,
@@ -138,6 +143,7 @@ impl Monster {
                     water: false,
                 },
             },
+            aim,
             range,
             speed,
             climbs: self.kind.climbs(),

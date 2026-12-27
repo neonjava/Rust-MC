@@ -263,10 +263,8 @@ impl Game {
         };
         let feared = nearest(people, animal.position, |person| person.is_feared);
         if cat.flees_to.is_none_or(is_there) {
-            let near = feared.filter(|(person, _)| {
-                let [dx, dy, dz] =
-                    [0, 1, 2].map(|axis| (person.feet[axis] - animal.position[axis]).abs());
-                dx <= SHY[0] && dz <= SHY[0] && dy <= SHY[1]
+            let near = feared.filter(|(person, away)| {
+                *away <= SHY[0] && (person.feet[1] - animal.position[1]).abs() <= SHY[1]
             });
             cat.flees_to = near
                 .and_then(|(person, _)| away_from(animal.position, person.feet, &mut self.random));

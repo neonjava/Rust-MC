@@ -26,7 +26,7 @@ which has a parent's coat at times.
 ## Hops
 
 - A hop begins with entity event 1 and `entity.rabbit.jump`. It rises with 0.383 blocks a
-  tick to a height of 1.07, on a stroll with 0.28 to 0.6, and takes 10 ticks, or 7.
+  tick to a height of 1.07, on a stroll with 0.2832 to 0.635, and takes 10 ticks, or 8.
 - The push of the feet grows with the square of the pace, and each hop adds 0.056 blocks a
   tick to it.
 - On the ground a rabbit rests 3 ticks in flight and 10 otherwise.

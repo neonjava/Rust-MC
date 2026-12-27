@@ -65,7 +65,8 @@ impl Wet {
         self.depth > DEEP
     }
 
-    fn keeps(&self) -> f64 {
+    /// The share of its speed along x and z that a mob has after a tick.
+    pub(super) fn keeps(&self) -> f64 {
         match self.kind {
             FluidKind::Water => WATER_KEEPS,
             FluidKind::Lava => LAVA_KEEPS,
@@ -88,7 +89,7 @@ impl Wet {
             FluidKind::Lava => 0.0,
         };
         std::array::from_fn(|axis| {
-            velocity[axis * 2] * self.keeps() + way[axis] * swims + self.stream[axis] * stream
+            velocity[axis * 2] + way[axis] * swims + self.stream[axis] * stream
         })
     }
 

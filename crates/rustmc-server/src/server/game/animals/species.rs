@@ -23,8 +23,8 @@ use super::wolves::{self, Wolf};
 use crate::server::ProtocolIds;
 use crate::server::game::entity_files::ChunkPos;
 use crate::server::game::harm::{EASY_DROP, Exposure, Frailty, MobBody, Protection, Shape};
-use crate::server::game::mobs::{Mind, Pose, speed};
-use crate::server::game::paths::{Dares, Route, Traveller, Walker};
+use crate::server::game::mobs::{Glances, Habits, Mind, Pose, Rhythm, WALKING_LIMIT, speed};
+use crate::server::game::paths::{Aim, Dares, Route, Traveller, Walker};
 use crate::storage::nbt::Tag;
 
 /// Supported passive animal species.
@@ -328,18 +328,83 @@ impl AnimalKind {
         self.traits().volume
     }
 
+    /// What it likes to look at.
+    pub(super) fn habits(self) -> Habits {
+        Habits {
+            notices: match self {
+                Self::Fox => 24.0,
+                Self::Cat | Self::Ocelot | Self::Rabbit => 10.0,
+                Self::Wolf => 8.0,
+                _ => 6.0,
+            },
+            glances: match self {
+                Self::Cat | Self::Ocelot | Self::Rabbit | Self::Goat => Glances::Never,
+                Self::Armadillo => Glances::Aside,
+                Self::Wolf => Glances::Seldom(70),
+                _ => Glances::Seldom(100),
+            },
+            neck: match self {
+                Self::Goat => 15.0,
+                Self::Armadillo => 32.0,
+                _ => WALKING_LIMIT,
+            },
+        }
+    }
+
+    /// Ticks it is silent at least between two calls.
+    pub(super) fn silence(self) -> u32 {
+        match self {
+            Self::Ocelot => 900,
+            _ => 120,
+        }
+    }
+
+    /// When one that has nothing to do sets off.
+    pub(super) fn rhythm(self) -> Rhythm {
+        match self {
+            Self::Goat => Rhythm::Steady {
+                again: 65,
+                rest: [30, 60],
+            },
+            Self::Armadillo => Rhythm::Restless {
+                again: [52, 65],
+                rest: [30, 60],
+            },
+            _ => Rhythm::USUAL,
+        }
+    }
+
+    /// How exactly it goes where it wanders.
+    pub(super) fn stroll(self) -> Aim {
+        match self {
+            Self::Goat | Self::Armadillo => Aim::Stroll { stops: 0 },
+            _ => Aim::STROLL,
+        }
+    }
+
+    /// How long it runs about after a blow at least and at most, in ticks.
+    pub(super) fn panic(self) -> [u32; 2] {
+        match self {
+            Self::Goat => [108, 148],
+            _ => [40, 64],
+        }
+    }
+
     /// Blocks a tick at which it does something.
     pub(super) fn pace(self, does: Doing) -> f64 {
         let [follows, joins, flees] = self.traits().paces;
         let factor = match does {
-            Doing::Walks if self == Self::Rabbit => 0.6,
-            Doing::Walks => 1.0,
+            Doing::Walks | Doing::Strolls if self == Self::Rabbit => 0.6,
+            Doing::Strolls if matches!(self, Self::Cat | Self::Ocelot) => 0.8,
+            Doing::Walks | Doing::Strolls => 1.0,
             Doing::Follows => follows,
             Doing::Joins => joins,
             Doing::Flees => flees,
             Doing::Creeps => 0.6,
-            Doing::Shies if self == Self::Fox => 1.4,
-            Doing::Bolts if self == Self::Fox => 1.5,
+            // It runs slower from who is close.
+            Doing::Shies if self == Self::Fox => 1.6,
+            Doing::Bolts if self == Self::Fox => 1.4,
+            Doing::Stalks => 1.5,
             // At somebody, with its horns.
             Doing::Bolts if self == Self::Goat => 3.0,
             Doing::Shies => 0.8,
@@ -409,6 +474,8 @@ impl VoiceType {
 /// What an animal is going somewhere for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Doing {
+    /// With nothing in mind.
+    Strolls,
     Walks,
     /// After its food.
     Follows,
@@ -420,6 +487,8 @@ pub(super) enum Doing {
     /// Away from somebody it fears, and from one who is close.
     Shies,
     Bolts,
+    /// Up to prey that it pounces on.
+    Stalks,
 }
 
 /// The numbers of the kinds in the protocol, from `registries.json`.
@@ -485,6 +554,8 @@ pub(in crate::server::game) struct Animal {
     /// What those who see it were last told of that.
     pub shown: Exposure,
     pub panic_ticks: u32,
+    /// Ticks until it runs on after a leg of its flight, or walks up to who struck it.
+    pub halts: u32,
     pub dying_ticks: Option<u32>,
     pub wander_target: Option<[f64; 2]>,
     /// The way it is on.
@@ -528,7 +599,7 @@ impl Animal {
     }
 
     /// It on its way somewhere at `speed`.
-    pub(super) fn traveller(&self, speed: f64) -> Traveller {
+    pub(super) fn traveller(&self, speed: f64, aim: Aim) -> Traveller {
         /// How far animals look for a way.
         const RANGE: f64 = 16.0;
         let (half_width, height) = self.bounds();
@@ -545,6 +616,7 @@ impl Animal {
                     water: self.kind == AnimalKind::Chicken,
                 },
             },
+            aim,
             range: RANGE,
             speed,
             climbs: false,
@@ -640,6 +712,7 @@ impl Animal {
             exposure: Exposure::of_mob(&BTreeMap::new(), position[1]),
             shown: Exposure::of_mob(&BTreeMap::new(), position[1]),
             panic_ticks: 0,
+            halts: 0,
             dying_ticks: None,
             wander_target: None,
             route: None,

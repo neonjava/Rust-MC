@@ -732,6 +732,30 @@ impl Game {
             }
         }
     }
+
+    /// Tells everyone who sees the mob `entity_id` that `attacker` hit it. Only players get
+    /// `Hurt Animation` as well.
+    pub(super) fn broadcast_blow(&self, entity_id: i32, attacker: i32) {
+        // TODO: the type of the damage, which decides how a blow looks and sounds (#348).
+        const ANY_DAMAGE: u32 = 0;
+        const NO_PLACE: u8 = 0;
+        // Entities are sent one higher, since 0 stands for nobody.
+        let culprit = (attacker + 1) as u32;
+        let mut body = Vec::new();
+        for part in [entity_id as u32, ANY_DAMAGE, culprit, culprit] {
+            put_varint(part, &mut body);
+        }
+        body.push(NO_PLACE);
+        let packet = Arc::new(Packet {
+            id: clientbound::DAMAGE_EVENT,
+            body,
+        });
+        for viewer in self.players.values() {
+            if viewer.seen.contains(&entity_id) {
+                viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
+            }
+        }
+    }
 }
 
 /// Who hurts a player with what.

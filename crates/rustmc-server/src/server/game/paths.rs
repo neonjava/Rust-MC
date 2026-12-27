@@ -21,7 +21,7 @@ mod route;
 
 use ground::Ground;
 pub(super) use ground::Grounds;
-pub(super) use route::{Planner, Route, Traveller};
+pub(super) use route::{Aim, Planner, Route, Traveller};
 
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -38,8 +38,10 @@ const JUMP: f64 = 1.0;
 const LOW: f64 = 1.0 - STEP;
 /// Differences in height smaller than this are none.
 const LEVEL: f64 = 1.0e-3;
-/// A place this near to the goal is the goal.
-const THERE: f64 = 1.0;
+/// How much more the guess of what is left counts than the way so far. This makes the
+/// search hurry towards the goal, and gives the order of slanted and straight steps in
+/// which official mobs walk.
+const HASTE: f64 = 1.5;
 
 /// How many cells of water a body sinks through count as one place looked at.
 const SUNK_PER_PLACE: usize = 8;
@@ -62,11 +64,20 @@ impl Walker {
         ((self.half_width * 2.0).ceil() as i32).max(1)
     }
 
-    /// How far from the middle of its cells the body still keeps to them.
     fn slack(&self) -> f64 {
-        /// What bodies get that fill their cells.
-        const LEAST: f64 = 0.05;
-        (f64::from(self.width()) / 2.0 - self.half_width).max(LEAST)
+        slack(self.half_width)
+    }
+}
+
+/// How near the middle of a cell, along each axis, a body that reaches `half_width` to
+/// each side turns to the next one.
+fn slack(half_width: f64) -> f64 {
+    /// Wider bodies turn when their side gets there, others when this is left.
+    const WIDE: f64 = 0.75;
+    if half_width * 2.0 > WIDE {
+        half_width
+    } else {
+        WIDE - half_width
     }
 }
 
@@ -174,6 +185,11 @@ struct Search<'a, T> {
     places: HashMap<Cell, Place>,
     /// How many cells of water were looked through for their ground.
     sunk: usize,
+}
+
+/// How many steps along the axes lie between two cells.
+fn steps_between(a: Cell, b: Cell) -> u32 {
+    a.iter().zip(b).map(|(a, b)| a.abs_diff(b)).sum()
 }
 
 fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -399,8 +415,14 @@ impl<T: Terrain> Search<'_, T> {
         walked
     }
 
-    fn run(&mut self, start: [f64; 3], goal: [f64; 3], range: f64, limit: usize) -> Found {
+    fn run(&mut self, start: [f64; 3], goal: [f64; 3], reach: Reach) -> Found {
+        let Reach {
+            range,
+            limit,
+            stops,
+        } = reach;
         let first = self.cell_at(start);
+        let last = self.cell_at(goal);
         let mut reached = HashMap::from([(
             first,
             Reached {
@@ -416,6 +438,7 @@ impl<T: Terrain> Search<'_, T> {
             cell: first,
         }]);
         let mut nearest = (distance(start, goal), 0.0, first);
+        let mut complete = false;
         let mut looked_at = 0;
         while let Some(Waiting { cell, .. }) = waiting.pop() {
             let Some(at) = reached.get_mut(&cell) else {
@@ -425,11 +448,15 @@ impl<T: Terrain> Search<'_, T> {
                 continue;
             }
             let (cost, floor, is_rest) = (at.cost, at.floor, at.is_rest);
+            if steps_between(cell, last) <= stops {
+                (nearest.2, complete) = (cell, true);
+                break;
+            }
             let away = distance(self.middle(cell, floor), goal);
-            if (is_rest || away < THERE) && (away, cost) < (nearest.0, nearest.1) {
+            if is_rest && (away, cost) < (nearest.0, nearest.1) {
                 nearest = (away, cost, cell);
             }
-            if away < THERE || looked_at + self.sunk / SUNK_PER_PLACE >= limit {
+            if looked_at + self.sunk / SUNK_PER_PLACE >= limit {
                 break;
             }
             looked_at += 1;
@@ -456,7 +483,7 @@ impl<T: Terrain> Search<'_, T> {
                     },
                 );
                 waiting.push(Waiting {
-                    guess: cost + distance(place, goal),
+                    guess: cost + HASTE * distance(place, goal),
                     cell: there,
                 });
             }
@@ -476,19 +503,29 @@ impl<T: Terrain> Search<'_, T> {
         places.reverse();
         Found {
             places,
-            complete: nearest.0 < THERE,
+            complete,
             looked_at: looked_at + self.sunk / SUNK_PER_PLACE,
         }
     }
 }
 
-/// Looks for a way from `start` to `goal`, not farther than `range` from the
-/// start and among at most `limit` places.
+/// How far a search goes.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Reach {
+    /// How far from the start, in blocks.
+    pub range: f64,
+    /// Among how many places at most.
+    pub limit: usize,
+    /// How many steps before the goal the way may end.
+    pub stops: u32,
+}
+
+/// Looks for a way from `start` to `goal`.
 pub(super) fn find(
     start: [f64; 3],
     goal: [f64; 3],
     walker: Walker,
-    (range, limit): (f64, usize),
+    reach: Reach,
     terrain: &mut impl Terrain,
 ) -> Found {
     Search {
@@ -497,7 +534,7 @@ pub(super) fn find(
         places: HashMap::new(),
         sunk: 0,
     }
-    .run(start, goal, range, limit)
+    .run(start, goal, reach)
 }
 
 /// The first `most` places in the `columns` around `start` where a body can stand but not

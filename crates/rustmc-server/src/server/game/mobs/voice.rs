@@ -3,7 +3,7 @@
 //! Why: calls at even times and always at the same pitch sound like a machine,
 //! and without steps players do not hear what comes up behind them.
 //! Done: calls after a silence that get likelier with each tick, their pitch,
-//! the higher one of young mobs, and a step for each stretch of ground.
+//! the higher one of young mobs, and a step for each stretch of way.
 //! TODO: the steps of creepers, which sound like the block below them and need
 //! a table of what blocks sound like.
 //!
@@ -15,7 +15,7 @@ use crate::vanilla::random::RandomSource;
 /// How loud a step is.
 pub(in crate::server::game) const STEP_VOLUME: f32 = 0.15;
 /// Blocks between two steps that are heard.
-const STRIDE: f64 = 1.65;
+const STRIDE: f64 = 5.0 / 3.0;
 /// How far a pitch is off at most.
 const SPREAD: f32 = 0.2;
 /// How much higher young mobs call.
@@ -50,13 +50,19 @@ impl Voice {
         true
     }
 
-    /// Whether a step is heard after a way of `by` blocks on the ground.
-    pub fn steps(&mut self, by: f64) -> bool {
+    /// It is silent for `silence` ticks from now on, since a blow took its breath away.
+    pub fn hushes(&mut self, silence: u32) {
+        (self.silent, self.ready) = (silence, 0);
+    }
+
+    /// Whether a step is heard after a way of `by` blocks. The way through the air counts, but
+    /// only one that is `on_ground` is heard.
+    pub fn steps(&mut self, by: f64, on_ground: bool) -> bool {
         self.walked += by;
-        if self.walked < STRIDE {
+        if self.walked < STRIDE || !on_ground {
             return false;
         }
-        self.walked = 0.0;
+        self.walked %= STRIDE;
         true
     }
 }
@@ -92,6 +98,19 @@ mod tests {
     }
 
     #[test]
+    fn a_blow_silences() {
+        let mut random = RandomSource::from_world_seed(11);
+        // One that would call in the next tick.
+        let mut voice = Voice {
+            ready: LIKELY,
+            ..Voice::default()
+        };
+        voice.hushes(120);
+        assert!((0..120).all(|_| !voice.calls(120, &mut random)));
+        assert_eq!(voice.ready, 0, "and it is no likelier after that");
+    }
+
+    #[test]
     fn pitches_vary_and_the_young_call_higher() {
         let mut random = RandomSource::from_world_seed(11);
         for _ in 0..1_000 {
@@ -103,8 +122,17 @@ mod tests {
     #[test]
     fn a_walk_is_heard_every_few_ticks() {
         let mut voice = Voice::default();
-        let heard = (0..1_000).filter(|_| voice.steps(0.0881)).count();
+        let heard = (0..1_000).filter(|_| voice.steps(0.0881, true)).count();
         assert_eq!(heard, 52, "once in 19 ticks");
-        assert!((0..1_000).all(|_| !voice.steps(0.0)));
+        assert!((0..1_000).all(|_| !voice.steps(0.0, true)));
+    }
+
+    #[test]
+    fn a_leap_ends_with_one_step() {
+        let mut voice = Voice::default();
+        assert!((0..10).all(|_| !voice.steps(0.4, false)));
+        assert!(voice.steps(0.0, true));
+        // Of the 4 blocks, 0.67 are left over.
+        assert!(!voice.steps(0.9, true) && voice.steps(0.2, true));
     }
 }

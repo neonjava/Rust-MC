@@ -16,6 +16,7 @@ mod crowd;
 mod fear;
 mod foe;
 mod look;
+mod pursuit;
 mod show;
 mod steer;
 mod voice;
@@ -23,11 +24,12 @@ mod wander;
 
 pub(super) use fear::{CLOSE, Feared, away_from};
 pub(super) use foe::{Foe, FoeBody, PLAYER_HALF_WIDTH};
-pub(super) use look::{Gaze, Look};
+pub(super) use look::{Gaze, Glances, Habits, Look, WALKING_LIMIT, between};
+pub(super) use pursuit::{Manner, Pursuit, Turn};
 pub(super) use show::{Pose, Told, show};
-pub(super) use steer::{PACE, knocked, leap_towards, speed, turned, yaw_along};
+pub(super) use steer::{PACE, ahead, knocked, leap_towards, speed, turned, yaw_along};
 pub(super) use voice::{STEP_VOLUME, Voice, pitch};
-pub(super) use wander::{flight_from, wander_off};
+pub(super) use wander::{Idle, Rhythm, flight_from};
 
 use super::Game;
 use super::reach::eye_position;
@@ -39,25 +41,46 @@ use crate::server::join::GameMode;
 pub(super) struct Mind {
     pub look: Look,
     pub voice: Voice,
+    pub idle: Idle,
     /// What viewers were last told; `None` before the first of them.
     pub told: Option<Told>,
     /// It was hit or leapt: viewers are told at once.
     pub jolted: bool,
+    /// Whether it leapt at somebody and has not landed: it cannot steer or bite then.
+    pub leaps: bool,
+    /// Whether it came down from such a leap in the last tick.
+    pub lands: bool,
+    /// How far it is with its hunt.
+    pub pursuit: Pursuit,
+}
+
+impl Mind {
+    /// Whether its feet do what it wants: not in a leap, nor in the tick after it landed, in
+    /// which it can only bite.
+    pub fn steers(&mut self) -> bool {
+        !std::mem::take(&mut self.lands) && !self.leaps
+    }
+
+    /// A step after which it is `on_ground` or not.
+    pub fn has_stepped(&mut self, on_ground: bool) {
+        if self.leaps && on_ground {
+            (self.leaps, self.lands) = (false, true);
+        }
+    }
 }
 
 impl Game {
     /// Lets a mob with its `eyes` there turn its head for one tick. One that
-    /// has nothing to look at may find something no farther than `range`.
+    /// has nothing to look at may find something, by the habits of its kind.
     pub(super) fn look_around(
         &mut self,
         mind: &mut Mind,
         eyes: [f64; 3],
         (body, pitch): (f32, &mut f32),
-        (range, walks): (f64, bool),
+        (habits, walks): (Habits, bool),
     ) {
-        if mind.look.is_idle()
-            && let Some(wish) = look::wish(&mut self.random)
-        {
+        let range = habits.notices;
+        if let Some(wish) = mind.look.wish(habits, &mut self.random) {
             match wish {
                 look::Wish::Player => {
                     if let Some(id) = self.nearest_face(eyes, range) {
@@ -71,6 +94,10 @@ impl Game {
                     mind.look.start(Gaze::Direction(yaw), ticks);
                 }
                 look::Wish::Around => {}
+                look::Wish::Aside(by) => {
+                    let ticks = look::aside_ticks(&mut self.random);
+                    mind.look.start(Gaze::Direction(body + by), ticks);
+                }
             }
         }
         let at = match mind.look.gaze() {

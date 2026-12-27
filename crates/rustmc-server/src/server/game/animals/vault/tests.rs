@@ -48,7 +48,7 @@ fn pillar(game: &mut Game, (x, z): (i32, i32), high: i32) {
 fn it_jumps_to_what_it_cannot_walk_to() {
     let (mut game, dir, mut animal) = with_one(AnimalKind::Goat);
     (animal.position, animal.on_ground) = ([24.5, FEET, 24.5], true);
-    let walker = animal.traveller(0.0).walker;
+    let walker = animal.traveller(0.0, Aim::Exactly).walker;
     let from = animal.position;
     let places = |game: &mut Game| {
         game.tick += 1;

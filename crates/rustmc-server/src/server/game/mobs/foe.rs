@@ -100,21 +100,20 @@ impl Game {
         let body = match foe {
             Foe::Animal(id) => self.animals.get_mut(&id).map(|animal| {
                 animal.mind.jolted = true;
-                (&mut animal.velocity, &mut animal.on_ground)
+                &mut animal.velocity
             }),
             Foe::Monster(id) => self.monsters.get_mut(&id).map(|mob| {
                 mob.mind.jolted = true;
-                (&mut mob.velocity, &mut mob.on_ground)
+                &mut mob.velocity
             }),
             Foe::Player(_) => None,
         };
-        if let Some((velocity, on_ground)) = body {
+        if let Some(velocity) = body {
             *velocity = [
                 velocity[0] * HALF + push[0],
                 HIGHEST_THROW,
                 velocity[2] * HALF + push[1],
             ];
-            *on_ground = false;
         }
     }
 

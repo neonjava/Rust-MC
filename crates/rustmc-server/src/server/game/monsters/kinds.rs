@@ -13,7 +13,7 @@
 
 use super::super::combat::Difficulty;
 use super::super::harm::Frailty;
-use super::super::mobs::speed;
+use super::super::mobs::{Glances, Habits, Rhythm, WALKING_LIMIT, speed};
 use crate::server::ProtocolIds;
 use crate::server::game::effects::EffectKind;
 
@@ -491,6 +491,31 @@ impl MonsterKind {
             Family::Zombie => 35.0,
             Family::Enderman => 64.0,
             _ => 16.0,
+        }
+    }
+
+    /// What it likes to look at. Silverfish look at nothing.
+    pub(super) fn habits(self) -> Habits {
+        if self == Self::Silverfish {
+            return Habits {
+                notices: 0.0,
+                glances: Glances::Never,
+                neck: WALKING_LIMIT,
+            };
+        }
+        Habits {
+            notices: 8.0,
+            glances: Glances::Seldom(70),
+            neck: WALKING_LIMIT,
+        }
+    }
+
+    /// When one that has nothing to do sets off.
+    pub(super) fn rhythm(self) -> Rhythm {
+        match self {
+            Self::Silverfish => Rhythm::Seldom(20),
+            Self::Drowned => Rhythm::Seldom(240),
+            _ => Rhythm::USUAL,
         }
     }
 

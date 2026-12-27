@@ -1,7 +1,6 @@
 # How mobs move, look, hunt and sound
 
-What cows, pigs, sheep, chickens, zombies, skeletons, spiders and creepers do on the
-official Java 26.3 server, and what RustMC does (23 December 2026).
+What mobs do on the official Java 26.3 server, and what RustMC does (23 to 27 December 2026).
 
 ## How it was measured
 
@@ -22,10 +21,25 @@ packets. Speeds are in blocks per tick.
 | Factor to food | cow 1.25; pig 1.2; sheep 1.1; chicken 1 |
 | Factor of young animals to a grown one | cow 1.25; others 1.1 |
 | Getting faster and slower | 45.4 % of the difference per tick on the ground, 9 % in the air |
-| Setting off without a goal | 1 in 100 per tick, up to 10 blocks along each axis, to the middle of a block |
 
 The attributes are the `movement_speed` of each kind on minecraft.wiki; the factors follow
 from the measured speeds.
+
+## Walks without a goal
+
+16 copies of each kind, each with a Creative player 9 blocks away, were recorded for 45
+seconds at midnight on both servers (25 December 2026).
+
+- The goal is up to 10 blocks away along each axis, in the middle of a block, and the way
+  there ends one step before it ([mob-paths.md](mob-paths.md)).
+- A mob that stands sets off in one of about 120 ticks: from 99 to 148 for 19 kinds with 62 to
+  97 starts each, which chance explains. Silverfish do in one of 20 and drowned in one of 240.
+- Goats make up their mind every 30 to 60 ticks, whether they walk or stand, and set off in two
+  of three cases if they stand.
+- Armadillos set off again 3 ticks after half of their walks. Otherwise they rest for 30 to 60
+  ticks, once or more often.
+- Cats and ocelots stroll with factor 0.8, all other animals with 1 but rabbits.
+- Mobs made with `/summon` look south at first.
 
 ## Water and lava
 
@@ -67,14 +81,32 @@ waterfalls that press down.
 ## Heads
 
 - A head turns up to 10 degrees per tick, and up to 30 towards prey or food.
-- While a mob stands, its head stays where it was. While it walks, the head goes back to
-  the body and is never more than 75 degrees off it.
-- A standing mob starts to look somewhere, or at a player nearby, about once in 100 ticks.
+- A head goes back to its body while the mob walks, and also when it stops before the head is
+  there. A mob that looked somewhere while it stood keeps its head that way.
+- The head of a mob that walks is never more than 75 degrees off its body, 32 for armadillos and
+  15 for goats: the body takes it along when it turns. None of 21,500 samples of 13 kinds is
+  beyond that.
+- A mob starts to look at a player nearby about once in 100 ticks. "Nearby" is 24 blocks for
+  foxes, 10 for cats, ocelots and rabbits, 8 for wolves and monsters and 6 for the others: that
+  is where the share of the time with the head towards a player falls to nothing.
+- A standing animal looks somewhere else once in 100 ticks, a wolf or a monster once in 70.
+  Cats, ocelots, rabbits and goats do not, and silverfish look at nothing at all.
+- Armadillos look up to 30 degrees to one side for 45 to 90 ticks, every 150 to 250 ticks, also
+  while they walk.
 
 ## Blows and pushes
 
 - A blow halves the speed and adds 0.4 away from the attacker and up to 0.4 upwards. The
   highest point of the flight is 0.965 blocks up.
+- The ground still holds a mob in the tick in which a blow throws it: it moves 0.4 blocks, keeps
+  0.546 of that for the next tick, and 0.91 after each further one in the air.
+- Viewers get `Damage Event`. `Hurt Animation` is only for players: none came for 659 blows at
+  wolves, goats and cows.
+- A blow counts if the eyes of the player are within 6.0 blocks of the nearest point of the body,
+  8.0 in Creative: the attribute `entity_interaction_range` plus 3. Six kinds from 0.4 to 1.4
+  blocks wide, in steps of 0.05 blocks, gave the same.
+- Animals that were struck run from place to place, up to 5 blocks away along each axis, and
+  stop for 2 or 3 ticks at each. They do so for 40 to 64 ticks, goats for 108 to 148.
 - Two bodies that overlap push each other. Along the longer side of the gap a push moves
   a mob 0.05 × √gap, at most 0.05, and along the other side in proportion. Two mobs push
   each other twice per tick, a player pushes a mob once. 18 pairs of spiders at gaps from
@@ -104,15 +136,42 @@ waterfalls that press down.
 | Skeleton circles | after it has seen its target for 20 ticks, within 15 blocks, between 7.5 and 13 blocks away; every 20 ticks it turns round in 3 of 10 cases, in each direction by itself |
 | Creeper | hisses at half pitch |
 
+16 hunts of each kind, with a player who stands, and with one who steps 4 blocks aside six times
+(25 to 27 December 2026):
+
+- Zombies, endermen, silverfish and endermites hunt in rounds of 20 ticks. A round begins with a
+  new way. One whose way ends stays there until the next round and behaves as if it had nothing
+  to do: it looks around, and about once in 250 ticks it strolls off and comes back. It strikes
+  when it gets there and again when a round begins. So it follows a player who steps aside up to
+  20 ticks later.
+- Wolves stand at their foe for 19 to 25 ticks after they got there. Four of five follow at once
+  when it steps more than a block aside, and the others within 24 ticks. With a foe who stands, 3
+  of 16 came near again within 40 ticks. RustMC lets them look for a better place in one of 75
+  ticks and find one in a third of these cases, which gives the same numbers.
+- Spiders follow within 10 ticks, and come near again after 20 ticks or more, 34 in the middle.
+- A wolf or a spider in a leap neither steers nor bites, and its head goes back to its body.
+  After the landing it keeps its speed for one tick, in which it can bite, and walks from the
+  next one: 0.107, 0.097, 0.088, 0.138 and 0.165 blocks in the ticks around it for wolves.
+  Wolves leap only on their way, or right after a blow, and turn back 11 to 26 ticks after it
+  without looking at who struck them before.
+
+Not explained: within 0.45 blocks of a player who stands, an official wolf is now and then moved
+0.04 blocks farther out in one tick than a push does. RustMC lacks this, so its wolves bounce off
+a little slower.
+
 Entity data index 15, bit `04`, shows that a monster is angry.
 
 ## Sounds
 
-- After a call an animal is silent for 120 ticks and a monster for 80. Then the chance
-  grows by 1 in 1,000 with each tick.
+- After a call an animal is silent for 120 ticks, an ocelot for 900 and a monster for 80. Then
+  the chance grows by 1 in 1,000 with each tick.
 - The pitch is 1 plus the difference of two random numbers times 0.2. Young animals are
   0.5 higher. Cows have a volume of 0.4, the others 1.
-- A step is heard every 1.65 blocks or so, with a volume of 0.15.
+- After a blow a mob is silent for as long as after a call.
+- A step is heard every 5/3 blocks, with a volume of 0.15. The way through the air counts, but
+  only a mob on the ground is heard, and what is left over counts for the next step. By this rule
+  the recorded ways give 18.1 steps for wolves that hunt, 2.9 for those that were struck and 16.8
+  for zombies that hunt; 18.1, 2.9 and 16.9 were heard.
 - Cows, pigs and chickens have a voice type, saved as `sound_variant`: classic or moody,
   classic, big or mini, and classic or picky. The entity data shows it unless it is
   classic: index 19 with type 24 for cows, 20 with 29 for pigs and 19 with 31 for
@@ -125,7 +184,10 @@ The official server sends a mob every 3 ticks at most, with `Update Entity Posit
 `Update Entity Position and Rotation` (55) and `Update Entity Rotation` (57). RustMC uses
 the same ones, and only sends a move that a player would not work out alone. It sends
 less than the official server for that reason: about 54 bytes per second instead of 161
-for a zombie that hunts.
+for a zombie that hunts. The 3 ticks are counted from the tick in which the mob appeared. Blows,
+leaps and hops are sent at once. The official server also sends the speed with every move, and
+sends both in every tick in which a mob touches a player or a wolf fights; players do not see a
+difference, so RustMC does not.
 
 ## How close it is
 
@@ -145,7 +207,27 @@ spread of the other server.
 | Creeper comes near | 10 of 25 | 17 of 24 |
 | Skeleton shoots | 11 of 36 | 21 of 36 |
 
-The number of values differs where other mobs appeared nearby and were heard; those count
+That was on 23 December 2026. On 27 December 16 copies of each kind did the same on both servers.
+Two values agree now if chance explains the difference (Mann-Whitney test, p of 0.004 or more) or
+if it is below 4 %:
+
+| | Stand | Are struck | Run from a player | Hunt |
+| --- | --- | --- | --- | --- |
+| Cat | 19 of 19 | 22 of 22 | 19 of 19 | |
+| Ocelot | 19 of 19 | 22 of 22 | 19 of 19 | |
+| Fox | 22 of 22 | 21 of 22 | 19 of 19 | |
+| Wolf | 25 of 25 | 30 of 30 | | 28 of 30 |
+| Goat | 22 of 22 | 25 of 25 | | |
+| Rabbit | 22 of 22 | 25 of 25 | 22 of 22 | |
+| Phantom | 19 of 19 | | | 24 of 24 |
+
+One official fox flew higher after its blow than all others. The ocelots that run were 48, since
+two of 19 values differed by chance with 16. The two values of the wolf are how long and how
+often it walks without a stop while its foe steps aside: official ones bounce off a player faster
+([hunts](#hunts)). Other kinds still differ more, armadillos in how they turn their heads and
+spiders in how they stay with a player.
+
+In the older table, the number of values differs where other mobs appeared nearby and were heard; those count
 as different. So do the smaller numbers of packets and bytes, which are wanted.
 
 24 mobs of all eight kinds that RustMC saved were there on the official server, with their

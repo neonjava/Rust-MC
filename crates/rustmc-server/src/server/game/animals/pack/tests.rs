@@ -4,7 +4,9 @@
 
 use super::*;
 use crate::server::game::animals::cats::tests::{FEET, OWNER, end, person, with_one};
+use crate::server::game::mobs::Mind;
 use crate::server::game::monsters::MonsterTypeIds;
+use crate::server::game::paths::{Aim, Route};
 
 /// A game with wolves at these `places`, all of `owner`.
 fn pack(places: &[f64], owner: Option<[u8; 16]>) -> (Game, std::path::PathBuf, Vec<i32>) {
@@ -90,6 +92,93 @@ fn a_wolf_bites_and_the_zombie_turns_on_it() {
     // It forgets a wolf that is gone.
     game.animals.remove(&ids[0]);
     assert_eq!(game.biter_of(&mut mob), None);
+    end(game, dir);
+}
+
+#[test]
+fn a_struck_wolf_turns_back_after_a_moment() {
+    let (mut game, dir, ids) = pack(&[24.5], None);
+    let zombie = monster(&mut game, MonsterKind::Zombie, 36.5);
+    game.strike_animal(ids[0], 1.0, (zombie, [25.5, FEET, 24.5]), 0.4, false);
+    let mut animal = game.animals.remove(&ids[0]).expect("a wolf");
+    animal.on_ground = true;
+    animal.wolf.as_mut().expect("a wolf").foe = Some(Foe::Monster(zombie));
+    let mut ticks = 0..;
+    let waited = ticks.find(|_| {
+        let (goal, watches, _) = game.wolf_errand(&mut animal, &[]).expect("a fight").parts();
+        assert_eq!(goal.is_some(), watches.is_some(), "it does not look back");
+        goal.is_some()
+    });
+    let [least, most] = TURNS_AFTER;
+    assert!((least..=most).contains(&waited.expect("it turns back")));
+    end(game, dir);
+}
+
+#[test]
+fn a_wolf_that_leapt_to_its_foe_looks_again_whether_it_can_come_nearer() {
+    let (mut game, dir, ids) = pack(&[24.5], None);
+    let zombie = monster(&mut game, MonsterKind::Zombie, 24.9);
+    let mut animal = game.animals.remove(&ids[0]).expect("a wolf");
+    animal.on_ground = true;
+    animal.wolf.as_mut().expect("a wolf").foe = Some(Foe::Monster(zombie));
+    // It is in the block of its foe, so its way is no way.
+    let who = animal.traveller(0.2, Aim::WHOLE_WAY);
+    let feet = game.monsters[&zombie].position;
+    game.step_towards(&mut animal.route, &who, feet);
+    assert!(animal.route.as_ref().is_some_and(Route::leads_nowhere));
+    assert!(game.wolf_errand(&mut animal, &[]).is_some());
+    assert!(animal.route.is_none() && animal.halts == STEPS_UP_AFTER);
+    end(game, dir);
+}
+
+#[test]
+fn a_wolf_that_waits_at_its_foe_does_not_leap() {
+    let (mut game, dir, ids) = pack(&[24.5], None);
+    let zombie = monster(&mut game, MonsterKind::Zombie, 27.5);
+    let mut animal = game.animals.remove(&ids[0]).expect("a wolf");
+    animal.on_ground = true;
+    let body = game.body_of(Foe::Monster(zombie)).expect("a body");
+    let mut leaps = |goes_on: bool| {
+        let who = (Foe::Monster(zombie), body, 0.0);
+        animal.mind.leaps = false;
+        (0..200).any(|_| {
+            game.fight(&mut 0, &mut animal, who, (None, goes_on));
+            animal.mind.leaps
+        })
+    };
+    assert!(!leaps(false) && leaps(true));
+    end(game, dir);
+}
+
+#[test]
+fn a_mob_that_landed_bites_before_it_walks() {
+    let mut mind = Mind {
+        leaps: true,
+        ..Mind::default()
+    };
+    mind.has_stepped(false);
+    assert!(!mind.steers() && mind.leaps);
+    mind.has_stepped(true);
+    assert!(!mind.steers() && !mind.leaps);
+    mind.has_stepped(true);
+    assert!(mind.steers());
+}
+
+#[test]
+fn a_wolf_does_not_bite_in_a_leap() {
+    let (mut game, dir, ids) = pack(&[24.5], None);
+    let zombie = monster(&mut game, MonsterKind::Zombie, 25.5);
+    let mut animal = game.animals.remove(&ids[0]).expect("a wolf");
+    animal.wolf.as_mut().expect("a wolf").foe = Some(Foe::Monster(zombie));
+    animal.mind.leaps = true;
+    let health = game.monsters[&zombie].health;
+    for _ in 0..BITES_EVERY {
+        assert!(game.wolf_errand(&mut animal, &[]).is_some());
+    }
+    assert_eq!(game.monsters[&zombie].health, health);
+    animal.mind.leaps = false;
+    game.wolf_errand(&mut animal, &[]);
+    assert!(game.monsters[&zombie].health < health);
     end(game, dir);
 }
 

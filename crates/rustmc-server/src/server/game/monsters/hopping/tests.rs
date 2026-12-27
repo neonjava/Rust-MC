@@ -44,8 +44,14 @@ fn hop(size: u8) -> Vec<[f64; 2]> {
     };
     game.tick = id as u64 % ACTS_EVERY;
     let mut places = Vec::new();
-    for _ in 0..20 {
+    for tick in 0..20 {
+        mob.mind.jolted = false;
         game.tick_slime(&mut mob, Some(&prey), &[]);
+        assert_eq!(
+            mob.mind.jolted,
+            tick == 0,
+            "viewers are told of the hop at once"
+        );
         // One hop only.
         mob.hopper.as_mut().expect("hopper").wait = 50;
         places.push([mob.position[0] - 4.5, mob.position[1] - FEET]);

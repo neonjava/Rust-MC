@@ -1,6 +1,6 @@
 # Foxes
 
-Measured on the official Java 26.3 server on 24 December 2026, and how RustMC compares.
+Measured on the official Java 26.3 server on 24 and 25 December 2026, and how RustMC compares.
 They were summoned on a plateau of stone and followed by their packets, tick by tick for
 the pounce, and with `/data get`, `/attribute`, `/fillbiome`, roofs and berry bushes.
 
@@ -37,10 +37,16 @@ the pounce, and with `/data get`, `/attribute`, `/fillbiome`, roofs and berry bu
 
 | | Official | RustMC |
 | --- | --- | --- |
-| Ticks they sit | 170 to 196, 260 to 278, 336 to 370 | 168 to 186, 250 to 282, 339 to 376 |
-| Times that 24 of them got up again in 40 seconds | 47, 34 | 41, 41 |
-| Calls at night that are screeches | 68 of 207 | one in three |
+| Ticks they sit if nothing comes up | 170 to 196, 260 to 278, 336 to 370 | 168 to 186, 250 to 282, 339 to 376 |
+| Share of the time in which 16 of them move | 0.24 | 0.26 |
 
+- One that stands sits down in 1 of 100 ticks. It gets up when it sets off for a walk or looks at
+  a player, up to 24 blocks away: 21 of 44 sat until a walk began, and most of the others had
+  their head towards the player right after.
+- At night, one call in ten is a screech if no player is within 16 blocks along the axes. Foxes
+  between 16 and 32 blocks away screeched 42 times where 457 calls were due by the time they
+  spent there, and none of 162 calls with a player nearer was one. The volume is 2, so it carries
+  32 blocks, and other calls 16: most of what players hear at a distance are screeches.
 - By day they sleep under a roof, on a block of grass or in light of 12 or more, after up to
   140 ticks. They do not in the open.
 - They wake at night, and when a creature that is no fox comes within 12 blocks. A player who
@@ -54,6 +60,11 @@ the pounce, and with `/data get`, `/attribute`, `/fillbiome`, roofs and berry bu
 | A player 17 blocks away | no | no |
 | A player who sneaks, 4 blocks away | no | no |
 | A wolf 6 blocks away | yes | yes |
+
+- It looks at who comes near for about 4 ticks before it runs. Of 104 foxes 14 ran within the
+  first three ticks, and of those that were left about half in each three ticks after that. Cats
+  and ocelots do without these ticks.
+- It runs with factor 1.6, and with 1.4 from a player within 7 blocks.
 
 - A young one trusts the players who fed its parents. It does not run from them, and goes for
   whoever strikes them, with a bite every 20 ticks.

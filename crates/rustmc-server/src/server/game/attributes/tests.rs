@@ -48,6 +48,15 @@ fn modifiers_count_in_three_ways() {
 }
 
 #[test]
+fn blows_reach_six_blocks_and_eight_in_creative() {
+    let mut all = Attributes::default();
+    assert_eq!(all.blow_reach(), 6.0);
+    let range = Attribute::EntityInteractionRange;
+    all.set_while(true, range, "a", CREATIVE_ENTITY_RANGE, Operation::Add);
+    assert_eq!(all.blow_reach(), 8.0);
+}
+
+#[test]
 fn values_stay_within_their_limits() {
     let mut all = Attributes::default();
     all.set(Attribute::Armor, modifier("a", 1.0e300, Operation::Add));

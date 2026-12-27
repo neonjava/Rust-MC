@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::Duration;
 
+use super::super::animals::AnimalKind;
 use super::super::falling::tests::test_game;
 use super::super::{Event, Game, Sender};
 use crate::net::identity::GameProfile;
@@ -112,4 +113,19 @@ fn permission_is_checked_again_when_the_answer_arrives() {
     game.handle(Event::ProfileLookedUp(answer));
     assert_eq!(game.access.read(|access| access.banned_uuid("Away")), None);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn summoned_mobs_look_south_with_their_heads_too() {
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    game.animal_types.set(AnimalKind::Fox, 1);
+    for _ in 0..8 {
+        game.run_command(Sender::Console, "summon fox 8 100 8");
+    }
+    assert_eq!(game.animals.len(), 8);
+    for fox in game.animals.values() {
+        assert_eq!((fox.yaw, fox.mind.look.head), (0.0, 0.0));
+    }
+    drop(game);
+    std::fs::remove_dir_all(dir).expect("clean up");
 }

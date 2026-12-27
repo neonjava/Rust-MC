@@ -63,8 +63,6 @@ pub(in crate::server::game) struct Vermin {
     calls_in: u32,
     /// Whether it just came out of a block.
     pub emerges: bool,
-    /// Whether it stands at its prey.
-    pub is_there: bool,
     /// For how many ticks an endermite has been there.
     age: Option<i32>,
 }
@@ -100,14 +98,6 @@ impl Vermin {
         if self.age.is_none() && self.calls_in == 0 && is_alarmed {
             self.calls_in = CALLS_AFTER;
         }
-    }
-
-    /// Whether it `stops` at its prey for the first time since it was out of reach. It
-    /// takes a new run-up then, so its second bite comes later than those after it.
-    pub fn arrives(&mut self, reaches: bool, stops: bool) -> bool {
-        let was_there = self.is_there;
-        self.is_there = reaches && (was_there || stops);
-        self.is_there && !was_there
     }
 
     /// One more tick of an endermite's life. Returns whether that was the last.

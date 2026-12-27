@@ -48,6 +48,9 @@ mod teleport;
 #[cfg(test)]
 mod tests;
 
+/// Where mobs from `/summon` look: south, unless told otherwise.
+const SUMMONED_YAW: f32 = 0.0;
+
 impl Game {
     /// Runs one parsed command; the text is the reply either way.
     pub(super) fn execute(&mut self, sender: Sender, command: Command) -> Outcome {
@@ -359,6 +362,10 @@ impl Game {
             let id = self
                 .spawn_animal(kind, pos, false, None)
                 .ok_or_else(|| format!("{} entity type is not registered", kind.display_name()))?;
+            if let Some(animal) = self.animals.get_mut(&id) {
+                animal.yaw = SUMMONED_YAW;
+                animal.mind.look = super::mobs::Look::along(SUMMONED_YAW);
+            }
             self.has_summoned(id);
             return Ok(format!("Summoned new {}", kind.display_name()));
         }
@@ -366,7 +373,7 @@ impl Game {
             if self.difficulty == super::combat::Difficulty::Peaceful {
                 return Err("Cannot summon hostile mobs in Peaceful difficulty".to_owned());
             }
-            self.spawn_monster(kind, pos)
+            self.spawn_monster_facing(kind, pos, SUMMONED_YAW)
                 .ok_or_else(|| format!("{} entity type is not registered", kind.display_name()))?;
             return Ok(format!("Summoned new {}", kind.display_name()));
         }

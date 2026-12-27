@@ -12,8 +12,7 @@ use super::goats::{Act, Goat, ticks};
 use super::pets::Errand;
 use crate::server::game::Game;
 use crate::server::game::movement::room::{Room, walls_in};
-use crate::server::game::paths::Walker;
-use crate::server::game::stride::kept;
+use crate::server::game::paths::{Aim, Walker};
 use crate::vanilla::random::RandomSource;
 
 /// How far to each side, up and down it looks, and how many places it considers.
@@ -92,7 +91,7 @@ impl Game {
         let from = animal.position;
         let walker = Walker {
             deepest: STEPS_DOWN,
-            ..animal.traveller(0.0).walker
+            ..animal.traveller(0.0, Aim::Exactly).walker
         };
         let places = self.out_of_reach(from, walker, RANGE, PLACES);
         for place in places {
@@ -180,8 +179,7 @@ impl Game {
         }
         vault.flies += 1;
         let [x, y, z] = vault.velocity;
-        // The step takes from it what the air would.
-        animal.velocity = [x / kept(false), y, z / kept(false)];
+        animal.velocity = [x, y, z];
         animal.on_ground = false;
         goat.act = Act::Jumps(vault);
         Some(Errand::STAYS)

@@ -19,7 +19,6 @@
 use super::game_rules::GameRule;
 use std::sync::Arc;
 
-use super::animals::ATTACK_REACH;
 use super::attributes::Attribute;
 use super::health::{Cause, takes_damage};
 use super::{Game, Player};
@@ -197,7 +196,7 @@ impl Game {
         let attacker_name = attacker.profile.name.clone();
         let attacker_pos = attacker.position;
         let eye = super::reach::eye_position(attacker_pos, attacker.sneaking);
-        let damage = attacker.blow_damage();
+        let (damage, reach) = (attacker.blow_damage(), attacker.blow_reach());
         if !self.game_rules.is_on(GameRule::Pvp) {
             return true;
         }
@@ -208,7 +207,7 @@ impl Game {
         let cy = eye[1].clamp(target.position[1], target.position[1] + 1.8);
         let cz = eye[2].clamp(target.position[2] - 0.3, target.position[2] + 0.3);
         let d2 = (eye[0] - cx).powi(2) + (eye[1] - cy).powi(2) + (eye[2] - cz).powi(2);
-        if d2 > ATTACK_REACH * ATTACK_REACH {
+        if d2 > reach * reach {
             return true;
         }
         let _ = self.damage_player_from_entity(

@@ -499,6 +499,14 @@ all eight kinds within 45 blocks of four players on a flat world at night, over 
 | Packets per second to one player | 6,901 | 2,112 |
 | Traffic per second to one player | 146 kB | 21 kB |
 
+Since 27 December 2026 they follow the official server more closely. 300 mobs of 15 kinds within
+20 blocks of one player on a flat world at midnight, release builds, 12 seconds each, two runs:
+
+| Processor time per tick | Before | Now |
+| --- | --- | --- |
+| The player is in Creative | 1.12 and 1.00 ms | 1.21 and 1.17 ms |
+| The player is in Survival and is hunted | 1.04 and 1.04 ms | 1.08 and 1.21 ms |
+
 ## Growing plants (23 December 2026)
 
 Processor time per tick of release builds on the development machine, 8 seconds each, two

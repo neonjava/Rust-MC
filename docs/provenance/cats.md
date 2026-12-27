@@ -20,7 +20,7 @@ They were summoned on a plateau of stone and followed by their packets, with `/d
 
 | | Official | RustMC |
 | --- | --- | --- |
-| Runs from players within, blocks to a side | 16 | 16 |
+| Runs from players within, blocks | 16 | 16 |
 | Pace, blocks a tick | 0.13 | 0.13 |
 | Pace if the player is nearer than 7 blocks | up to 0.57 | up to 0.52 |
 | Distance after 58 ticks of creeping to a fish 7 blocks away | 3.2 | 3.0 |

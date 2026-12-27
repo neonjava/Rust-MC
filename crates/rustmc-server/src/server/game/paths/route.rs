@@ -11,7 +11,7 @@
 
 use super::super::Game;
 use super::super::movement::room::Blocks;
-use super::{Cell, Found, Walker, beyond_reach, distance, find, still_stands};
+use super::{Cell, Found, Reach, Walker, beyond_reach, distance, find, still_stands};
 
 /// Places that all mobs together may look at in one tick.
 const PER_TICK: usize = 1_500;
@@ -24,11 +24,14 @@ const PLACES_PER_TICK: u64 = 10;
 /// How much longer it rests if it found no way to the end.
 const PATIENCE: u64 = 2;
 /// Ticks after which a mob that did not get to the next place is lost.
-const LOST: u64 = 40;
+const LOST: u64 = 80;
 /// The same in water and lava, where a block takes a slow mob twice as long.
 const LOST_IN_FLUID: u64 = 160;
 /// A goal that moved less than this is still the same.
 const SAME_GOAL: f64 = 1.0;
+/// The same for a mob that stands where its way ended: somebody who went on meanwhile is
+/// farther away than it wants to be.
+const STILL_THERE: f64 = 0.5;
 /// How near the height of a place counts as there.
 const REACHED_HEIGHT: f64 = 0.9;
 /// How far below a goal in the air its ground is looked for.
@@ -73,6 +76,8 @@ enum Course {
     Along([f64; 3]),
     /// The way is behind it, and nothing is between it and the goal.
     Straight,
+    /// Its way is behind it, and that was near enough.
+    There,
     /// It cannot get any nearer.
     Stuck,
 }
@@ -93,7 +98,7 @@ impl Route {
     }
 
     /// The place it goes to now from `position`, unless it is at the end. One
-    /// is reached when no more than `slack` is missing.
+    /// is reached when less than `slack` is missing along each axis, or when it is behind.
     fn ahead(
         &mut self,
         (position, in_fluid): ([f64; 3], bool),
@@ -103,7 +108,8 @@ impl Route {
         let lost = if in_fluid { LOST_IN_FLUID } else { LOST };
         while let Some(place) = self.places.get(self.next) {
             let [dx, dy, dz] = std::array::from_fn(|axis| place[axis] - position[axis]);
-            if dx.hypot(dz) >= slack || dy.abs() >= REACHED_HEIGHT {
+            let is_there = dx.abs().max(dz.abs()) < slack && dy.abs() < REACHED_HEIGHT;
+            if !is_there && !self.is_behind(*place, position) {
                 if tick.saturating_sub(self.last_reached) <= lost {
                     return Some(*place);
                 }
@@ -115,6 +121,16 @@ impl Route {
             self.last_reached = tick;
         }
         None
+    }
+
+    /// Whether who is at `position` got past `place`, for example in a leap: from there
+    /// it is nearer to the place that comes after it than from `place`, or than to `place`.
+    fn is_behind(&self, place: [f64; 3], position: [f64; 3]) -> bool {
+        self.places.get(self.next + 1).is_some_and(|after| {
+            let is_level = (place[1] - position[1]).abs() < REACHED_HEIGHT;
+            let left = distance(position, *after);
+            is_level && (left < distance(place, *after) || left < distance(position, place))
+        })
     }
 
     /// A way to `goal`, and the step along it, for tests that walk.
@@ -130,8 +146,22 @@ impl Route {
         in_fluid: bool,
         tick: u64,
     ) -> Option<[f64; 2]> {
-        let place = self.ahead((who.position, in_fluid), who.slack(), tick)?;
+        let place = self.ahead((who.position, in_fluid), who.walker.slack(), tick)?;
         Some(step_to(who.position, place, who.speed))
+    }
+
+    /// Whether it led to `goal` and is behind the mob.
+    pub fn has_led_to(&self, goal: [f64; 3]) -> bool {
+        self.is_over() && distance(self.goal, goal) <= STILL_THERE
+    }
+
+    /// Whether the mob was there already when it looked for a way.
+    pub fn leads_nowhere(&self) -> bool {
+        self.complete && self.places.is_empty()
+    }
+
+    fn is_over(&self) -> bool {
+        self.next >= self.places.len()
     }
 
     /// Something is in the way that was not there before.
@@ -202,21 +232,35 @@ impl Game {
         } = who;
         let tick = self.tick;
         let is_due = route.as_ref().is_none_or(|route| {
-            let over = route.next >= route.places.len() && !route.complete;
-            tick >= route.again && (over || distance(route.goal, goal) > SAME_GOAL)
+            let over = route.is_over();
+            let stands = over && who.aim == Aim::WHOLE_WAY;
+            let same = if stands { STILL_THERE } else { SAME_GOAL };
+            let is_new = distance(route.goal, goal) > same;
+            // Who got where it wanted to may look for a way to the next place at once.
+            let rested = tick >= route.again || over && route.complete;
+            rested && (over && !route.complete || is_new)
         });
         if is_due && can_turn && self.planner.has_time(tick) {
             let mut terrain = self.terrain();
             let ground = grounded(goal, &mut terrain);
             let limit = (range * PER_BLOCK) as usize;
-            let found = find(position, ground, walker, (range, limit), &mut terrain);
+            let stops = match who.aim {
+                Aim::Stroll { stops } => stops,
+                Aim::Exactly => 0,
+            };
+            let reach = Reach {
+                range,
+                limit,
+                stops,
+            };
+            let found = find(position, ground, walker, reach, &mut terrain);
             self.planner.used += found.looked_at.max(1);
             *route = Some(Route::new(found, goal, tick));
         }
         let body = (position, self.is_fluid_at(position));
         match route {
             None => Course::Stuck,
-            Some(route) => match route.ahead(body, who.slack(), tick) {
+            Some(route) => match route.ahead(body, who.walker.slack(), tick) {
                 Some(place) => {
                     if route.looked_at != Some(route.next) {
                         route.looked_at = Some(route.next);
@@ -227,11 +271,31 @@ impl Game {
                     }
                     Course::Along(place)
                 }
-                None if route.complete => Course::Straight,
+                None if route.complete => match who.aim {
+                    Aim::Exactly => Course::Straight,
+                    Aim::Stroll { .. } => Course::There,
+                },
                 None => Course::Stuck,
             },
         }
     }
+}
+
+/// How exactly somebody wants to get to its goal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::server::game) enum Aim {
+    /// To a place it picked by chance, or up to a foe: it is there where its way ends, so
+    /// many steps before the place at most, and stands.
+    Stroll { stops: u32 },
+    /// Up to somebody, or to the very place.
+    Exactly,
+}
+
+impl Aim {
+    /// That of most mobs that go for a walk.
+    pub const STROLL: Self = Self::Stroll { stops: 1 };
+    /// That of who goes all the way.
+    pub const WHOLE_WAY: Self = Self::Stroll { stops: 0 };
 }
 
 /// Someone who wants to get somewhere.
@@ -240,19 +304,12 @@ pub(in crate::server::game) struct Traveller {
     pub position: [f64; 3],
     pub on_ground: bool,
     pub walker: Walker,
+    pub aim: Aim,
     /// How far it looks for a way.
     pub range: f64,
     pub speed: f64,
     /// Whether it gets over walls where there is no way.
     pub climbs: bool,
-}
-
-impl Traveller {
-    /// How near a place it is there. One that is fast does not slow down for the
-    /// places on its way.
-    fn slack(&self) -> f64 {
-        self.walker.slack().max(self.speed)
-    }
 }
 
 /// What a traveller does in this tick.
@@ -262,7 +319,7 @@ pub(in crate::server::game) struct Step {
     pub by: [f64; 2],
     /// Whether it follows a way that was checked for dangers.
     pub is_checked: bool,
-    /// It cannot get any nearer.
+    /// It cannot get any nearer, or is near enough.
     pub is_stuck: bool,
 }
 
@@ -289,15 +346,20 @@ impl Game {
                 is_checked: true,
                 is_stuck: false,
             },
-            Course::Stuck if !who.climbs => Step {
-                by: [0.0; 2],
-                is_checked: true,
-                is_stuck: true,
-            },
-            Course::Straight | Course::Stuck => Step {
+            Course::Straight => Step {
                 by: to(goal),
                 is_checked: false,
                 is_stuck: false,
+            },
+            Course::Stuck if who.climbs => Step {
+                by: to(goal),
+                is_checked: false,
+                is_stuck: false,
+            },
+            Course::There | Course::Stuck => Step {
+                by: [0.0; 2],
+                is_checked: true,
+                is_stuck: true,
             },
         }
     }
@@ -345,6 +407,27 @@ mod tests {
         );
         assert_eq!(route.ahead(([2.4, 1.0, 0.5], false), 0.3, 101), None);
         assert!(route.complete);
+    }
+
+    #[test]
+    fn who_went_on_a_little_is_not_reached() {
+        let mut route = route(&[[8.5, 0.0, 0.5], [9.5, 0.0, 0.5]]);
+        assert!(!route.has_led_to([9.5, 0.0, 0.5]), "it is on its way");
+        route.next = 2;
+        assert!(route.has_led_to([9.9, 0.0, 0.5]));
+        assert!(!route.has_led_to([10.5, 0.0, 0.5]));
+    }
+
+    #[test]
+    fn a_mob_that_leapt_does_not_go_back() {
+        let places = [[1.5, 0.0, 0.5], [2.5, 0.0, 0.5], [3.5, 0.0, 0.5]];
+        let ahead = |position| route(&places).ahead((position, false), 0.3, 101);
+        assert_eq!(ahead([1.0, 0.0, 0.9]), Some(places[0]));
+        assert_eq!(ahead([1.9, 0.0, 0.9]), Some(places[1]));
+        assert_eq!(ahead([2.9, 0.0, 0.1]), Some(places[2]));
+        // Above or below them it did not get past them, and nothing comes after the last.
+        assert_eq!(ahead([2.9, 2.0, 0.1]), Some(places[0]));
+        assert_eq!(ahead([3.9, 0.0, 0.5]), Some(places[2]));
     }
 
     #[test]

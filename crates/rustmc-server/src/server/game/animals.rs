@@ -71,15 +71,15 @@ use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source};
 use super::mobs::{
-    Gaze, Look, Mind, STEP_VOLUME, Told, flight_from, knocked, pitch, show, turned, wander_off,
-    yaw_along,
+    Gaze, Habits, Look, Mind, STEP_VOLUME, Told, ahead, between, flight_from, knocked, pitch, show,
+    turned, yaw_along,
 };
+use super::paths::Aim;
 use super::reach::EYE_HEIGHT;
 use super::stride::{Legs, Stance, made_no_way};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
-use crate::java_wire::put_varint;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
@@ -96,9 +96,6 @@ pub const LOVE_DURATION_TICKS: u32 = 600;
 pub const BREED_COOLDOWN_TICKS: u32 = 6_000;
 /// Delay between death (`health <= 0`) and entity removal (1 second).
 pub const DEATH_REMOVE_TICKS: u32 = 20;
-/// How long an animal flees after a blow at least, and how much longer at most.
-const PANIC_TICKS: u32 = 40;
-const PANIC_RANGE_TICKS: u32 = 25;
 /// Ticks a pair spends on finding together before there is a young one.
 pub const MATE_COMPLETE_TICKS: u32 = 60;
 /// Minimum/range ticks between chicken egg lays (5..=10 minutes).
@@ -113,14 +110,13 @@ pub const BREED_SEARCH_RANGE: f64 = 12.0;
 const BREED_MATE_RANGE: f64 = 1.8;
 /// How near the two have to be when their time is over.
 const BREED_DONE_RANGE: f64 = 3.0;
-/// Maximum eye-to-animal distance for `INTERACT` and `ATTACK`.
+/// Maximum eye-to-animal distance for `INTERACT`.
 pub const INTERACT_REACH: f64 = 4.5;
-pub const ATTACK_REACH: f64 = 5.0;
 
+/// Ticks without a push between two legs of a flight, after the one in which it arrived.
+const FLIGHT_HALTS: u32 = 2;
 /// How near a place an animal is there.
 const REACHED: f64 = 0.35;
-/// How far animals see who they look at.
-const LOOK_RANGE: f64 = 6.0;
 /// The most a body turns in one tick, in degrees.
 pub(super) const BODY_TURN: f32 = 90.0;
 /// How hard a player's fist pushes a mob.
@@ -135,12 +131,10 @@ pub const ENTITY_EVENT_LOVE_HEARTS: u8 = 18;
 const PURRS_SELDOM: u32 = 4;
 /// One of how many rabbits that a player kills leaves a foot.
 const FEET_SELDOM: u32 = 10;
-/// In one of how many calls at night a fox screeches.
-const SCREECHES_SELDOM: u32 = 3;
+/// In one of how many calls at night, far from players, a fox screeches.
+const SCREECHES_SELDOM: u32 = 10;
 /// In one of how many calls a wolf pants or whines.
 const PANTS_SELDOM: u32 = 3;
-/// Ticks an animal is silent at least between two calls.
-const SILENCE: u32 = 120;
 /// How far a young animal sees grown ones, sideways and up, and how near it
 /// comes.
 const FAMILY_RANGE: [f64; 2] = [8.0, 4.0];
@@ -218,6 +212,7 @@ impl Game {
             exposure,
             shown: exposure,
             panic_ticks: 0,
+            halts: 0,
             dying_ticks: None,
             wander_target: None,
             route: None,
@@ -412,7 +407,7 @@ impl Game {
         let attacker_eid = player.entity_id;
         let attacker_pos = player.position;
         let eye = super::reach::eye_position(player.position, player.sneaking);
-        let damage = player.blow_damage();
+        let (damage, reach) = (player.blow_damage(), player.blow_reach());
 
         let Some(animal) = self.animals.get_mut(&entity_id) else {
             if !self.try_attack_monster(id, entity_id) {
@@ -422,7 +417,7 @@ impl Game {
         };
         if !animal.is_alive()
             || !animal.protection.lets_through(animal.softened(damage))
-            || animal.distance_sq_to_eye(eye) > ATTACK_REACH * ATTACK_REACH
+            || animal.distance_sq_to_eye(eye) > reach * reach
         {
             return Ok(());
         }
@@ -450,6 +445,10 @@ impl Game {
         let pos = animal.position;
         let grown = !animal.is_baby();
         if animal.protection.is_over() {
+            if animal.armadillo.is_some() {
+                // Blows throw it 1.15 blocks high and others 0.96, as if it did not fall before.
+                animal.velocity[1] = 0.0;
+            }
             animal.velocity = knocked(animal.velocity, from, pos, force);
         }
         self.note_blow(attacker, entity_id);
@@ -499,15 +498,17 @@ impl Game {
         match source {
             Source::Creature { .. } if fresh => {
                 // Wolves bite back.
-                if animal.wolf.is_none() && !rolls {
-                    animal.panic_ticks =
-                        PANIC_TICKS + self.random.next_int_bounded(PANIC_RANGE_TICKS);
+                if animal.wolf.is_some() {
+                    animal.halts = between(pack::TURNS_AFTER, &mut self.random);
+                } else if !rolls {
+                    animal.panic_ticks = between(animal.kind.panic(), &mut self.random);
+                    animal.halts = 0;
                 }
-                animal.on_ground = false;
                 animal.mind.jolted = true;
             }
             Source::World(hazard) if hazard.scares() => {
-                animal.panic_ticks = PANIC_TICKS + self.random.next_int_bounded(PANIC_RANGE_TICKS);
+                animal.panic_ticks = between(animal.kind.panic(), &mut self.random);
+                animal.halts = 0;
                 if let Some(armadillo) = &mut animal.armadillo {
                     armadillo.startle();
                 }
@@ -544,10 +545,7 @@ impl Game {
         }
 
         match source {
-            Source::Creature { id, from } if fresh => {
-                let hurt_yaw = (from[0] - pos[0]).atan2(pos[2] - from[2]).to_degrees() as f32;
-                self.broadcast_animal_damage(entity_id, id, hurt_yaw);
-            }
+            Source::Creature { id, .. } if fresh => self.broadcast_blow(entity_id, id),
             Source::World(hazard) if fresh => {
                 self.broadcast_world_damage(None, entity_id, hazard);
             }
@@ -569,6 +567,9 @@ impl Game {
         } else if fresh && !is_kept_off {
             let cry = if is_rolled_up { "hurt_reduced" } else { "hurt" };
             self.play_voice(pos, voice, cry);
+            if let Some(animal) = self.animals.get_mut(&entity_id) {
+                animal.mind.voice.hushes(kind.silence());
+            }
         }
         Some(killed)
     }
@@ -591,7 +592,6 @@ impl Game {
         for (speed, push) in animal.velocity.iter_mut().zip(push) {
             *speed += push;
         }
-        animal.on_ground = false;
         animal.mind.jolted = true;
         let source = Source::Creature {
             id: blast.source,
@@ -684,7 +684,12 @@ impl Game {
                 animal.mate_ticks = 0;
             }
             let voice = (animal.kind, animal.voice_type, animal.is_baby());
-            if animal.mind.voice.calls(SILENCE, &mut self.random) && !animal.is_rolled_up() {
+            if animal
+                .mind
+                .voice
+                .calls(animal.kind.silence(), &mut self.random)
+                && !animal.is_rolled_up()
+            {
                 let is_stray = |cat: &cats::Cat| cat.pet.owner.is_none();
                 let is_stray =
                     animal.kind == AnimalKind::Cat && animal.cat.as_ref().is_some_and(is_stray);
@@ -698,8 +703,10 @@ impl Game {
                     let pants = self.random.next_int_bounded(PANTS_SELDOM) == 0;
                     pack::call_of(wolf, animal.health, pants)
                 } else if let Some(fox) = &animal.fox {
-                    let screeches = self.random.next_int_bounded(SCREECHES_SELDOM) == 0;
-                    foxes::call_of(fox, screeches && self.sky_light() < foxes::DAY)
+                    let screeches = self.sky_light() < foxes::DAY
+                        && foxes::is_alone(animal.position, &people)
+                        && self.random.next_int_bounded(SCREECHES_SELDOM) == 0;
+                    foxes::call_of(fox, screeches)
                 } else {
                     "ambient"
                 };
@@ -722,16 +729,29 @@ impl Game {
             // The first of these that applies: flee, find a partner, follow
             // food, stay with the grown, eat grass, wander.
             let mut goal: Option<([f64; 3], Doing)> = None;
+            let mut aim = Aim::Exactly;
             let mut is_eating = false;
             // What it cannot take its eyes off.
             let mut watches = None;
-            if animal.panic_ticks > 0 {
-                let place = match animal.wander_target {
-                    Some(place) if !is_there(animal.position, place) => place,
-                    _ => flight_from(animal.position, &mut self.random),
-                };
-                animal.wander_target = Some(place);
-                goal = Some((level(animal.position, place), Doing::Flees));
+            // A rabbit that already runs from somebody runs on.
+            let runs = animal.rabbit.as_ref().is_some_and(rabbits::Rabbit::runs);
+            if animal.panic_ticks > 0 && !runs {
+                let rhythm = animal.kind.rhythm();
+                animal.mind.idle.walks(rhythm, &mut self.random);
+                animal.wander_target = animal
+                    .wander_target
+                    .filter(|place| !is_there(animal.position, *place));
+                if animal.wander_target.is_some() {
+                    animal.halts = FLIGHT_HALTS;
+                } else if animal.halts > 0 {
+                    // It stops for a moment at each turn.
+                    animal.halts -= 1;
+                } else {
+                    animal.wander_target = Some(flight_from(animal.position, &mut self.random));
+                }
+                let place = animal.wander_target;
+                goal = place.map(|place| (level(animal.position, place), Doing::Flees));
+                aim = animal.kind.stroll();
                 if animal.panic_ticks == 1 {
                     animal.wander_target = None;
                 }
@@ -749,7 +769,7 @@ impl Game {
                     self.goat_errand(&mut animal, is_busy)
                 })
             {
-                (goal, watches) = errand.parts();
+                (goal, watches, aim) = errand.parts();
                 animal.wander_target = None;
             } else if let Some((mate_id, mate_pos)) = (!animal.is_baby()
                 && animal.in_love_ticks > 0)
@@ -799,13 +819,18 @@ impl Game {
             } else if self.graze(&mut animal) {
                 is_eating = true;
             } else if let Some(place) = animal.wander_target {
+                let rhythm = animal.kind.rhythm();
+                animal.mind.idle.walks(rhythm, &mut self.random);
                 if is_there(animal.position, place) {
                     animal.wander_target = None;
                 } else {
-                    goal = Some((level(animal.position, place), Doing::Walks));
+                    goal = Some((level(animal.position, place), Doing::Strolls));
+                    aim = animal.kind.stroll();
                 }
-            } else {
-                animal.wander_target = wander_off(animal.position, &mut self.random);
+            } else if animal.on_ground || self.is_fluid_at(animal.position) {
+                let rhythm = animal.kind.rhythm();
+                let idle = &mut animal.mind.idle;
+                animal.wander_target = idle.wander_off(animal.position, rhythm, &mut self.random);
             }
 
             if !is_eating {
@@ -816,7 +841,7 @@ impl Game {
             // Whether the way it goes was already checked for dangers.
             let mut is_checked = false;
             if let Some((goal, does)) = goal {
-                let who = animal.traveller(animal.kind.pace(does));
+                let who = animal.traveller(animal.kind.pace(does), aim);
                 let step = self.step_towards(&mut animal.route, &who, goal);
                 (way, is_checked) = (step.by, step.is_checked);
                 if step.is_stuck {
@@ -834,25 +859,43 @@ impl Game {
                 way = [0.0; 2];
                 animal.wander_target = None;
             }
+            // It cannot steer in a leap, and its head goes back to where its body points.
+            let leaps = !animal.mind.steers();
+            if leaps {
+                way = [0.0; 2];
+            }
             let heading = yaw_along(way);
+            // A head follows where the body was.
+            let body = animal.yaw;
             if let Some(yaw) = heading {
                 animal.yaw = turned(animal.yaw, yaw, BODY_TURN);
+                way = ahead(way, animal.yaw);
             }
-            if let Some(place) = watches {
+            if leaps {
+                animal.mind.look.start(Gaze::Nothing, 0);
+            } else if let Some(place) = watches {
                 animal.mind.look.start(Gaze::Place(place), 1);
             }
             let [x, y, z] = animal.position;
             let eyes = [x, y + animal.eye_height(), z];
             let is_rolled_up = animal.is_rolled_up();
-            let head = (animal.yaw, &mut animal.pitch);
-            // The head of one that is rolled up is in its shell.
-            if !is_rolled_up {
-                self.look_around(
-                    &mut animal.mind,
-                    eyes,
-                    head,
-                    (LOOK_RANGE, heading.is_some()),
-                );
+            let head = (body, &mut animal.pitch);
+            // One that rolls up draws in its head.
+            if is_rolled_up {
+                animal.mind.look.start(Gaze::Nothing, 0);
+                self.look_around(&mut animal.mind, eyes, head, (Habits::BLIND, true));
+            } else {
+                let mut habits = animal.kind.habits();
+                if animal.panic_ticks > 0 && animal.kind == AnimalKind::Goat {
+                    // It only looks where it runs.
+                    habits = Habits::BLIND;
+                    animal.mind.look.start(Gaze::Nothing, 0);
+                }
+                let walks = heading.is_some() || leaps;
+                self.look_around(&mut animal.mind, eyes, head, (habits, walks));
+                if walks {
+                    animal.mind.look.keeps_near(animal.yaw, habits.neck);
+                }
             }
 
             let before = animal.position;
@@ -871,7 +914,7 @@ impl Game {
             if runs && made_no_way(before, &stance, way) {
                 self.run_into_wall(&mut animal);
             }
-            if animal.on_ground && animal.mind.voice.steps(dx.hypot(dz)) {
+            if animal.mind.voice.steps(dx.hypot(dz), animal.on_ground) {
                 heard.push((animal.position, voice, "step"));
             }
             let next = animal.chunk();
@@ -950,7 +993,7 @@ impl Game {
             velocity: animal.velocity,
             on_ground: animal.on_ground,
         };
-        let knocked = animal.protection.is_knocked();
+        let knocked = animal.protection.is_knocked() || animal.mind.leaps;
         if self.stride_in_world(&mut stance, legs, way, knocked)
             && made_no_way(before, &stance, way)
         {
@@ -974,6 +1017,7 @@ impl Game {
             velocity: animal.velocity,
             on_ground: animal.on_ground,
         } = stance;
+        animal.mind.has_stepped(animal.on_ground);
     }
 
     fn is_solid_support(&self, x: i32, y: i32, z: i32) -> bool {
@@ -1212,34 +1256,6 @@ impl Game {
         }
     }
 
-    fn broadcast_animal_damage(&self, entity_id: i32, attacker_eid: i32, hurt_yaw: f32) {
-        let mut dmg_body = Vec::new();
-        put_varint(entity_id as u32, &mut dmg_body);
-        put_varint(0, &mut dmg_body);
-        put_varint((attacker_eid + 1) as u32, &mut dmg_body);
-        put_varint((attacker_eid + 1) as u32, &mut dmg_body);
-        dmg_body.push(0);
-        let dmg = Arc::new(Packet {
-            id: clientbound::DAMAGE_EVENT,
-            body: dmg_body,
-        });
-
-        let mut hurt_body = Vec::new();
-        put_varint(entity_id as u32, &mut hurt_body);
-        hurt_body.extend(hurt_yaw.to_be_bytes());
-        let hurt = Arc::new(Packet {
-            id: clientbound::HURT_ANIMATION,
-            body: hurt_body,
-        });
-
-        for viewer in self.players.values() {
-            if viewer.seen.contains(&entity_id) {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&dmg)));
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&hurt)));
-            }
-        }
-    }
-
     /// Lets a voice be heard. Young animals and voice types without a sound of
     /// their own for `what` have the one of their kind.
     fn play_voice(&mut self, pos: [f64; 3], (kind, voice, young): Speaker, what: &str) {
@@ -1260,6 +1276,7 @@ impl Game {
         };
         let (volume, high) = match what {
             "step" => (STEP_VOLUME, 1.0),
+            "screech" => (foxes::SCREECH, pitch(young, &mut self.random)),
             "purr" => (nap::PURR + self.random.next_float() * nap::PURR_MORE, 1.0),
             _ => (kind.volume(), pitch(young, &mut self.random)),
         };

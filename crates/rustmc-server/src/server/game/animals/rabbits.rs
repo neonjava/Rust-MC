@@ -19,7 +19,7 @@ use crate::server::game::Game;
 use crate::server::game::game_rules::GameRule;
 use crate::server::game::harm::EVENT_BLOCK_BREAKS;
 use crate::server::game::mobs::{Feared, PACE, away_from};
-use crate::server::game::stride::{GLIDE, GRIP, kept};
+use crate::server::game::stride::{GLIDE, GRIP};
 use crate::storage::nbt::Tag;
 use crate::vanilla::random::RandomSource;
 
@@ -33,7 +33,7 @@ const KILLER: i32 = 99;
 const OWN_COAT_SELDOM: u32 = 20;
 
 /// How fast it leaves the ground, on a stroll and in all other cases.
-const LOW_HOP: f64 = 0.28;
+const LOW_HOP: f64 = 0.2832;
 const HOP: f64 = 0.383;
 /// What a hop adds to the push of its feet, in blocks a tick.
 const SPRING: f64 = 0.056;
@@ -74,8 +74,8 @@ type Pos = (i32, i32, i32);
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Rabbit {
     pub coat: i32,
-    /// Ticks since it landed.
-    rested: u32,
+    /// Ticks until it may hop again, since it landed.
+    rests: Option<u32>,
     pub(super) flees_to: Option<[f64; 2]>,
     /// Ticks until it wants a carrot, the one it goes for, and until when.
     sated: u32,
@@ -147,6 +147,11 @@ impl Rabbit {
         tags.insert(SATED.to_owned(), Tag::Int(self.sated as i32));
     }
 
+    /// Whether it is on its way away from somebody.
+    pub fn runs(&self) -> bool {
+        self.flees_to.is_some()
+    }
+
     /// The way it pushes itself when it wants to go along `way`, and how fast it leaves
     /// the ground if it hops now.
     fn hop(&mut self, on_ground: bool, way: [f64; 2]) -> ([f64; 2], Option<f64>) {
@@ -154,16 +159,18 @@ impl Rabbit {
         let is_still = pace < f64::EPSILON;
         let along = |push: f64| way.map(|part| part / pace * push);
         if !on_ground {
-            self.rested = 0;
+            self.rests = None;
             let push = IN_AIR * (pace / PACE).sqrt() / GLIDE;
             return (if is_still { [0.0; 2] } else { along(push) }, None);
         }
+        // It makes up its mind when it lands.
         let rest = if pace > FLIGHT { SHORT_REST } else { REST };
-        if is_still || self.rested < rest {
-            self.rested = self.rested.saturating_add(1);
+        let left = self.rests.get_or_insert(rest);
+        if is_still || *left > 0 {
+            *left = left.saturating_sub(1);
             return ([0.0; 2], None);
         }
-        self.rested = 0;
+        self.rests = None;
         let up = if pace < STROLL { LOW_HOP } else { HOP };
         (along(pace + SPRING / GRIP), Some(up))
     }
@@ -325,25 +332,19 @@ impl Game {
     pub(super) fn hop_along(&mut self, animal: &mut Animal, way: [f64; 2]) {
         let is_wet = self.is_fluid_at(animal.position);
         let is_knocked = animal.protection.is_knocked();
-        let had_ground = animal.on_ground;
         let Some(rabbit) = animal.rabbit.as_mut().filter(|_| !is_wet && !is_knocked) else {
             self.step_animal_physics(animal, way);
             return;
         };
-        let (push, up) = rabbit.hop(had_ground, way);
+        let (push, up) = rabbit.hop(animal.on_ground, way);
         if let Some(up) = up {
             animal.velocity[1] = up;
+            animal.mind.jolted = true;
             self.broadcast_animal_event(animal.entity_id, EVENT_HOPS);
             let high = ((self.random.next_float() - self.random.next_float()) * 0.2 + 1.0) * 0.8;
             self.play_animal_sound(animal.position, "minecraft:entity.rabbit.jump", 1.0, high);
         }
         self.step_animal_physics(animal, push);
-        // What it keeps of its speed goes by where the tick began.
-        if had_ground != animal.on_ground {
-            for axis in [0, 2] {
-                animal.velocity[axis] *= kept(had_ground) / kept(animal.on_ground);
-            }
-        }
     }
 }
 

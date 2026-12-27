@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Cats, ocelots, foxes, wolves, goats, rabbits and phantoms were watched again beside the official server, 16 of each while they stand, flee, are struck and hunt, and now behave as there. With them all mobs changed:
+  - Blows throw mobs as far as on the official server; before, those that stood still flew too far.
+  - Blows reach mobs up to 6 blocks away, and 8 in Creative, as on the official server.
+  - Heads turn back to the body when a mob stops, and mobs that turn round take their first step to the side.
+  - Foxes look at a stranger for a moment before they run, sit as long as on the official server, and screech only when nobody is near.
+  - Zombies, endermen, silverfish and endermites hunt in rounds of one second, so that a step aside gets you out of their way for a moment. Wolves and spiders stay with you in their own ways.
+  - Steps are heard in the right places, and mobs are silent for a while after a blow.
 - Mobs in water: zombies and skeletons sink and walk on the ground, other mobs paddle at the surface and climb out over a low bank, all swim as slowly as on the official server, and streams carry them away, so farms that wash mobs along work. Lava is thicker than water.
 - Lightning strikes in thunderstorms, as often as on the official server. It hurts whoever is near, lights fires, charges creepers, whose explosion is then twice as strong, and cleans copper. Lightning rods within 128 blocks draw it, and players, animals and monsters in the open do too. `/summon lightning_bolt` works.
 - Fire is alive: it gets older, spreads to wood, wool, leaves and plants, burns them away and goes out, as fast as on the official server. It lasts on netherrack and magma, and rain puts it out. Lava lights wood near it. The game rule `fire_spread_radius_around_player` limits or stops it.

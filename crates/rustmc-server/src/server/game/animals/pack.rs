@@ -4,7 +4,7 @@
 //! Why: hitting one wild wolf brings the whole pack, and a tame one stands up for its
 //! owner. That is why players keep them, and why they leave wild ones alone.
 //! Done: anger and how long it lasts, the pack, fights for the owner, hunting sheep,
-//! rabbits, foxes and skeletons, the leap.
+//! rabbits, foxes and skeletons, the leap, and how they stay with a foe who steps aside.
 //! TODO: young turtles, which wolves hunt as well.
 //!
 //! Sources: wild and tame wolves that were struck, whose owner fought and was struck, on
@@ -16,7 +16,7 @@ use super::wolves::Wolf;
 use super::{Animal, AnimalKind};
 use crate::server::game::Game;
 use crate::server::game::combat::Difficulty;
-use crate::server::game::mobs::{Feared, Foe, FoeBody, Gaze, leap_towards};
+use crate::server::game::mobs::{Feared, Foe, FoeBody, Gaze, Manner, Turn, leap_towards};
 use crate::server::game::monsters::MonsterKind;
 
 /// How far a wolf calls the others of its pack: to the sides, and up and down.
@@ -40,6 +40,11 @@ const REACH: f64 = 0.83;
 const DAMAGE: f32 = 4.0;
 const PUSH: f64 = 0.4;
 const BITES_EVERY: u32 = 20;
+/// Ticks from a blow until it walks back at whoever struck it, at least and at most. It may
+/// leap before that.
+pub(super) const TURNS_AFTER: [u32; 2] = [11, 26];
+/// Ticks until one that a leap took to its foe looks whether it can come nearer.
+const STEPS_UP_AFTER: u32 = 6;
 
 /// How near its owner it comes when it follows.
 const FOLLOWS_TO: f64 = 2.0;
@@ -213,7 +218,18 @@ impl Game {
                 Some(body) if distance(body.feet, animal.position) <= SEES => {
                     self.stay_angry(wolf, foe);
                     let whom = (foe, body, DAMAGE);
-                    return Some(self.fight(&mut wolf.bites_in, animal, whom, Doing::Walks));
+                    // One that was struck, or leapt right up to its foe, waits. Until then it
+                    // may leap, but does not look at its foe.
+                    let is_struck = animal.halts > 0;
+                    let turn = self.keeps_up(animal, body.feet);
+                    let does = (turn != Turn::Rests).then_some(Doing::Walks);
+                    let does = (does, is_struck || turn == Turn::Goes);
+                    let errand = self.fight(&mut wolf.bites_in, animal, whom, does);
+                    return Some(if is_struck {
+                        errand.unwatched()
+                    } else {
+                        errand
+                    });
                 }
                 // It waits for a player whom it is angry with, and forgets the rest.
                 Some(_) if wolf.angry_until.is_none() => wolf.foe = None,
@@ -223,6 +239,30 @@ impl Game {
         let owner = wolf.pet.owner?;
         let owner = people.iter().find(|person| person.uuid == owner)?;
         self.follow(&mut wolf.pet, animal, owner.feet, FOLLOWS_TO)
+    }
+
+    /// Whether a wolf goes on towards its foe at `feet`. Not when it just was struck, nor for
+    /// a while once it was there.
+    fn keeps_up(&mut self, animal: &mut Animal, feet: [f64; 3]) -> Turn {
+        if animal.halts > 0 {
+            animal.halts -= 1;
+            return Turn::Rests;
+        }
+        if let Some(route) = animal.route.as_ref().filter(|route| route.has_led_to(feet)) {
+            if route.leads_nowhere() {
+                animal.route = None;
+                animal.halts = STEPS_UP_AFTER;
+                return Turn::Rests;
+            }
+            animal.mind.pursuit.ends(feet, &mut self.random);
+        }
+        let hunt = &mut animal.mind.pursuit;
+        let turn = hunt.turn(Manner::Stands, feet, &mut self.random);
+        if turn == Turn::SetsOff {
+            // The old way ended here, also if its foe is where it was.
+            animal.route = None;
+        }
+        turn
     }
 
     /// Renews the anger of a wolf that sees its foe. Hunting makes it not angry.
@@ -252,13 +292,13 @@ impl Game {
     }
 
     /// Goes at a foe, leaps and bites for `damage`, if there are no more ticks until it
-    /// can.
+    /// can. It goes on as `does` says, and may leap if `leaps`.
     pub(super) fn fight(
         &mut self,
         bites_in: &mut u32,
         animal: &mut Animal,
         (foe, body, damage): (Foe, FoeBody, f32),
-        does: Doing,
+        (does, leaps): (Option<Doing>, bool),
     ) -> Errand {
         let (half_width, height) = animal.bounds();
         let gap = half_width + body.half_width + REACH;
@@ -267,7 +307,7 @@ impl Game {
         let reaches = dx.abs() <= gap && dz.abs() <= gap && is_level;
         let [x, y, z] = body.feet;
         let face = [x, y + body.height * 0.85, z];
-        if reaches && *bites_in == 0 {
+        if reaches && *bites_in == 0 && !animal.mind.leaps {
             let [x, y, z] = animal.position;
             if self.is_line_free([x, y + animal.eye_height(), z], face) {
                 *bites_in = BITES_EVERY;
@@ -278,7 +318,8 @@ impl Game {
                 self.bite(foe, damage, who);
             }
         }
-        if animal.on_ground
+        if leaps
+            && animal.on_ground
             && let Some(leap) = leap_towards(
                 animal.position,
                 animal.velocity,
@@ -287,11 +328,10 @@ impl Game {
             )
         {
             animal.velocity = leap;
-            animal.on_ground = false;
             animal.mind.jolted = true;
+            animal.mind.leaps = true;
         }
-        let is_there = dx.hypot(dz) <= half_width + body.half_width;
-        Errand::at(body.feet, face, (!is_there).then_some(does))
+        Errand::at(body.feet, face, does).until_the_way_ends()
     }
 
     /// The nearest sheep, rabbit, fox or skeleton in sight, once in a while. Tame wolves only

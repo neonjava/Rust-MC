@@ -13,7 +13,6 @@ use super::species::Doing;
 use super::{Animal, AnimalKind};
 use crate::server::game::Game;
 use crate::server::game::mobs::{Foe, FoeBody};
-use crate::server::game::stride::kept;
 
 /// In one of how many ticks it looks for prey, how far, and at how many of them.
 const LOOKS_SELDOM: u32 = 10;
@@ -61,12 +60,6 @@ impl Game {
             return None;
         };
         *ticks += 1;
-        if *ticks == 1 {
-            // The ground it left still held it.
-            for axis in [0, 2] {
-                animal.velocity[axis] *= kept(true) / kept(false);
-            }
-        }
         if !animal.on_ground && *ticks < LONGEST_LEAP {
             return Some(Errand::STAYS);
         }
@@ -117,13 +110,12 @@ impl Game {
         let [x, y, z] = body.feet;
         let face = [x, y + body.height / 2.0, z];
         let errand = match stage {
-            Stage::Stalks => Errand::at(body.feet, face, Some(Doing::Bolts)),
+            Stage::Stalks => Errand::at(body.feet, face, Some(Doing::Stalks)),
             Stage::Crouches(_) => Errand::at(body.feet, face, None),
             Stage::Leaps(_) => {
                 let [dx, dz] = [0, 2].map(|axis| body.feet[axis] - animal.position[axis]);
-                let ahead = LEAPS_AHEAD / kept(false) / dx.hypot(dz).max(f64::EPSILON);
+                let ahead = LEAPS_AHEAD / dx.hypot(dz).max(f64::EPSILON);
                 animal.velocity = [dx * ahead, LEAPS_UP, dz * ahead];
-                animal.on_ground = false;
                 animal.mind.jolted = true;
                 Errand::STAYS
             }
@@ -169,7 +161,7 @@ impl Game {
             &mut fox.bites_in,
             animal,
             (foe, body, DAMAGE),
-            Doing::Follows,
+            (Some(Doing::Follows), true),
         );
         if fox.bites_in > bites {
             let voice = (animal.kind, animal.voice_type, false);

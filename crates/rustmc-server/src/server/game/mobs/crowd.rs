@@ -16,7 +16,6 @@ use super::super::Game;
 use super::super::harm::Hazard;
 use super::super::harm::mobs::Source;
 use super::super::health::takes_damage;
-use super::super::stride::kept;
 use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
 
@@ -190,17 +189,15 @@ impl Game {
             }
         }
         for (id, [x, z]) in pushes(&cells) {
-            let (velocity, on_ground) = match self.animals.get_mut(&id) {
-                Some(animal) => (&mut animal.velocity, animal.on_ground),
+            let velocity = match self.animals.get_mut(&id) {
+                Some(animal) => &mut animal.velocity,
                 None => match self.monsters.get_mut(&id) {
-                    Some(mob) => (&mut mob.velocity, mob.on_ground),
+                    Some(mob) => &mut mob.velocity,
                     None => continue,
                 },
             };
-            // Its next stride slows it down first, which a push does not feel.
-            let kept = kept(on_ground);
-            velocity[0] += x / kept;
-            velocity[2] += z / kept;
+            velocity[0] += x;
+            velocity[2] += z;
         }
         self.hurt_the_squeezed(&cells);
     }

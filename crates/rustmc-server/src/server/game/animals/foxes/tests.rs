@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::server::game::animals::cats::tests::{FEET, end, person, with_one};
+use crate::server::game::mobs::Gaze;
 
 const HERE: [f64; 3] = [24.5, FEET, 24.5];
 const FRIEND: [u8; 16] = [9; 16];
@@ -79,8 +80,55 @@ fn it_sits_now_and_then_and_wakes_under_the_open_sky() {
     for _ in 0..4_000 {
         act(&mut game, &mut animal, &[], 1);
         sat += u32::from(fox(&mut animal).flags() == FLAG_SITS);
+        // It gets up to go for a walk, which is short here.
+        if animal.wander_target.take().is_some() {
+            assert_eq!(fox(&mut animal).rest, Rest::Up);
+        }
     }
-    assert!((2_400..3_800).contains(&sat), "{sat}");
+    assert!((1_300..2_700).contains(&sat), "{sat}");
+    end(game, dir);
+}
+
+#[test]
+fn it_gets_up_to_look_at_a_player() {
+    let (mut game, dir, mut animal) = with_fox();
+    fox(&mut animal).rest = Rest::Sits(LOOK);
+    let somewhere = Gaze::Direction(90.0);
+    animal.mind.look.start(somewhere, LOOK);
+    act(&mut game, &mut animal, &[], 1);
+    assert!(fox(&mut animal).rest != Rest::Up || animal.wander_target.is_some());
+    fox(&mut animal).rest = Rest::Sits(LOOK);
+    animal.mind.look.start(Gaze::Player(1), LOOK);
+    act(&mut game, &mut animal, &[], 1);
+    assert_eq!(fox(&mut animal).rest, Rest::Up);
+    end(game, dir);
+}
+
+#[test]
+fn it_only_screeches_far_from_players() {
+    let near = person(HERE[0] + 15.0, true);
+    assert!(!is_alone(HERE, std::slice::from_ref(&near)));
+    let far = person(HERE[0] + 17.0, false);
+    assert!(is_alone(HERE, &[far]) && is_alone(HERE, &[]));
+}
+
+#[test]
+fn it_looks_at_a_stranger_before_it_runs() {
+    let (mut game, dir, mut animal) = with_fox();
+    let stranger = person(HERE[0] + 5.0, false);
+    let nobody = Feared::default();
+    let mut soonest = u32::MAX;
+    for _ in 0..200 {
+        fox(&mut animal).flees_to = None;
+        game.fox_errand(&mut animal, &[], &nobody);
+        let mut ticks = 1..;
+        let ran = ticks.find(|_| {
+            game.fox_errand(&mut animal, std::slice::from_ref(&stranger), &nobody);
+            fox(&mut animal).flees_to.is_some()
+        });
+        soonest = soonest.min(ran.expect("a tick"));
+    }
+    assert_eq!(soonest, HESITATES + 1);
     end(game, dir);
 }
 
@@ -94,8 +142,11 @@ fn it_runs_from_strangers_who_do_not_sneak_and_from_wolves() {
             wolves.add([HERE[0] + away, FEET, HERE[2]]);
         }
         let people = std::slice::from_ref(player);
-        game.fox_errand(&mut animal, people, &wolves);
-        fox(&mut animal).flees_to.is_some()
+        // It hesitates for some ticks.
+        (0..100).any(|_| {
+            game.fox_errand(&mut animal, people, &wolves);
+            fox(&mut animal).flees_to.is_some()
+        })
     };
     let far = person(HERE[0] + 17.0, false);
     let mut stranger = person(HERE[0] + 14.0, false);
@@ -109,8 +160,10 @@ fn it_runs_from_strangers_who_do_not_sneak_and_from_wolves() {
     fox(&mut animal).trusted.push(FRIEND);
     let is_free = Feared::default();
     fox(&mut animal).flees_to = None;
-    game.fox_errand(&mut animal, &[friend], &is_free);
-    assert_eq!(fox(&mut animal).flees_to, None);
+    for _ in 0..100 {
+        game.fox_errand(&mut animal, std::slice::from_ref(&friend), &is_free);
+        assert_eq!(fox(&mut animal).flees_to, None);
+    }
     end(game, dir);
 }
 
@@ -252,7 +305,7 @@ fn one_that_runs_into_a_wall_looks_for_another_way() {
     for (z, up) in (22..28).flat_map(|z| (0..2).map(move |up| (z, up))) {
         put(&mut game, (25, y + up, z), "minecraft:stone");
     }
-    animal.position[0] = 24.69;
+    animal.position[0] = 24.699;
     fox(&mut animal).flees_to = Some([30.5, 24.5]);
     game.step_animal_physics(&mut animal, [0.3, 0.0]);
     assert_eq!(fox(&mut animal).flees_to, None);

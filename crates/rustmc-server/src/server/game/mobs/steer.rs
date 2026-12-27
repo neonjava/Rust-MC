@@ -3,7 +3,8 @@
 //! Why: each kind has a pace of its own, by which players judge whether they can
 //! outrun it.
 //! Done: the pace from the speed attribute of a kind and what it is doing; the
-//! direction of the body; the flight from a blow; leaps.
+//! direction of the body and the feet that follow it; the flight from a blow; leaps.
+//! TODO: nothing known.
 //!
 //! Sources: `movement_speed` of each kind from minecraft.wiki; all fourteen paces
 //! measured on the official 26.3 server fit `speed`, and the height of the
@@ -50,6 +51,13 @@ pub(in crate::server::game) fn yaw_along([x, z]: [f64; 2]) -> Option<f32> {
     (x.hypot(z) > STANDS).then(|| (-x).atan2(z).to_degrees() as f32)
 }
 
+/// Where a mob that wants to go along `way` goes while its body points to `yaw`: feet only
+/// walk ahead, so one that turns round takes its first step to the side.
+pub(in crate::server::game) fn ahead(way: [f64; 2], yaw: f32) -> [f64; 2] {
+    let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
+    [-sin, cos].map(|part| part * way[0].hypot(way[1]))
+}
+
 /// The speed of a mob at `at` after a blow from `from` with this `force`.
 pub(in crate::server::game) fn knocked(
     velocity: [f64; 3],
@@ -92,6 +100,16 @@ pub(in crate::server::game) fn leap_towards(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_turns_round_steps_to_the_side_first() {
+        let back = [0.0, -0.2];
+        let half = turned(0.0, yaw_along(back).expect("a yaw"), 90.0);
+        let [x, z] = ahead(back, half);
+        assert!((x.abs() - 0.2).abs() < 1e-9 && z.abs() < 1e-9, "{x} {z}");
+        let [x, z] = ahead(back, turned(half, 180.0, 90.0));
+        assert!(x.abs() < 1e-6 && (z + 0.2).abs() < 1e-9, "{x} {z}");
+    }
 
     #[test]
     fn the_measured_paces() {

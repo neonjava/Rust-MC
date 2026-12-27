@@ -210,13 +210,3 @@ fn endermites_live_for_two_minutes_unless_they_have_to_stay() {
     let mut fish = Vermin::of(MonsterKind::Silverfish, &tags).expect("vermin");
     assert!(!fish.grows_old());
 }
-
-#[test]
-fn it_takes_a_new_run_up_once_when_it_arrives() {
-    let mut vermin = Vermin::default();
-    assert!(!vermin.arrives(true, false));
-    assert!(vermin.arrives(true, true));
-    assert!(!vermin.arrives(true, true));
-    assert!(!vermin.arrives(false, false));
-    assert!(vermin.arrives(true, true));
-}

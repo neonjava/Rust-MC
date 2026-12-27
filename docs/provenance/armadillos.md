@@ -68,5 +68,3 @@ health and `scute_time` were kept, as was one more from RustMC.
 - Players who ride count as danger, and armadillos on a leash do not roll up; RustMC has
   neither yet.
 - The advancement for brushing one.
-- Blows throw them too far, as they do all mobs that stand still (issue 350). A blow that rolls
-  one up also throws it 1.15 blocks high instead of 0.94.

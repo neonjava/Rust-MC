@@ -11,29 +11,35 @@
 
 use std::collections::HashMap;
 
+use super::wander::around;
 use crate::vanilla::random::RandomSource;
 
 /// How far away the next place is at most, along each axis.
-const FAR: f64 = 16.0;
-/// How often it looks for one in a tick.
+const FAR: u32 = 16;
+/// In one of how many ticks it finds one.
+const FINDS_SELDOM: u32 = 6;
+/// How often it looks for one in such a tick.
 const TRIES: usize = 10;
 /// Nearer than this it runs as fast as it can.
 pub(in crate::server::game) const CLOSE: f64 = 7.0;
 /// The width of a square of `Feared`.
 const SQUARE: f64 = 16.0;
 
-/// Where a mob at `position` runs that is afraid of somebody at `feared`.
+/// Where a mob at `position` runs that is afraid of somebody at `feared`, once it made up
+/// its mind.
 pub(in crate::server::game) fn away_from(
     position: [f64; 3],
     feared: [f64; 3],
     random: &mut RandomSource,
 ) -> Option<[f64; 2]> {
+    if random.next_int_bounded(FINDS_SELDOM) != 0 {
+        return None;
+    }
     let [x, _, z] = position;
     let far = |x: f64, z: f64| (x - feared[0]).hypot(z - feared[2]);
     let now = far(x, z);
     (0..TRIES).find_map(|_| {
-        let mut near = |at: f64| (at + (random.next_double() * 2.0 - 1.0) * FAR).floor() + 0.5;
-        let place = [near(x), near(z)];
+        let place = around(position, FAR, random);
         let along = (place[0] - x) * (x - feared[0]) + (place[1] - z) * (z - feared[2]);
         (along >= 0.0 && far(place[0], place[1]) > now).then_some(place)
     })
@@ -84,10 +90,14 @@ mod tests {
     fn whoever_flees_ends_up_farther_away() {
         let mut random = RandomSource::from_world_seed(4);
         let (here, cat) = ([3.0, 70.0, 0.0], [0.0, 70.0, 0.0]);
-        for _ in 0..500 {
-            let [x, z] = away_from(here, cat, &mut random).expect("a place");
+        let places: Vec<_> = (0..3_000)
+            .filter_map(|_| away_from(here, cat, &mut random))
+            .collect();
+        assert!((420..580).contains(&places.len()), "{}", places.len());
+        for [x, z] in places {
             assert!(x.hypot(z) > 3.0 && x >= 2.5, "{x} {z}");
-            assert!((x - 3.0).abs() <= FAR + 0.5 && z.abs() <= FAR + 0.5);
+            let far = f64::from(FAR) + 0.5;
+            assert!((x - 3.0).abs() <= far && z.abs() <= far);
         }
     }
 

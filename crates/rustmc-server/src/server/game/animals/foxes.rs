@@ -1,7 +1,7 @@
 //! Foxes: coats, the item in the mouth, rest, fear, berries, and trust.
 //!
 //! Why: a fox lives from what it finds, so it carries things around, sleeps through the
-//! day under a roof, and runs from everybody but those who bred it.
+//! day under a roof, and runs from everybody but those who bred it, after a short look.
 //! Done: coats and mouths of new ones, picking up and eating, sitting and sleeping, whom
 //! they run from and who wakes them, sweet berries, trust and fights for a friend, files.
 //! How they hunt is in `pounce`.
@@ -27,7 +27,7 @@ use crate::server::game::appearance::set_equipment_packet;
 use crate::server::game::drops::ITEM_HALF_SIZE;
 use crate::server::game::entity_files::Kept;
 use crate::server::game::game_rules::GameRule;
-use crate::server::game::mobs::{Feared, Foe, away_from};
+use crate::server::game::mobs::{CLOSE, Feared, Foe, away_from};
 use crate::storage::items::{read_stack, stack_tag};
 use crate::storage::nbt::Tag;
 use crate::vanilla::random::RandomSource;
@@ -75,8 +75,9 @@ const CHEWS_FROM: u32 = 560;
 const CHEWS_SELDOM: u32 = 10;
 const EVENT_CHEWS: u8 = 45;
 
-/// In one of how many ticks it sits down, for how many looks around, and their ticks.
-const SITS_SELDOM: u32 = 50;
+/// In one of how many ticks it sits down, for how many looks around, and their ticks. It
+/// gets up before that when it sets off or looks at a player.
+const SITS_SELDOM: u32 = 100;
 const LOOKS: u32 = 2;
 const LOOKS_MORE: u32 = 3;
 const LOOK: u32 = 80;
@@ -95,6 +96,11 @@ const MINDS_EVERY: u64 = 4;
 const WAKES: [f64; 2] = [12.0, 6.0];
 const FEARS_WOLVES: [f64; 2] = [8.0, 4.0];
 const FEARS_PLAYERS: f64 = 16.0;
+/// Ticks for which it looks at who comes near before it thinks of running.
+const HESITATES: u32 = 4;
+/// It does not screech with a player this near, and is heard far away when it does.
+const QUIET_NEAR_PLAYERS: f64 = 16.0;
+pub(super) const SCREECH: f32 = 2.0;
 
 /// How far it sees items, and in one of how many ticks it looks.
 const SEES_ITEMS: f64 = 8.0;
@@ -154,6 +160,8 @@ pub(super) struct Fox {
     rest: Rest,
     drowsy_for: u32,
     pub(super) flees_to: Option<[f64; 2]>,
+    /// Ticks since it noticed somebody it fears and does not run from yet.
+    noticed_for: u32,
     /// Who struck a friend, and ticks until it can bite.
     pub foe: Option<Foe>,
     pub bites_in: u32,
@@ -199,6 +207,13 @@ fn is_snowy(biome: &str) -> bool {
 fn is_near(position: [f64; 3], other: [f64; 3], range: [f64; 2]) -> bool {
     let [dx, dy, dz] = [0, 1, 2].map(|axis| (other[axis] - position[axis]).abs());
     dx <= range[0] && dz <= range[0] && dy <= range[1]
+}
+
+/// Whether no player is near enough to a fox at `here` to keep it from screeching.
+pub(super) fn is_alone(here: [f64; 3], people: &[Person]) -> bool {
+    !people
+        .iter()
+        .any(|person| is_near(here, person.feet, [QUIET_NEAR_PLAYERS; 2]))
 }
 
 /// What a fox says when it is not hurt.
@@ -496,10 +511,15 @@ impl Game {
             let feared = player
                 .map(|(person, _)| person.feet)
                 .or_else(|| wolves.nearest(here, FEARS_WOLVES));
+            fox.noticed_for = feared.map_or(0, |_| fox.noticed_for.saturating_add(1));
+            let feared = feared.filter(|_| fox.noticed_for > HESITATES || fox.flees_to.is_some());
             fox.flees_to = feared.and_then(|feared| away_from(here, feared, &mut self.random));
         }
         let [x, z] = fox.flees_to?;
-        Some(Errand::along([x, here[1], z], Doing::Shies))
+        let is_close =
+            nearest(people, here, |person| person.is_feared).is_some_and(|(_, away)| away < CLOSE);
+        let does = if is_close { Doing::Bolts } else { Doing::Shies };
+        Some(Errand::along([x, here[1], z], does))
     }
 
     /// Whether nobody is near a fox at `here` who would wake it.
@@ -529,7 +549,7 @@ impl Game {
     }
 
     /// Lets it sit down, look around, get up and fall asleep.
-    fn rest(&mut self, fox: &mut Fox, animal: &Animal, people: &[Person], minds: bool) {
+    fn rest(&mut self, fox: &mut Fox, animal: &mut Animal, people: &[Person], minds: bool) {
         if fox.drowsy_for == 0 {
             fox.drowsy_for = 1 + self.random.next_int_bounded(DROWSY);
         }
@@ -539,8 +559,17 @@ impl Game {
             fox.rest = Rest::Sleeps;
             return;
         }
+        if animal.mind.look.is_at_player() {
+            fox.rest = Rest::Up;
+            return;
+        }
+        if fox.rest != Rest::Up {
+            let rhythm = animal.kind.rhythm();
+            let idle = &mut animal.mind.idle;
+            animal.wander_target = idle.wander_off(animal.position, rhythm, &mut self.random);
+        }
         fox.rest = match fox.rest {
-            Rest::Sits(left) if left > 1 => Rest::Sits(left - 1),
+            Rest::Sits(left) if left > 1 && animal.wander_target.is_none() => Rest::Sits(left - 1),
             Rest::Up
                 if animal.on_ground
                     && animal.wander_target.is_none()

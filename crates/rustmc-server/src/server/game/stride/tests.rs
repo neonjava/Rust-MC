@@ -260,7 +260,7 @@ fn a_stream_takes_a_mob_along_as_fast_as_on_the_official_server() {
 fn a_swimming_mob_gets_out_over_a_low_bank_only() {
     let floor = [[2, 0, 0], [2, 1, 0], [3, 0, 0], [3, 1, 0]].map(|at| (at, "stone"));
     for (top, gets_out) in [(17.0 / 9.0, true), (8.0 / 9.0, false)] {
-        let mut mob = at([0.5, 1.0, 0.5]);
+        let mut mob = at([0.5, 0.0, 0.5]);
         for tick in 0..200 {
             let wet = water(mob.position[1], top, [0.0; 2]).map(|wet| Wet {
                 paddles: wet.is_deep() && tick % 5 > 0,
@@ -285,4 +285,22 @@ fn who_is_in_a_block_gets_out_of_it() {
     let mut cow = at([0.5, 0.0, 0.5]);
     walk(&mut cow, COW, [0.1, 0.0], 20, &sand);
     assert!(cow.position[0] > 2.0, "{cow:?}");
+}
+
+#[test]
+fn the_ground_holds_a_mob_in_the_tick_in_which_a_blow_lifts_it() {
+    let mut blocks = Scene::of(&[]);
+    let mut mob = at([0.5, 0.0, 0.5]);
+    mob.on_ground = true;
+    mob.velocity = [0.4, 0.36, 0.0];
+    let mut steps = Vec::new();
+    for _ in 0..3 {
+        let before = mob.position[0];
+        stride(&mut mob, COW, [0.0; 2], true, None, &mut blocks);
+        steps.push(mob.position[0] - before);
+    }
+    // The whole push, then what the ground left of it, then what the air did.
+    let after = [0.4, 0.4 * (1.0 - GRIP), 0.4 * (1.0 - GRIP) * (1.0 - GLIDE)];
+    let is_near = |(step, wanted): (&f64, f64)| (step - wanted).abs() < 1.0e-9;
+    assert!(steps.iter().zip(after).all(is_near), "{steps:?}");
 }

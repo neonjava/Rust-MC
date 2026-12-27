@@ -68,6 +68,8 @@ pub(super) struct Legs {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Stance {
     pub position: [f64; 3],
+    /// What it still has of its speed after its last step. A blow adds to it, and leaves
+    /// `on_ground` as it is: the ground still holds a mob in the tick in which it leaves it.
     pub velocity: [f64; 3],
     pub on_ground: bool,
 }
@@ -87,12 +89,12 @@ pub(super) fn stride(
     wet: Option<Wet>,
     blocks: &mut impl Blocks,
 ) -> bool {
-    let hold = if stance.on_ground { GRIP } else { GLIDE };
+    let kept = kept(stance.on_ground);
+    let hold = 1.0 - kept;
     // Who flies from a blow has no say in it.
     let way = if knocked { [0.0; 2] } else { way };
     let along = |axis: usize, wanted: f64| {
-        let speed = stance.velocity[axis];
-        let next = speed + (wanted - speed) * hold;
+        let next = stance.velocity[axis] + wanted * hold;
         if next.abs() < CRAWL { 0.0 } else { next }
     };
     let ([push_x, push_z], fall) = match &wet {
@@ -151,10 +153,11 @@ pub(super) fn stride(
     for (place, by) in stance.position.iter_mut().zip(done) {
         *place += by;
     }
-    // A wall ends the speed towards it.
+    // A wall ends the speed towards it, and the ground, the air or the water takes its share.
+    let kept = wet.as_ref().map_or(kept, Wet::keeps);
     for (axis, push) in [(0, push_x), (2, push_z)] {
         let is_free = (done[axis] - push).abs() <= NOTHING;
-        stance.velocity[axis] = if is_free { push } else { 0.0 };
+        stance.velocity[axis] = if is_free { push * kept } else { 0.0 };
     }
     stance.on_ground = landed;
     // A floor or a ceiling ends the speed up and down.
@@ -197,8 +200,9 @@ pub(super) fn stride(
 /// Whether a mob got nowhere from `before` though it wanted to go along `way`.
 /// One that slides along a wall still gets on.
 pub(super) fn made_no_way(before: [f64; 3], stance: &Stance, way: [f64; 2]) -> bool {
-    /// The least share of its speed that counts as getting on.
-    const SHARE: f64 = 0.2;
+    /// The least share of its speed that counts as getting on. Wide bodies turn so early
+    /// that they rub past corners, very slowly at the end.
+    const SHARE: f64 = 0.02;
     let moved = (stance.position[0] - before[0]).hypot(stance.position[2] - before[2]);
     moved < way[0].hypot(way[1]) * SHARE
 }
