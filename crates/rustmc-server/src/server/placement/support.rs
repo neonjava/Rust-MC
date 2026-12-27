@@ -90,7 +90,7 @@ pub fn stays(
         let slope = SIDES
             .into_iter()
             .find(|side| shape.strip_prefix("ascending_") == Some(side.as_str()));
-        return on(Face::Down, Grip::Rim) && slope.is_none_or(|side| rim_of(side));
+        return on(Face::Down, Grip::Rim) && slope.is_none_or(rim_of);
     }
     if name == "redstone_wire" {
         return below().is_none_or(|key| {
