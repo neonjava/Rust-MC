@@ -218,36 +218,39 @@ impl Game {
 
     /// What a broken bottle does to everybody around.
     fn splash(&mut self, bottle: &Bottle, bodies: &[Body]) {
-        let (effect, ticks) = bottle.potion.effect();
         let room = Room::of_body(bottle.position, HALF_WIDTH, HEIGHT);
         for body in bodies {
             let share = share(&room, &body.room, bottle.flown);
             if share <= 0.0 {
                 continue;
             }
-            match (effect, body.who) {
-                (EffectKind::InstantDamage | EffectKind::InstantHealth, _) => {
-                    self.splash_at_once(bottle, body, effect, share);
+            for &(effect, strength, ticks) in bottle.potion.effects() {
+                if effect.is_instant() {
+                    self.splash_at_once(bottle, body, (effect, strength), share);
+                    continue;
                 }
-                (_, who) => {
-                    let left = (share * f64::from(ticks) + 0.5) as u32;
-                    match who {
-                        _ if left <= TOO_SHORT => {}
-                        Victim::Player(id) => {
-                            self.give_effect(id, effect, Effect::plain(left));
-                        }
-                        Victim::Animal(id) | Victim::Monster(id) => {
-                            // They have no other lasting effects yet.
-                            if effect == EffectKind::Poison {
-                                self.poison_mob(id, left);
-                            }
+                let left = (share * f64::from(ticks) + 0.5) as u32;
+                match body.who {
+                    _ if left <= TOO_SHORT => {}
+                    Victim::Player(id) => {
+                        let effect_of = Effect {
+                            strength,
+                            ..Effect::plain(left)
+                        };
+                        self.give_effect(id, effect, effect_of);
+                    }
+                    Victim::Animal(id) | Victim::Monster(id) => {
+                        // They have no other lasting effects yet.
+                        if effect == EffectKind::Poison {
+                            self.poison_mob(id, left);
                         }
                     }
                 }
             }
         }
         let [x, y, z] = bottle.position.map(|part| part.floor() as i32);
-        let events = if effect.is_instant() {
+        let is_instant = |(kind, ..): &(EffectKind, u8, u32)| kind.is_instant();
+        let events = if bottle.potion.effects().iter().any(is_instant) {
             [EVENT_INSTANT_SWIRLS, EVENT_INSTANT_BREAKS]
         } else {
             [EVENT_SWIRLS, EVENT_BREAKS]
@@ -260,7 +263,14 @@ impl Game {
 
     /// Heals or hurts somebody by their share of a splash; for the undead it is the
     /// other way round.
-    fn splash_at_once(&mut self, bottle: &Bottle, body: &Body, effect: EffectKind, share: f64) {
+    fn splash_at_once(
+        &mut self,
+        bottle: &Bottle,
+        body: &Body,
+        (effect, strength): (EffectKind, u8),
+        share: f64,
+    ) {
+        let doubled = f32::from(1u8 << strength);
         let is_undead = match body.who {
             Victim::Monster(id) => {
                 let mob = self.monsters.get(&id);
@@ -270,7 +280,7 @@ impl Game {
         };
         let heals = (effect == EffectKind::InstantHealth) != is_undead;
         if heals {
-            let amount = part_of(HEALING, share);
+            let amount = part_of(HEALING * doubled, share);
             match body.who {
                 Victim::Player(id) => {
                     if let Some(player) = self.players.get_mut(&id) {
@@ -285,7 +295,7 @@ impl Game {
             }
             return;
         }
-        let amount = part_of(HARM, share);
+        let amount = part_of(HARM * doubled, share);
         let Thrower { entity_id, .. } = bottle.thrower;
         let striker = Striker::splasher(entity_id, bottle.entity_id, bottle.position);
         match body.who {

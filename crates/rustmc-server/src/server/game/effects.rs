@@ -641,6 +641,13 @@ impl Game {
         }
     }
 
+    /// What an instant effect does, without the player having it.
+    pub(super) fn act_at_once(&mut self, id: ConnectionId, kind: EffectKind, strength: u8) {
+        if let Some(act) = kind.act(strength, 1) {
+            self.act(id, act);
+        }
+    }
+
     fn act(&mut self, id: ConnectionId, act: Act) {
         let Some(player) = self.players.get_mut(&id) else {
             return;

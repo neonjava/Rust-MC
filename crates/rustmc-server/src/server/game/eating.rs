@@ -41,7 +41,7 @@
 //! Effects of food, honey and milk come from the item's `on_consume_effects`;
 //! suspicious stews and ominous bottles have theirs in the stack. Chorus fruit
 //! teleports, and cannot be eaten again for a second.
-//! TODO: potions, with brewing.
+//! Potions do what `potions.rs` says.
 //!
 //! Sources: official 26.3 item component reports (`minecraft:food`,
 //! `minecraft:consumable`, `minecraft:use_remainder`); direct measurements on
@@ -54,6 +54,7 @@ use super::combat::SoundSource;
 use super::digging::entity_event_packet;
 use super::effects::{Effect, EffectKind, Look};
 use super::mobs::PLAYER_HALF_WIDTH;
+use super::potions::Potion;
 use super::using::{InUse, Use};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -62,6 +63,9 @@ use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::items::OnConsume;
 use crate::server::join::{GameMode, Turn};
 use crate::storage::players::FULL_FOOD;
+
+/// The bottle that is drunk.
+const POTION: &str = "minecraft:potion";
 
 /// Entity Event status `9`: finished using item (eat/drink completion).
 const ENTITY_EVENT_FINISH_USING: u8 = 9;
@@ -90,7 +94,7 @@ pub fn finish_using_packet(entity_id: i32) -> Packet {
     }
 }
 
-/// The effects that a stack of suspicious stew or an ominous bottle holds.
+/// The effects that a stack of suspicious stew, a potion or an ominous bottle holds.
 fn effects_of_stack(stack: &ItemStack) -> Vec<(EffectKind, Effect)> {
     /// How long the omen of a bottle lasts: 100 minutes.
     const OMEN_TICKS: u32 = 120_000;
@@ -107,6 +111,15 @@ fn effects_of_stack(stack: &ItemStack) -> Vec<(EffectKind, Effect)> {
             Some((EffectKind::named(stew.id())?, effect))
         })
         .collect();
+    let potion = stack.components().potion().and_then(Potion::named);
+    for &(kind, strength, ticks) in potion.map_or(&[][..], Potion::effects) {
+        let effect = Effect {
+            strength,
+            left: Some(ticks),
+            look: Look::FULL,
+        };
+        effects.push((kind, effect));
+    }
     if stack.item() == "minecraft:ominous_bottle" {
         let effect = Effect {
             strength: stack
@@ -375,7 +388,12 @@ impl Game {
             }
         }
         for &(kind, effect) in own {
-            self.give_effect(id, kind, effect);
+            // Those of a stew are given like any other.
+            if state.item == POTION && kind.is_instant() {
+                self.act_at_once(id, kind, effect.strength);
+            } else {
+                self.give_effect(id, kind, effect);
+            }
         }
         let ticks = self.items.use_cooldown(&state.item);
         if ticks > 0
@@ -414,6 +432,7 @@ mod tests {
     use super::super::falling::tests::{add_player, test_game};
     use super::super::fluids::tests::fill_floor;
     use super::*;
+    use crate::item::ItemComponents;
 
     #[test]
     fn finish_using_event_matches_official_26_3_wire_bytes() {
@@ -476,5 +495,44 @@ mod tests {
         assert!((s - 4.2).abs() < 1e-5);
         // Golden carrot (nut=6, sat=14.4) from (6, 0.0) -> food=12, sat capped at 12.0!
         assert_eq!(apply_food_values(6, 0.0, 6, 14.4), (12, 12.0));
+    }
+    #[test]
+    fn potions_act_when_drunk() {
+        let (mut game, dir) = test_game(&[]);
+        let _told = add_player(&mut game, 1, [0.5, 64.0, 0.5]);
+        let mut drink = |potion: &str| {
+            let components = ItemComponents::new().with_potion(potion).expect("potion");
+            let bottle = ItemStack::try_new(POTION, 1, 1).expect("bottle");
+            let bottle = bottle.with_components(components).expect("components");
+            let player = game.players.get_mut(&1).expect("player");
+            player.game_mode = GameMode::Survival;
+            player.health.health = 5.0;
+            player.inventory.set_slot(0, Some(bottle)).expect("slot");
+            let state = InUse {
+                hand: 0,
+                slot: 0,
+                item: POTION.to_owned(),
+                what: Use::Consume {
+                    remaining: 0,
+                    total: 32,
+                },
+            };
+            game.finish_consuming(1, &state);
+            let player = &game.players[&1];
+            let has: Vec<_> = player
+                .effects
+                .iter()
+                .map(|(kind, effect)| (kind, effect.strength, effect.left))
+                .collect();
+            (player.health.health, has)
+        };
+        assert_eq!(drink("minecraft:water"), (5.0, vec![]));
+        assert_eq!(drink("minecraft:strong_healing"), (13.0, vec![]));
+        let turtle = vec![
+            (EffectKind::Slowness, 5, Some(400)),
+            (EffectKind::Resistance, 3, Some(400)),
+        ];
+        assert_eq!(drink("minecraft:strong_turtle_master"), (5.0, turtle));
+        std::fs::remove_dir_all(dir).expect("clean up");
     }
 }

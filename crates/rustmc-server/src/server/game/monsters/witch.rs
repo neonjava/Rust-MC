@@ -170,13 +170,15 @@ impl Game {
             if *left > 0 {
                 return;
             }
-            let (potion, (effect, ticks)) = (*potion, potion.effect());
+            let potion = *potion;
             witch.drinks = None;
-            match effect {
-                EffectKind::FireResistance => witch.stands_fire = ticks,
-                EffectKind::WaterBreathing => witch.breathes = ticks,
-                EffectKind::Speed => witch.is_swift = ticks,
-                _ => {}
+            for &(effect, _, ticks) in potion.effects() {
+                match effect {
+                    EffectKind::FireResistance => witch.stands_fire = ticks,
+                    EffectKind::WaterBreathing => witch.breathes = ticks,
+                    EffectKind::Speed => witch.is_swift = ticks,
+                    _ => {}
+                }
             }
             witch.changed = true;
             mob.meta_dirty = true;

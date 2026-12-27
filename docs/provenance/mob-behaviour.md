@@ -349,6 +349,14 @@ and 96 scenes in full; there are more values because steps on soft paws and blow
 heard. With 48 copies the scenes of struck and killed foxes were the same as before those changes:
 a struck fox runs more than an official one.
 
+On 28 December 2026 all scenes, now 192, were recorded twice on the official server, because chance
+alone makes values differ. RustMC lies within what the two recordings show in 4,876 of 4,946 values
+(98.6 %). Against the first recording alone it agrees in 97.5 % of 5,136 values, and the second
+official recording in 99.3 %. Rabbits were corrected after that and agree in 207 of 209. Weakest are
+cave spiders that hunt and zombies whose player leaves.
+
+The older rounds, against one recording:
+
 All 182 scenes of both rounds together: 4,124 of 4,359 values agree, and 97 scenes in every value.
 What the others are:
 
@@ -370,8 +378,6 @@ voice types, and 24 that the official server saved were there on RustMC.
 
 What still differs:
 
-- Creepers, and spiders for a part of their steps, sound like the block they walk on.
-  RustMC has no table of these sounds yet, so creepers are silent.
 - Hunted animals turn their heads a little faster.
 - Monsters still notice players who sneak or are invisible as if they were not.
 

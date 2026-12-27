@@ -1,55 +1,103 @@
 //! The potions there are, and what each does.
 //!
 //! Why: bottles, arrows and food only name a potion; its effects stand here once.
-//! Done: those that witches throw and drink.
-//! TODO: the others, with brewing, drinking and throwing by players (0.8).
+//! Done: what each of the 46 does to who drinks it.
+//! TODO: brewing, throwing by players, colours and effects that stand in the item (0.8);
+//! `wind_charged`, `weaving`, `oozing` and `infested` do nothing yet.
 //!
-//! Sources: bottles that witches threw and drank, and summoned ones, on the official
-//! Java 26.3 server (docs/provenance/witches.md).
+//! Sources: every potion drunk, bottles that witches threw and drank, and summoned ones, on
+//! the official Java 26.3 server (docs/provenance/effects.md and witches.md).
 
 use super::effects::{EffectKind, Particle, SOLID};
 use crate::item::{ItemComponents, ItemStack};
 use crate::server::items::ItemTable;
 
 macro_rules! potions {
-    ($($potion:ident $name:literal $effect:ident $ticks:literal;)*) => {
+    ($($potion:ident $name:literal [$($effect:ident $strength:literal $ticks:literal),*];)*) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum Potion { $($potion,)* }
 
         impl Potion {
-            #[cfg(test)]
             pub const ALL: &'static [Self] = &[$(Self::$potion,)*];
 
             pub fn name(self) -> &'static str {
                 match self { $(Self::$potion => concat!("minecraft:", $name),)* }
             }
 
-            /// Its effect, and for how many ticks.
-            pub fn effect(self) -> (EffectKind, u32) {
-                match self { $(Self::$potion => (EffectKind::$effect, $ticks),)* }
+            /// Its effects: which, how strong from 0 on, and for how many ticks.
+            pub fn effects(self) -> &'static [(EffectKind, u8, u32)] {
+                match self {
+                    $(Self::$potion => &[$((EffectKind::$effect, $strength, $ticks)),*],)*
+                }
             }
         }
     };
 }
 
 potions! {
-    Poison "poison" Poison 900;
-    Slowness "slowness" Slowness 1_800;
-    Weakness "weakness" Weakness 1_800;
-    Harming "harming" InstantDamage 1;
-    Healing "healing" InstantHealth 1;
-    FireResistance "fire_resistance" FireResistance 3_600;
-    WaterBreathing "water_breathing" WaterBreathing 3_600;
-    Swiftness "swiftness" Speed 3_600;
+    Water "water" [];
+    Mundane "mundane" [];
+    Thick "thick" [];
+    Awkward "awkward" [];
+    NightVision "night_vision" [NightVision 0 3_600];
+    LongNightVision "long_night_vision" [NightVision 0 9_600];
+    Invisibility "invisibility" [Invisibility 0 3_600];
+    LongInvisibility "long_invisibility" [Invisibility 0 9_600];
+    Leaping "leaping" [JumpBoost 0 3_600];
+    LongLeaping "long_leaping" [JumpBoost 0 9_600];
+    StrongLeaping "strong_leaping" [JumpBoost 1 1_800];
+    FireResistance "fire_resistance" [FireResistance 0 3_600];
+    LongFireResistance "long_fire_resistance" [FireResistance 0 9_600];
+    Swiftness "swiftness" [Speed 0 3_600];
+    LongSwiftness "long_swiftness" [Speed 0 9_600];
+    StrongSwiftness "strong_swiftness" [Speed 1 1_800];
+    Slowness "slowness" [Slowness 0 1_800];
+    LongSlowness "long_slowness" [Slowness 0 4_800];
+    StrongSlowness "strong_slowness" [Slowness 3 400];
+    TurtleMaster "turtle_master" [Slowness 3 400, Resistance 2 400];
+    LongTurtleMaster "long_turtle_master" [Slowness 3 800, Resistance 2 800];
+    StrongTurtleMaster "strong_turtle_master" [Slowness 5 400, Resistance 3 400];
+    WaterBreathing "water_breathing" [WaterBreathing 0 3_600];
+    LongWaterBreathing "long_water_breathing" [WaterBreathing 0 9_600];
+    Healing "healing" [InstantHealth 0 1];
+    StrongHealing "strong_healing" [InstantHealth 1 1];
+    Harming "harming" [InstantDamage 0 1];
+    StrongHarming "strong_harming" [InstantDamage 1 1];
+    Poison "poison" [Poison 0 900];
+    LongPoison "long_poison" [Poison 0 1_800];
+    StrongPoison "strong_poison" [Poison 1 432];
+    Regeneration "regeneration" [Regeneration 0 900];
+    LongRegeneration "long_regeneration" [Regeneration 0 1_800];
+    StrongRegeneration "strong_regeneration" [Regeneration 1 450];
+    Strength "strength" [Strength 0 3_600];
+    LongStrength "long_strength" [Strength 0 9_600];
+    StrongStrength "strong_strength" [Strength 1 1_800];
+    Weakness "weakness" [Weakness 0 1_800];
+    LongWeakness "long_weakness" [Weakness 0 4_800];
+    Luck "luck" [Luck 0 6_000];
+    SlowFalling "slow_falling" [SlowFalling 0 1_800];
+    LongSlowFalling "long_slow_falling" [SlowFalling 0 4_800];
+    WindCharged "wind_charged" [WindCharged 0 3_600];
+    Weaving "weaving" [Weaving 0 3_600];
+    Oozing "oozing" [Oozing 0 3_600];
+    Infested "infested" [Infested 0 3_600];
 }
 
 impl Potion {
     /// The colour of its swirls, as clients are told it.
     pub fn color(self) -> u32 {
-        match self.effect().0.particle() {
-            Particle::Swirl(color) => SOLID | color,
-            Particle::Named(_) => SOLID,
+        match self.effects().first().map(|(kind, ..)| kind.particle()) {
+            Some(Particle::Swirl(color)) => SOLID | color,
+            _ => SOLID,
         }
+    }
+
+    /// The potion called `name`, with its namespace.
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|potion| potion.name() == name)
     }
 }
 
@@ -77,8 +125,10 @@ mod tests {
             assert_eq!(potion.color(), color, "{potion:?}");
         }
         for &potion in Potion::ALL {
-            let (effect, ticks) = potion.effect();
-            assert_eq!(effect.is_instant(), ticks == 1, "{potion:?}");
+            for (effect, _, ticks) in potion.effects() {
+                assert_eq!(effect.is_instant(), *ticks == 1, "{potion:?}");
+            }
+            assert_eq!(Potion::named(potion.name()), Some(potion));
             assert!(ItemComponents::new().with_potion(potion.name()).is_ok());
         }
     }

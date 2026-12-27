@@ -27,7 +27,7 @@ Minecraft Java 26.3 client, no mods needed.
 | **Fire** | Spreads, burns wood, wool and plants and goes out as in the official game; lit by lava, flint and steel and fire charges |
 | **Game rules** | `/gamerule` with all 58 rules of 26.3; 29 take effect so far, the others are kept with the world |
 | **Farming** | Crops, trees, bamboo, kelp and other plants grow; bone meal, hoes and wet farmland work |
-| **Effects** | Poison, speed, regeneration and the other status effects, from food and commands; no potions yet |
+| **Effects** | Poison, speed, regeneration and the other status effects, from food, potions and commands; no brewing yet |
 | **Fighting** | Swords and axes with their own pace, critical hits and sweeps, armor that wears, bows whose arrows can be collected again, and shields that an axe knocks down |
 | **Multiplayer** | Players chat, with signed messages, and see each other move, sneak, swing, hold items and wear armor. Offline mode works; online mode is built but not yet tried with a real account |
 | **Running it** | `server.properties`, operators, a whitelist, bans of players and IP addresses, and [commands](docs/COMMANDS.md). Worlds and players are saved in Minecraft's own file formats |

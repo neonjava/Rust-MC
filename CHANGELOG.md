@@ -66,6 +66,9 @@
   - Items from `give` pop up with a sound.
   - `time set day` and the other names go on to the next such time. `time query daytime` is now `time query time`, as in 26.3.
 - Players in Spectator mode are invisible to others.
+- Potions give their effects when drunk.
+- Taking a potion or another item with components from the Creative menu no longer disconnects
+  the player.
 - Clicks work on repeaters, comparators, note blocks with all their instruments, bells, cakes, flower pots, daylight detectors, copper golem statues and dragon eggs. Blocks with a menu that is not there yet no longer let you place the block in your hand beside them by mistake.
 - Vines, lichen, corals, amethyst, dripstone, chorus, mushrooms, lily pads and other growths need their hold, as on the official server. Vines and lichen lose only the side whose wall is gone, and mushrooms do not stay in bright light.
 - Charged creepers explode with twice the power; they were as weak as plain ones.

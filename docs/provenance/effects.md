@@ -9,6 +9,17 @@ Test clients joined the official server. `effect give` gave them each of the 40 
 at strength 0, 1 and 4, and every packet was recorded with its time. The same steps
 then ran on RustMC. Strength 0 is what players call level I.
 
+## Potions
+
+Each of the 46 potions of `minecraft:potion` was drunk once, and the packets that the drinker got
+were read. `server/game/potions.rs` lists the effects, how strong they are and for how long.
+Healing and harming work at once: 6 damage for `harming` and 12 for `strong_harming`. The three
+kinds of turtle master give two effects, `water`, `mundane`, `thick` and `awkward` none.
+Entity Event 9 comes first, then the effect, the particles and the glass bottle.
+
+Not done: brewing, bottles thrown by players, colours and effects that stand in the item, and
+what `wind_charged`, `weaving`, `oozing` and `infested` do when somebody is hurt or dies.
+
 ## Attributes
 
 The modifier of an effect is called `minecraft:effect.` and the name of the effect. Its
