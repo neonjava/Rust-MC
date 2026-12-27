@@ -90,15 +90,11 @@ impl Game {
                         mind.look.start(Gaze::Player(id), ticks);
                     }
                 }
-                look::Wish::Around if !walks => {
+                look::Wish::Around if walks && habits.glances != Glances::Aside => {}
+                look::Wish::Around => {
                     let yaw = self.random.next_float() * 360.0 - 180.0;
-                    let ticks = look::around_ticks(&mut self.random);
+                    let ticks = look::glance_ticks(habits.glances, &mut self.random);
                     mind.look.start(Gaze::Direction(yaw), ticks);
-                }
-                look::Wish::Around => {}
-                look::Wish::Aside(by) => {
-                    let ticks = look::aside_ticks(&mut self.random);
-                    mind.look.start(Gaze::Direction(body + by), ticks);
                 }
             }
         }
@@ -114,7 +110,7 @@ impl Game {
                 .filter(|face| distance(*face, eyes) < range)
                 .map(|face| look::towards(eyes, face)),
         };
-        mind.look.turn(body, pitch, at, walks);
+        mind.look.turn(body, pitch, at, walks || habits.looks_ahead);
     }
 
     /// The nearest player that can be looked at from `eyes`.

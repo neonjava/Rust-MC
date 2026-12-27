@@ -2,12 +2,16 @@
 //!
 //! Why: without it a herd becomes a single cow with many heads, and a zombie
 //! stands inside the player it hits.
-//! Done: pushes between mobs and by players, a limit for dense crowds.
+//! Done: pushes between mobs and by players, with the stronger one very near to a player,
+//! and a limit for dense crowds.
 //! Players are not pushed here: their own clients do that.
 //! Who has too many others in the same place is hurt (`max_entity_cramming`).
+//! TODO: why the official server pushes harder there is unknown, so where that ends is only
+//! as exact as our measurements.
 //!
-//! Sources: 42 pairs of mobs at set distances, six cows put into one place, and
-//! zombies at a player who stands still, on the official 26.3 server (docs/provenance/mob-behaviour.md).
+//! Sources: 42 pairs of mobs at set distances, six cows put into one place, and zombies,
+//! endermen, wolves, drowned and cave spiders at a player who stands still, on the official
+//! 26.3 server (docs/provenance/mob-behaviour.md).
 
 use crate::server::game::game_rules::GameRule;
 use std::collections::{BTreeMap, HashMap};
@@ -24,6 +28,13 @@ use crate::server::world::view::chunk_of;
 const PUSH: f64 = 0.05;
 /// Two mobs push each other twice in a tick, once in the turn of each.
 const MOB_PUSH: f64 = 2.0 * PUSH;
+/// A player pushes a mob so much more, whatever the gap is, if that is smaller than this.
+/// It is wider for cave spiders, whose half width is the smallest above `NARROW`.
+const CLOSE_PUSH: f64 = 0.0394;
+const CLOSE: f64 = 0.3;
+const CLOSE_CRAWLER: f64 = 0.52;
+const NARROW: f64 = 0.3;
+const CRAWLER: f64 = 0.35;
 /// Length of the sides of the cells that bodies are sorted into, wider than any
 /// of these mobs.
 const CELL: f64 = 2.0;
@@ -79,7 +90,14 @@ impl Body {
             let side = if self.id < other.id { most } else { -most };
             return Some([side, 0.0]);
         }
-        let push = most * longer.sqrt().min(1.0) / longer;
+        let is_crawler = self.half_width > NARROW && self.half_width <= CRAWLER;
+        let close = if is_crawler { CLOSE_CRAWLER } else { CLOSE };
+        let more = if !other.is_mob && longer < close {
+            CLOSE_PUSH
+        } else {
+            0.0
+        };
+        let push = (most * longer.sqrt().min(1.0) + more) / longer;
         Some([dx * push, dz * push])
     }
 }
@@ -188,18 +206,24 @@ impl Game {
                 });
             }
         }
-        for (id, [x, z]) in pushes(&cells) {
-            let velocity = match self.animals.get_mut(&id) {
-                Some(animal) => &mut animal.velocity,
-                None => match self.monsters.get_mut(&id) {
-                    Some(mob) => &mut mob.velocity,
+        self.shove(&pushes(&cells));
+        self.hurt_the_squeezed(&cells);
+    }
+
+    /// Gives mobs the speed of their pushes, which players are told at once.
+    pub(in crate::server::game) fn shove(&mut self, pushes: &[(i32, [f64; 2])]) {
+        for (id, [x, z]) in pushes {
+            let (velocity, jolted) = match self.animals.get_mut(id) {
+                Some(animal) => (&mut animal.velocity, &mut animal.mind.jolted),
+                None => match self.monsters.get_mut(id) {
+                    Some(mob) => (&mut mob.velocity, &mut mob.mind.jolted),
                     None => continue,
                 },
             };
             velocity[0] += x;
             velocity[2] += z;
+            *jolted = true;
         }
-        self.hurt_the_squeezed(&cells);
     }
 }
 
@@ -265,6 +289,28 @@ mod tests {
             spider(1, [1.2, 0.0]).pushed_by(&player).unwrap(),
             [PUSH, 0.0],
         );
+    }
+
+    #[test]
+    fn a_player_pushes_harder_from_very_near() {
+        let push = |half_width, gap, is_mob| {
+            let other = Body {
+                is_mob,
+                ..cow(2, 0.0)
+            };
+            let mob = Body {
+                half_width,
+                ..cow(1, gap)
+            };
+            mob.pushed_by(&other).expect("they overlap")[0]
+        };
+        let plain = |gap: f64| PUSH * gap.sqrt();
+        // An enderman and a cave spider.
+        for (half_width, near, far) in [(0.3, 0.25, 0.35), (0.35, 0.45, 0.6)] {
+            assert!((push(half_width, near, false) - plain(near) - CLOSE_PUSH).abs() < 1e-9);
+            assert!((push(half_width, far, false) - plain(far)).abs() < 1e-9);
+            assert!((push(half_width, near, true) - MOB_PUSH * near.sqrt()).abs() < 1e-9);
+        }
     }
 
     #[test]

@@ -58,6 +58,7 @@ use super::drops::{DRAG, GRAVITY};
 use super::fluids::{FluidKind, fluid_state_of_name};
 use super::health::is_in_void;
 use super::ticks::NORMAL_PRIORITY;
+use super::tracking::FARTHEST;
 use crate::chunk_adapter::OVERWORLD_MIN_Y;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -329,13 +330,13 @@ impl Game {
         let Some(entity) = self.falling.get(&entity_id) else {
             return;
         };
-        let chunk = entity.chunk();
+        let entity_at = entity.position();
         let Some(packet) = spawn_falling_packet(entity, entity_type) else {
             return;
         };
         let shared = Arc::new(packet);
         for viewer in self.players.values_mut() {
-            if viewer.view.has_sent(chunk) && viewer.seen.insert(entity_id) {
+            if viewer.is_shown(entity_at, FARTHEST) && viewer.seen.insert(entity_id) {
                 viewer.handle.send(Outgoing::Shared(Arc::clone(&shared)));
             }
         }
@@ -518,10 +519,10 @@ impl Game {
             return;
         };
         for entity in self.falling.values() {
-            let chunk = entity.chunk();
+            let entity_at = entity.position();
             let spawn = spawn_falling_packet(entity, entity_type);
             for viewer in self.players.values_mut() {
-                let visible = viewer.view.has_sent(chunk);
+                let visible = viewer.is_shown(entity_at, FARTHEST);
                 let known = viewer.seen.contains(&entity.entity_id);
                 if visible && !known {
                     if let Some(pkt) = &spawn {

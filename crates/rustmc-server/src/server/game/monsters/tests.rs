@@ -111,3 +111,58 @@ fn a_monster_that_dies_in_the_air_falls() {
     drop(game);
     std::fs::remove_dir_all(dir).expect("the folder goes");
 }
+
+#[test]
+fn a_creeper_swells_near_somebody_and_shrinks_when_they_leave() {
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    let mut creeper = Monster::new_for_test(MonsterKind::Creeper, 1, [8.5, 70.0, 8.5]);
+    assert!(!game.swell(&mut creeper, Some(3.1)) && !creeper.swelling);
+    assert!(!game.swell(&mut creeper, Some(2.9)) && creeper.swelling);
+    // Once it began, it goes on until they are 7 blocks away.
+    assert!(!game.swell(&mut creeper, Some(6.9)) && creeper.swelling);
+    assert!(!game.swell(&mut creeper, Some(7.1)) && !creeper.swelling);
+    assert!(!game.swell(&mut creeper, None) && creeper.fuse_ticks == 0);
+    let fuse = (1..=40).find(|_| game.swell(&mut creeper, Some(2.0)));
+    assert_eq!(fuse, Some(CREEPER_FUSE_TICKS));
+    drop(game);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_blow_moves_a_tough_zombie_less_and_hushes_it() {
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    game.difficulty = Difficulty::Easy;
+    game.monster_types = MonsterTypeIds::all_for_test();
+    let at = [8.5, 70.0, 8.5];
+    let mut flies = |toughness: f64| {
+        let id = game.spawn_monster(MonsterKind::Zombie, at).expect("zombie");
+        let mob = game.monsters.get_mut(&id).expect("zombie");
+        assert!((0.0..=0.05).contains(&mob.toughness), "as new ones have");
+        (mob.toughness, mob.on_ground) = (toughness, false);
+        assert!(game.strike_monster(id, 1.0, (99, [7.5, 70.0, 8.5]), PUNCH, true));
+        let mut mob = game.monsters.remove(&id).expect("zombie");
+        let calls = (0..SILENCE).any(|_| mob.mind.voice.calls(SILENCE, &mut game.random));
+        assert!(!calls, "it is silent for a while");
+        mob.velocity[0]
+    };
+    let (soft, tough, hard) = (flies(0.0), flies(0.05), flies(1.0));
+    assert!(soft > 0.3 && hard == 0.0);
+    assert!((tough - soft * 0.95).abs() < 1e-9);
+    drop(game);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_push_is_told_at_once() {
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    game.monster_types = MonsterTypeIds::all_for_test();
+    game.difficulty = Difficulty::Easy;
+    let at = [8.5, 70.0, 8.5];
+    let [pushed, other] = [0, 1].map(|_| game.spawn_monster(MonsterKind::Husk, at).expect("husk"));
+    game.shove(&[(pushed, [0.05, -0.02]), (999, [1.0; 2])]);
+    let mob = &game.monsters[&pushed];
+    assert!(mob.mind.jolted && mob.velocity == [0.05, 0.0, -0.02]);
+    assert!(!game.monsters[&other].mind.jolted);
+    drop(game);
+    let _ = std::fs::remove_dir_all(dir);
+}

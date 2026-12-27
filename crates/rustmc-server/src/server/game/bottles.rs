@@ -3,9 +3,10 @@
 //! Why: witches fight with them only, and a splash that ends at a wall of air would
 //! make standing back useless.
 //! Done: the flight, what a bottle breaks on, effects by the distance between the
-//! bodies, healing and harm for mobs, and the packets.
+//! bodies, healing, harm and poison for mobs, and the packets.
 //! TODO: bottles thrown by players and dispensers, lingering ones, bottles of water;
-//! lasting effects on mobs, which have none yet; bottles in the world's files.
+//! the other lasting effects on mobs, and the swirls and saved time of their poison;
+//! bottles in the world's files.
 //!
 //! Sources: bottles followed tick by tick and dropped at known distances on the
 //! official Java 26.3 server (docs/provenance/witches.md).
@@ -25,6 +26,7 @@ use super::harm::{Culprit, Hazard};
 use super::health::{is_in_void, takes_damage};
 use super::movement::room::Room;
 use super::potions::{Potion, bottle_of};
+use super::tracking::FLYING;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::crypto::random_bytes;
@@ -224,14 +226,21 @@ impl Game {
                 (EffectKind::InstantDamage | EffectKind::InstantHealth, _) => {
                     self.splash_at_once(bottle, body, effect, share);
                 }
-                (_, Victim::Player(id)) => {
+                (_, who) => {
                     let left = (share * f64::from(ticks) + 0.5) as u32;
-                    if left > TOO_SHORT {
-                        self.give_effect(id, effect, Effect::plain(left));
+                    match who {
+                        _ if left <= TOO_SHORT => {}
+                        Victim::Player(id) => {
+                            self.give_effect(id, effect, Effect::plain(left));
+                        }
+                        Victim::Animal(id) | Victim::Monster(id) => {
+                            // They have no other lasting effects yet.
+                            if effect == EffectKind::Poison {
+                                self.poison_mob(id, left);
+                            }
+                        }
                     }
                 }
-                // Mobs have no lasting effects yet.
-                _ => {}
             }
         }
         let [x, y, z] = bottle.position.map(|part| part.floor() as i32);
@@ -337,7 +346,7 @@ impl Game {
 
     /// Shows a bottle to those who begin to see it, and where it is if that `is_due`.
     fn show_bottle(&mut self, bottle: &Bottle, is_due: bool) {
-        let (id, chunk) = (bottle.entity_id, bottle.chunk());
+        let id = bottle.entity_id;
         let spawn = self.bottle_packets(bottle);
         let (yaw, pitch) = angles(bottle.velocity);
         let news = is_due.then(|| {
@@ -348,7 +357,7 @@ impl Game {
             .map(Arc::new)
         });
         for viewer in self.players.values_mut() {
-            let visible = viewer.view.has_sent(chunk);
+            let visible = viewer.is_shown(bottle.position, FLYING);
             let known = viewer.seen.contains(&id);
             if visible && !known {
                 for packet in spawn.iter().flatten() {

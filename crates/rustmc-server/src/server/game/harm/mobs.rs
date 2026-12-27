@@ -38,6 +38,10 @@ use crate::vanilla::feature::BlockTags;
 const PROTECTED_TICKS: u32 = 10;
 /// Ticks in which a mob that was struck flies instead of walking.
 const KNOCKED_TICKS: u32 = 6;
+/// Ticks between two hurts of a poisoned mob, what one takes, and the health it leaves.
+const POISON_EVERY: u32 = 25;
+const POISON_DAMAGE: f32 = 1.0;
+const POISON_LEAVES: f32 = 1.0;
 /// What water does to a mob that cannot stand it.
 const WET_DAMAGE: f32 = 1.0;
 /// How bright it has to be before the sun sets an undead mob on fire, and the
@@ -62,6 +66,8 @@ pub struct Frailty {
     pub burns_in_sunlight: bool,
     /// Whether water and rain hurt it.
     pub hates_water: bool,
+    /// Whether poison does.
+    pub is_poisoned: bool,
 }
 
 impl Default for Frailty {
@@ -73,6 +79,7 @@ impl Default for Frailty {
             freezes: true,
             burns_in_sunlight: false,
             hates_water: false,
+            is_poisoned: true,
         }
     }
 }
@@ -185,6 +192,7 @@ pub struct MobBody {
     pub on_ground: bool,
     pub frailty: Frailty,
     pub exposure: Exposure,
+    pub health: f32,
 }
 
 /// How deep a mob with `health` of `full` goes down after its prey.
@@ -347,6 +355,7 @@ impl Game {
             if body.frailty.hates_water && (at.in_water || at.in_rain) {
                 harmed.hits.push((WET_DAMAGE, Hazard::Drown));
             }
+            harmed.hits.extend(exposure.tick_poison(body.health));
             let warm = !body.frailty.freezes;
             harmed
                 .hits
@@ -385,6 +394,15 @@ impl Game {
         }
     }
 
+    /// Poisons a mob for `ticks`, unless it is for longer already or cannot be.
+    pub(in crate::server::game) fn poison_mob(&mut self, id: i32, ticks: u32) {
+        let body = self.mob_body(id).filter(|body| body.frailty.is_poisoned);
+        if let Some(MobBody { mut exposure, .. }) = body {
+            exposure.poisoned = exposure.poisoned.max(ticks);
+            self.set_mob_exposure(id, exposure);
+        }
+    }
+
     /// Keeps the new clocks of a mob; those who see it are told of what shows.
     fn set_mob_exposure(&mut self, id: i32, exposure: Exposure) {
         let (kept, shown, meta_dirty) = if let Some(animal) = self.animals.get_mut(&id) {
@@ -412,6 +430,13 @@ impl Frailty {
 }
 
 impl Exposure {
+    /// One tick of poison for a mob with so much `health`.
+    fn tick_poison(&mut self, health: f32) -> Option<(f32, Hazard)> {
+        let hurts = self.poisoned > 0 && self.poisoned.is_multiple_of(POISON_EVERY);
+        self.poisoned = self.poisoned.saturating_sub(1);
+        (hurts && health > POISON_LEAVES).then_some((POISON_DAMAGE, Hazard::Magic))
+    }
+
     /// The sun sets a mob on fire.
     fn set_alight(&mut self) {
         self.fire = self.fire.max(FIRE_BURN_TICKS);

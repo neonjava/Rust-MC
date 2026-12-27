@@ -2,18 +2,22 @@
 //!
 //! Why: one that pushes against its prey all the time slides along walls, never looks
 //! away, and is behind a player who steps aside without any delay.
-//! Done: the rounds in which zombies, endermen and vermin hunt, the pause of a wolf that
-//! got where it wanted to, and the steps with which spiders come near again.
+//! Done: the beat to which monsters set off, the rounds in which zombies, creepers,
+//! endermen and vermin hunt, the pause of a wolf that got where it wanted to, and the steps
+//! with which spiders come near again.
 //! TODO: nothing known.
 //!
-//! Sources: hunts of 16 mobs of each kind, and players who stepped aside, on the official
-//! 26.3 server (docs/provenance/mob-behaviour.md).
+//! Sources: hunts of 16 mobs of each kind, players who stepped aside, and players who could
+//! be hunted only from an odd tick on, on the official 26.3 server
+//! (docs/provenance/mob-behaviour.md).
 
 use super::look::between;
 use crate::vanilla::random::RandomSource;
 
-/// Ticks from the beginning of a round to that of the next one.
+/// Ticks from the beginning of a round to that of the next one, also while there is nobody
+/// to go for, and until a new mob may begin its first.
 const ROUND: u32 = 20;
+const FIRST_ROUND: u32 = 22;
 /// Ticks for which one that got there stays there, at least and at most, and in one of how
 /// many of those after them it comes near again.
 const STANDS: [u32; 2] = [19, 25];
@@ -51,8 +55,14 @@ pub(in crate::server::game) enum Turn {
 #[derive(Debug, Clone, Default)]
 pub(in crate::server::game) struct Pursuit {
     rests: bool,
-    /// Ticks since this round began.
-    since: u32,
+    /// Ticks until the next round may begin.
+    ready_in: u32,
+    /// Ticks since it set off.
+    ran: u32,
+    /// Whether it has not set off after this prey yet.
+    is_new: bool,
+    /// Whether it leapt, and goes on when it is down.
+    leapt: bool,
     /// Ticks for which it stands for sure.
     stands: u32,
     /// Where its prey was when it got there.
@@ -60,6 +70,43 @@ pub(in crate::server::game) struct Pursuit {
 }
 
 impl Pursuit {
+    /// That of a new mob, which sets off to the beat of its rounds.
+    pub fn waiting() -> Self {
+        Self {
+            rests: true,
+            is_new: true,
+            ready_in: FIRST_ROUND,
+            ..Self::default()
+        }
+    }
+
+    /// One tick without prey, or in which something else keeps it.
+    pub fn idles(&mut self) {
+        (self.rests, self.is_new, self.leapt) = (true, true, false);
+        self.is_time(true);
+    }
+
+    /// Whether it noticed its prey but has not set off after it.
+    pub fn is_new(&self) -> bool {
+        self.is_new
+    }
+
+    /// For how many ticks it has been on its way, if it is.
+    pub fn runs_for(&self) -> Option<u32> {
+        (!self.rests).then_some(self.ran)
+    }
+
+    /// One tick of the beat; whether a round may begin. One that `rests` and lets the time
+    /// go by waits for the next.
+    fn is_time(&mut self, rests: bool) -> bool {
+        self.ready_in = self.ready_in.saturating_sub(1);
+        let is_time = rests && self.ready_in == 0;
+        if is_time {
+            self.ready_in = ROUND;
+        }
+        is_time
+    }
+
     /// Its way to prey at `feet` is behind it.
     pub fn ends(&mut self, feet: [f64; 3], random: &mut RandomSource) {
         if !self.rests {
@@ -68,17 +115,33 @@ impl Pursuit {
         }
     }
 
-    /// One tick of the hunt for prey at `feet`.
-    pub fn turn(&mut self, how: Manner, feet: [f64; 3], random: &mut RandomSource) -> Turn {
-        self.since = self.since.saturating_add(1);
+    /// It leaps at its prey, which ends its way. When it is down again it sets off, unless it
+    /// began its last way less than a round ago.
+    pub fn leaps(&mut self) {
+        (self.rests, self.leapt) = (true, true);
+    }
+
+    /// One tick of the hunt for prey at `feet`. One that `cannot_go`, for example in the air,
+    /// does not set off.
+    pub fn turn(
+        &mut self,
+        how: Manner,
+        (feet, cannot_go): ([f64; 3], bool),
+        random: &mut RandomSource,
+    ) -> Turn {
+        // The beat waits for one that leaps.
+        let is_time = self.is_time(self.rests && !(self.leapt && cannot_go));
         if !self.rests {
+            self.ran = self.ran.saturating_add(1);
             return Turn::Goes;
         }
         self.stands = self.stands.saturating_sub(1);
         let far = (feet[0] - self.at[0]).hypot(feet[2] - self.at[2]);
         let stepped_aside = far > STEPPED_ASIDE;
         let sets_off = match how {
-            Manner::Rounds => self.since >= ROUND,
+            _ if self.leapt => is_time,
+            Manner::Rounds => is_time,
+            Manner::Clings if self.is_new => is_time,
             Manner::Stands => {
                 let looks = self.stands == 0 && random.next_int_bounded(LOOKS_SELDOM) == 0;
                 let finds = looks && random.next_int_bounded(FINDS_SELDOM) == 0;
@@ -92,10 +155,12 @@ impl Pursuit {
                 stepped_aside && random.next_bool() || self.stands == 0 && is_due
             }
         };
-        if !sets_off {
+        if !sets_off || cannot_go {
             return Turn::Rests;
         }
-        (self.rests, self.since) = (false, 0);
+        (self.rests, self.is_new, self.ran) = (false, false, 0);
+        self.leapt = false;
+        self.ready_in = ROUND;
         Turn::SetsOff
     }
 }
@@ -116,12 +181,12 @@ mod tests {
                 let mut hunt = Pursuit::default();
                 hunt.ends(HERE, &mut random);
                 for _ in 0..stood {
-                    if hunt.turn(how, HERE, &mut random) == Turn::SetsOff {
+                    if hunt.turn(how, (HERE, false), &mut random) == Turn::SetsOff {
                         hunt.ends(HERE, &mut random);
                     }
                 }
                 let mut turns = 1..;
-                turns.find(|_| hunt.turn(how, feet, &mut random) == Turn::SetsOff)
+                turns.find(|_| hunt.turn(how, (feet, false), &mut random) == Turn::SetsOff)
             })
             .map(|wait| wait.expect("a tick"))
             .collect();
@@ -131,9 +196,52 @@ mod tests {
 
     #[test]
     fn rounds_begin_every_twenty_ticks_wherever_the_prey_is() {
+        let mut random = RandomSource::from_world_seed(11);
         for feet in [HERE, ASIDE] {
-            let waits = waits(Manner::Rounds, 0, feet);
-            assert!(waits.iter().all(|wait| *wait == ROUND));
+            let mut hunt = Pursuit::waiting();
+            let begins: Vec<_> = (1..=65)
+                .filter(|_| {
+                    let turn = hunt.turn(Manner::Rounds, (feet, false), &mut random);
+                    hunt.ends(feet, &mut random);
+                    turn == Turn::SetsOff
+                })
+                .collect();
+            assert_eq!(begins, [22, 42, 62]);
+        }
+    }
+
+    #[test]
+    fn who_leapt_goes_on_as_soon_as_it_is_down() {
+        let mut random = RandomSource::from_world_seed(11);
+        // Leaps of 11 ticks: one that began its way long ago, and a new one near its prey.
+        for (mut hunt, waits) in [(Pursuit::default(), 0), (Pursuit::waiting(), 10)] {
+            hunt.leaps();
+            let mut turn = |flies| hunt.turn(Manner::Clings, (HERE, flies), &mut random);
+            assert!((0..11).all(|_| turn(true) == Turn::Rests));
+            assert!((0..waits).all(|_| turn(false) == Turn::Rests));
+            assert_eq!(turn(false), Turn::SetsOff);
+            assert_eq!(turn(false), Turn::Goes);
+        }
+    }
+
+    #[test]
+    fn who_notices_somebody_or_is_in_the_air_waits_for_the_next_beat() {
+        let mut random = RandomSource::from_world_seed(11);
+        // It notices somebody in tick 30, and flies from a blow in tick 41 to 50.
+        for how in [Manner::Rounds, Manner::Clings] {
+            let mut hunt = Pursuit::waiting();
+            let begins: Vec<_> = (1..=100)
+                .filter(|tick| {
+                    if *tick < 30 {
+                        hunt.idles();
+                        return false;
+                    }
+                    let flies = (41..=50).contains(tick);
+                    hunt.turn(how, (HERE, flies), &mut random) == Turn::SetsOff
+                })
+                .collect();
+            assert_eq!(begins, [62], "{how:?}");
+            assert_eq!(hunt.runs_for(), Some(38));
         }
     }
 
@@ -141,13 +249,15 @@ mod tests {
     fn a_new_round_begins_at_once_after_a_long_way() {
         let mut random = RandomSource::from_world_seed(11);
         let mut hunt = Pursuit::default();
+        let mut turn = |hunt: &mut Pursuit| hunt.turn(Manner::Rounds, (HERE, false), &mut random);
+        let mut chance = RandomSource::from_world_seed(12);
         for _ in 0..ROUND {
-            assert_eq!(hunt.turn(Manner::Rounds, HERE, &mut random), Turn::Goes);
+            assert_eq!(turn(&mut hunt), Turn::Goes);
         }
-        hunt.ends(HERE, &mut random);
-        assert_eq!(hunt.turn(Manner::Rounds, HERE, &mut random), Turn::SetsOff);
-        hunt.ends(HERE, &mut random);
-        assert_eq!(hunt.turn(Manner::Rounds, HERE, &mut random), Turn::Rests);
+        hunt.ends(HERE, &mut chance);
+        assert_eq!(turn(&mut hunt), Turn::SetsOff);
+        hunt.ends(HERE, &mut chance);
+        assert_eq!(turn(&mut hunt), Turn::Rests);
     }
 
     #[test]

@@ -29,6 +29,7 @@ use std::sync::Arc;
 use super::Game;
 use super::entity_files::{ChunkPos, Kept};
 use super::health::is_in_void;
+use super::tracking::LYING;
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -595,12 +596,12 @@ impl Game {
             return;
         };
         for item in self.drops.values_mut() {
-            let chunk = item.chunk();
+            let at = item.position();
             let spawn = spawn_packets(item, entity_type, &self.ids, &self.dynamic_ids);
             let movement = item.moved.then(|| Arc::new(position_packet(item)));
             item.moved = false;
             for viewer in self.players.values_mut() {
-                let visible = viewer.view.has_sent(chunk);
+                let visible = viewer.is_shown(at, LYING);
                 let known = viewer.seen.contains(&item.entity_id);
                 if visible && !known {
                     for packet in spawn.iter().flatten() {

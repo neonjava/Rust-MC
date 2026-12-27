@@ -156,6 +156,7 @@ fn walk(walker: Walker, start: Cell, goal: Cell, course: &mut Course) -> (u32, V
         floats: walker.floats,
         hurries: false,
         climbs: false,
+        heavier: 0.0,
     };
     let mut trace = Vec::new();
     for tick in 0..MOST_TICKS {

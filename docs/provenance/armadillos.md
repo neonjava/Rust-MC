@@ -30,6 +30,8 @@ and with `/data get`.
 - They do not start in the air or in water.
 - Rolled up, a blow of `n` only does `(n - 1) / 2`, whatever the source, and sounds different
   (`hurt_reduced`). The blow that rolls them up counts in full.
+- They glance aside in any direction, for 45 to 90 ticks. While they walk the neck lets the head
+  turn by 32 degrees at most.
 - While danger lasts they peek out every 150 to 450 ticks (entity event 64). Their heads do not
   turn, they are silent, and nobody can feed them.
 

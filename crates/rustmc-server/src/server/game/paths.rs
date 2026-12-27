@@ -67,6 +67,19 @@ impl Walker {
     fn slack(&self) -> f64 {
         slack(self.half_width)
     }
+
+    /// How far the middle of its first cell is from its own middle, along each axis. It is
+    /// at a place when it is near the middle of that cell, though it goes for the middle of
+    /// all of them.
+    fn lead(&self) -> f64 {
+        f64::from(self.width() - 1) / 2.0
+    }
+
+    /// The first cell of its body when it is at `place`.
+    fn first_cell(&self, [x, y, z]: [f64; 3]) -> Cell {
+        let less = self.lead();
+        [x - less, y + LOW - LEVEL, z - less].map(|place| place.floor() as i32)
+    }
 }
 
 /// How near the middle of a cell, along each axis, a body that reaches `half_width` to
@@ -208,9 +221,8 @@ impl<T: Terrain> Search<'_, T> {
     }
 
     /// The first cell of a body at `place`.
-    fn cell_at(&self, [x, y, z]: [f64; 3]) -> Cell {
-        let less = f64::from(self.walker.width() - 1) / 2.0;
-        [x - less, y + LOW - LEVEL, z - less].map(|place| place.floor() as i32)
+    fn cell_at(&self, place: [f64; 3]) -> Cell {
+        self.walker.first_cell(place)
     }
 
     fn body_at(&self, place: [f64; 3]) -> Room {

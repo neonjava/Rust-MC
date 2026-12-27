@@ -77,6 +77,7 @@ use super::mobs::{
 use super::paths::Aim;
 use super::reach::EYE_HEIGHT;
 use super::stride::{Legs, Stance, made_no_way};
+use super::tracking::range_of_animal;
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -84,7 +85,6 @@ use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
-use crate::server::world::view::chunk_of;
 use crate::storage::mobs::SavedMob;
 use crate::world::inventory::OFF_HAND_SLOT;
 
@@ -999,6 +999,7 @@ impl Game {
             floats: true,
             hurries: false,
             climbs: false,
+            heavier: 0.0,
         };
         let before = animal.position;
         let mut stance = Stance {
@@ -1199,7 +1200,6 @@ impl Game {
             else {
                 continue;
             };
-            let chunk = chunk_of(animal.position[0], animal.position[2]);
             let pose = animal.pose();
             let tick = self.tick;
             let jolted = std::mem::take(&mut animal.mind.jolted);
@@ -1227,7 +1227,8 @@ impl Game {
             let news: Vec<_> = news.into_iter().map(Arc::new).collect();
             animal.shown = animal.exposure;
             animal.grew_up = false;
-            show(&mut self.players, id, chunk, &news, || {
+            let seen_at = (animal.position, range_of_animal(animal.kind));
+            show(&mut self.players, id, seen_at, &news, || {
                 let spawn = animal_spawn_packets(animal, entity_type);
                 let mut packets = spawn.map_or(Vec::new(), Vec::from);
                 if let Some(wolf) = &animal.wolf

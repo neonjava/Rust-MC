@@ -21,6 +21,7 @@ const COW: Legs = Legs {
     floats: true,
     hurries: false,
     climbs: false,
+    heavier: 0.0,
 };
 
 /// Named blocks over a floor of whole blocks below height 0.

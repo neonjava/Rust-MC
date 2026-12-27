@@ -5,6 +5,7 @@
 //! line and stops there is no opponent.
 //! Done: noticing a player in sight after a moment, reach measured between the
 //! bodies, skeletons that circle, leaps of spiders, and going for a wolf that bit it.
+//! When it sets off after whom it noticed: `mobs::pursuit`.
 //! TODO: how long a monster looks for a player it lost, sneaking, invisible
 //! players and heads worn as a disguise.
 //!
@@ -15,24 +16,22 @@ use super::kinds::Family;
 use super::{Monster, MonsterKind, PROVOKED_TICKS};
 use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
-use crate::server::game::mobs::{Foe, LEAP_UP, Pursuit, leap_towards, speed};
+use crate::server::game::mobs::{Foe, LEAP_UP, Manner, leap_towards, speed};
 use crate::server::game::reach::EYE_HEIGHT;
 use crate::vanilla::random::RandomSource;
 
 /// In one of how many ticks a monster notices a player in sight.
 const NOTICE_SELDOM: u32 = 10;
-/// Ticks before a new monster that hits with its body sets off.
+/// Ticks before a new slime notices anybody.
 const FIRST_LOOK: u32 = 22;
-/// Ticks until a zombie that hunts raises its arms.
+/// Ticks from when a zombie sets off until it raises its arms, and before its next bite
+/// at most so many.
 const ARMS_UP: u32 = 4;
-/// Ticks until an enderman runs at whoever made it angry.
-const SETS_OUT: u32 = 10;
+const BITES_SOON: u32 = 10;
 /// Ticks between two checks whether it still sees its target.
 pub(super) const SIGHT_EVERY: u64 = 5;
 /// The gap between two bodies over which a monster hits.
 const REACH: f64 = 0.83;
-/// How near the middles of two bodies a spider comes, or as near as it is wide.
-const CLOSE: f64 = 1.0;
 /// Half the width of a player.
 const PLAYER_HALF_WIDTH: f64 = 0.3;
 
@@ -56,7 +55,7 @@ pub(in crate::server::game) struct Hunt {
     pub target: Option<ConnectionId>,
     /// The animal that bit it, which it goes for before anybody else.
     foe: Option<i32>,
-    /// Ticks until it may set off, and whether it noticed someone by then.
+    /// Ticks until it may notice somebody, and whether it would by then.
     look_in: u32,
     is_alert: bool,
     /// How long it has hunted this target.
@@ -73,10 +72,10 @@ pub(in crate::server::game) struct Hunt {
 
 impl Hunt {
     pub fn new(kind: MonsterKind) -> Self {
-        let look_in = if matches!(kind.family(), Family::Skeleton | Family::Witch) {
-            0
-        } else {
+        let look_in = if kind.family() == Family::Slime {
             FIRST_LOOK
+        } else {
+            0
         };
         Self {
             look_in,
@@ -113,11 +112,6 @@ impl Hunt {
     /// Whether it has seen its target for so many ticks.
     pub fn has_seen_for(&self, ticks: u32) -> bool {
         self.sees && self.seen_ticks >= ticks
-    }
-
-    /// Whether it had the time to set out since it found its target.
-    pub fn sets_out(&self) -> bool {
-        self.ticks >= SETS_OUT
     }
 }
 
@@ -186,19 +180,15 @@ impl Monster {
         dx.abs() <= sideways && dz.abs() <= sideways && level.contains(&dy)
     }
 
-    /// Whether it hunts in rounds now.
-    pub(super) fn hunts_in_rounds(&self) -> bool {
+    /// How its kind comes after its prey, if that hits with its body.
+    pub(super) fn manner(&self) -> Option<Manner> {
         match self.kind.family() {
-            Family::Zombie | Family::Vermin => true,
-            Family::Enderman => !self.is_frozen() && self.hunt.sets_out(),
-            _ => false,
+            Family::Zombie | Family::Vermin | Family::Enderman | Family::Creeper => {
+                Some(Manner::Rounds)
+            }
+            Family::Spider => Some(Manner::Clings),
+            _ => None,
         }
-    }
-
-    /// Whether a spider is as near to prey at `feet` as it comes by itself.
-    pub(super) fn is_close(&self, feet: [f64; 3]) -> bool {
-        let [dx, dz] = [0, 2].map(|axis| feet[axis] - self.position[axis]);
-        dx.hypot(dz) < (self.bounds().0 * 2.0).max(CLOSE)
     }
 
     /// The way of a skeleton around a target that it has seen for a while.
@@ -233,15 +223,18 @@ impl Monster {
 
     /// Whether those who see it see that it is angry now.
     pub(super) fn show_anger(&mut self) {
+        let runs_for = self.mind.pursuit.runs_for();
         let is_angry = (self.hunt.target.is_some() || self.hunt.foe.is_some())
             && match self.kind.family() {
-                Family::Zombie => self.hunt.ticks >= ARMS_UP && self.attack_cooldown == 0,
+                Family::Zombie => {
+                    let is_up = runs_for.is_some_and(|ticks| ticks >= ARMS_UP);
+                    is_up && self.attack_cooldown <= BITES_SOON
+                }
                 Family::Skeleton => true,
-                Family::Spider => self.on_ground,
-                Family::Creeper => !self.swelling,
+                Family::Spider => self.on_ground && !self.mind.pursuit.is_new(),
+                Family::Creeper | Family::Enderman => runs_for.is_some(),
                 Family::Slime => !self.is_tiny_slime(),
                 Family::Witch | Family::Vermin | Family::Phantom => false,
-                Family::Enderman => self.hunt.sets_out() && !self.is_frozen(),
             };
         self.meta_dirty |= is_angry != self.is_angry;
         self.is_angry = is_angry;
@@ -266,6 +259,11 @@ impl Monster {
         self.velocity = leap;
         self.mind.jolted = true;
         self.mind.leaps = true;
+        if let Some(route) = &mut self.route {
+            // From here on it only runs on, as at the end of its way.
+            route.ends_here();
+        }
+        self.mind.pursuit.leaps();
         true
     }
 }
@@ -348,7 +346,6 @@ impl Game {
             .take(SIGHT_LINES)
             .find(|prey| self.is_line_free(mob.eyes(), prey.eyes()))?;
         mob.hunt.start(prey.player());
-        mob.mind.pursuit = Pursuit::default();
         Some(prey)
     }
 }

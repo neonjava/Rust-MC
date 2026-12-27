@@ -519,14 +519,14 @@ fn compound<const N: usize>(tags: [(&str, Tag); N]) -> Tag {
     ))
 }
 
-fn text<'a>(tag: &'a Tag, name: &str) -> Option<&'a str> {
+pub(super) fn text<'a>(tag: &'a Tag, name: &str) -> Option<&'a str> {
     match tag.get(name)? {
         Tag::String(text) => Some(text),
         _ => None,
     }
 }
 
-fn number(tag: &Tag, name: &str) -> Option<f64> {
+pub(super) fn number(tag: &Tag, name: &str) -> Option<f64> {
     match tag.get(name)? {
         Tag::Double(number) => Some(*number),
         Tag::Float(number) => Some(f64::from(*number)),

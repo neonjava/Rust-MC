@@ -1,6 +1,5 @@
 //! Hostile monsters: zombies, skeletons, spiders with their relatives (`kinds`)
-//! and creepers, with
-//! chasing AI, melee & ranged bow attacks, spider wall climbing & daylight
+//! and creepers, with chasing AI, melee & ranged bow attacks, spider wall climbing & daylight
 //! neutrality, undead sunlight burning, creeper fuse & block-breaking explosions,
 //! appearing by themselves (`spawning`) and going away (`despawn`), and vanilla loot
 //! + XP drops.
@@ -46,6 +45,7 @@ mod shearing;
 pub(super) mod sleepless;
 pub mod spawning;
 mod species;
+mod toughness;
 mod turning;
 mod villager;
 mod wary;
@@ -70,6 +70,7 @@ use packets::{
     remove_entity,
 };
 pub(super) use species::Monster;
+use toughness::{new_toughness, toughness};
 use turning::Turning;
 use villager::Villager;
 use witch::Witch;
@@ -82,12 +83,13 @@ use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, drop_dared};
 use super::health::{Cause, takes_damage};
 use super::mobs::{
-    Foe, Gaze, Look, Manner, Mind, STEP_VOLUME, Told, Turn, ahead, knocked, pitch, show, turned,
-    yaw_along,
+    Foe, Gaze, Look, Manner, Mind, Pursuit, STEP_VOLUME, Told, Turn, ahead, knocked, pitch, show,
+    turned, yaw_along,
 };
 use super::paths::Aim;
 use super::potions::bottle_of;
 use super::stride::{Legs, Stance, made_no_way};
+use super::tracking::range_of_monster;
 use super::{Game, TICKS_PER_DAY};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
@@ -159,6 +161,7 @@ impl Game {
         if kind.has_young() && self.random.next_float() < YOUNG_CHANCE {
             mob.other.insert(persist::YOUNG.to_owned(), Tag::Byte(1));
         }
+        mob.other.extend(new_toughness(kind, &mut self.random));
         if kind == MonsterKind::ZombieVillager {
             self.new_villager(position).write(&mut mob.other);
         }
@@ -229,6 +232,7 @@ impl Game {
             flyer: Flyer::of(kind, &mob.other),
             flees: false,
             turning: Turning::of(kind, &mob.other),
+            toughness: toughness(&mob.other),
             provoked_ticks: 0,
             hunt: Hunt::new(kind),
             is_angry: false,
@@ -238,6 +242,7 @@ impl Game {
             route: None,
             mind: Mind {
                 look: Look::along(mob.yaw),
+                pursuit: Pursuit::waiting(),
                 ..Mind::default()
             },
             meta_dirty: false,
@@ -307,6 +312,7 @@ impl Game {
             mob.turn_from_animals();
         }
         if mob.protection.is_over() {
+            let force = force * (1.0 - mob.toughness);
             mob.velocity = knocked(mob.velocity, from, (pos, mob.on_ground), force);
         }
         self.note_blow(attacker, entity_id);
@@ -336,6 +342,9 @@ impl Game {
             return None;
         }
         let (mut damage, fresh) = mob.protection.take(damage, &source)?;
+        if fresh {
+            mob.mind.voice.hushes(SILENCE);
+        }
         let armor_helps = match source {
             Source::Creature { .. } => true,
             Source::World(hazard) => hazard.armor_helps(),
@@ -550,28 +559,48 @@ impl Game {
                 EASY_DROP
             };
             let hunts = prey.is_some();
-            let clings = mob.kind.family() == Family::Spider;
-            let in_rounds = mob.hunts_in_rounds();
+            let flight = self.flee_from(&mut mob, [&cats, &wolves, &armadillos]);
+            if mob.kind.family() == Family::Creeper && flight.is_none() {
+                if self.swell(&mut mob, prey.as_ref().map(|prey| prey.distance)) {
+                    self.entity_work.note_gone(eid, &mut mob);
+                    explosions.push((eid, mob.position));
+                    continue; // creeper consumed by explosion
+                }
+                if mob.swell_changed && mob.swelling {
+                    let hiss = "minecraft:entity.creeper.primed";
+                    sounds.push((mob.position, hiss, 1.0, HISS_PITCH));
+                }
+            }
+            let manner = mob.manner();
+            let clings = manner == Some(Manner::Clings);
             let mut turn = Turn::Goes;
             if let Some(prey) = &prey
-                && (in_rounds || clings)
+                && let Some(how) = manner
+                && !mob.is_frozen()
+                && !mob.swelling
             {
-                let how = if clings {
-                    Manner::Clings
-                } else {
-                    Manner::Rounds
-                };
-                turn = mob.mind.pursuit.turn(how, prey.feet, &mut self.random);
+                let cannot_go = !mob.plans_ways() && !self.is_fluid_at(mob.position);
+                let pursuit = &mut mob.mind.pursuit;
+                turn = pursuit.turn(how, (prey.feet, cannot_go), &mut self.random);
+                if pursuit.is_new() && flight.is_none() {
+                    // Before it sets off, a spider that is near enough can leap.
+                    mob.leap(prey, &mut self.random);
+                }
+            } else {
+                mob.mind.pursuit.idles();
             }
-            // Between two rounds it is like one without prey.
-            let prey = prey.filter(|_| turn != Turn::Rests || clings);
+            // Between two rounds, and before the first, it is like one without prey.
+            let is_new = mob.mind.pursuit.is_new();
+            let prey = prey.filter(|_| {
+                let waits = turn == Turn::Rests && (is_new || !clings);
+                !waits && !mob.swelling
+            });
             let mut way = [0.0; 2];
             // Whether the way it goes was already checked for dangers.
             let mut is_checked = false;
             // Whether it goes sideways or back, with its face to the target.
             let mut faces = None;
             mob.hunt.hurries = false;
-            let flight = self.flee_from(&mut mob, [&cats, &wolves, &armadillos]);
             if let Some((place, pace)) = flight {
                 mob.wander_target = Some(place);
                 mob.calm_down();
@@ -587,10 +616,14 @@ impl Game {
                 mob.mind.look.start(Gaze::Place(prey.eyes()), 1);
                 let mut comes = true;
                 match mob.kind.family() {
-                    Family::Enderman if mob.is_frozen() || !mob.hunt.sets_out() => comes = false,
+                    Family::Enderman if mob.is_frozen() => comes = false,
                     Family::Zombie | Family::Spider | Family::Enderman | Family::Vermin => {
-                        if turn == Turn::SetsOff && !clings {
-                            (mob.attack_cooldown, mob.route) = (0, None);
+                        if turn == Turn::SetsOff {
+                            if !clings {
+                                (mob.attack_cooldown, mob.route) = (0, None);
+                            } else if let Some(route) = &mut mob.route {
+                                route.is_wanted_anew();
+                            }
                         }
                         if mob.attack_cooldown == 0
                             && mob.hunt.sees
@@ -601,11 +634,8 @@ impl Game {
                             let damage = mob.kind.melee_damage(difficulty);
                             melee_hits.push((prey.id, eid, mob.position, mob.kind, damage));
                         }
-                        if clings && mob.hunt.sees && mob.is_close(prey.feet) {
-                            mob.mind.pursuit.ends(prey.feet, &mut self.random);
-                        }
-                        comes = turn != Turn::Rests;
-                        mob.leap(&prey, &mut self.random);
+                        let leaps = mob.leap(&prey, &mut self.random);
+                        comes = turn != Turn::Rests && !leaps;
                     }
                     Family::Skeleton => {
                         if let Some(round) = mob.circle(&prey, &mut self.random) {
@@ -623,58 +653,35 @@ impl Game {
                     Family::Witch => comes = self.throw_at(&mut mob, &prey),
                     // They never come here: `hopping` and `flying`.
                     Family::Slime | Family::Phantom => comes = false,
-                    Family::Creeper => {
-                        if !mob.swelling && prey.distance <= CREEPER_IGNITE_RANGE {
-                            mob.swelling = true;
-                            mob.swell_changed = true;
-                            mob.meta_dirty = true;
-                            sounds.push((
-                                mob.position,
-                                "minecraft:entity.creeper.primed",
-                                1.0,
-                                HISS_PITCH,
-                            ));
-                        } else if mob.swelling && prey.distance > CREEPER_CANCEL_RANGE {
-                            mob.swelling = false;
-                            mob.swell_changed = true;
-                            mob.meta_dirty = true;
-                        }
-                        if mob.swelling {
-                            comes = false;
-                            mob.fuse_ticks += 1;
-                            if mob.fuse_ticks >= CREEPER_FUSE_TICKS {
-                                self.entity_work.note_gone(eid, &mut mob);
-                                explosions.push((eid, mob.position));
-                                continue; // creeper consumed by explosion
-                            }
-                        } else {
-                            mob.fuse_ticks = mob.fuse_ticks.saturating_sub(1);
-                        }
-                    }
+                    Family::Creeper if turn == Turn::SetsOff => mob.route = None,
+                    Family::Creeper => {}
                 }
                 if comes {
-                    let aim = if in_rounds {
-                        Aim::WHOLE_WAY
-                    } else {
-                        Aim::Exactly
+                    let aim = match manner {
+                        Some(_) => Aim::WHOLE_WAY,
+                        None => Aim::Exactly,
                     };
                     let who = mob.traveller(mob.pace(true), deepest, (mob.kind.chase_range(), aim));
                     let step = self.step_towards(&mut mob.route, &who, prey.feet);
                     (way, is_checked) = (step.by, step.is_checked);
-                    if in_rounds && step.is_stuck && mob.route.is_some() {
+                    if manner.is_some() && step.is_stuck && mob.route.is_some() {
                         mob.mind.pursuit.ends(prey.feet, &mut self.random);
                     }
+                } else if clings {
+                    way = mob.runs_on();
                 } else if faces.is_none() {
                     let [dx, dz] = [0, 2].map(|axis| prey.feet[axis] - mob.position[axis]);
                     faces = yaw_along([dx, dz]);
                 }
             } else {
                 mob.lower_bow();
-                mob.calm_down();
+                if !mob.swelling {
+                    mob.calm_down();
+                }
                 if let Some(target) = mob.wander_target {
                     let dx = target[0] - mob.position[0];
                     let dz = target[1] - mob.position[2];
-                    if dx.hypot(dz) < REACHED {
+                    if dx.hypot(dz) < REACHED && !mob.kind.climbs() {
                         mob.wander_target = None;
                     } else {
                         let goal = [target[0], mob.position[1], target[1]];
@@ -686,10 +693,13 @@ impl Game {
                             mob.wander_target = None;
                         }
                     }
+                } else if mob.swelling || hunts && mob.kind == MonsterKind::Silverfish {
+                    // It stays where it is.
                 } else if !hunts && self.hide(&mut mob) {
                     to_remove.push(eid);
                     continue;
                 } else {
+                    way = mob.runs_on();
                     let rhythm = mob.kind.rhythm();
                     let idle = &mut mob.mind.idle;
                     mob.wander_target = idle.wander_off(mob.position, rhythm, &mut self.random);
@@ -705,6 +715,10 @@ impl Game {
                 mob.turn_round();
             }
             if !mob.mind.steers() {
+                if mob.kind.climbs() {
+                    // In a leap a spider only turns to where it will run on.
+                    faces = yaw_along(way);
+                }
                 way = [0.0; 2];
             }
             let heading = faces.or_else(|| yaw_along(way));
@@ -773,6 +787,29 @@ impl Game {
         }
 
         self.track_monsters();
+    }
+
+    /// Lets a creeper swell with a player `away` from it, or shrink again. Returns whether
+    /// it explodes.
+    fn swell(&mut self, mob: &mut Monster, away: Option<f64>) -> bool {
+        let swells = away.is_some_and(|away| {
+            let within = if mob.swelling {
+                CREEPER_CANCEL_RANGE
+            } else {
+                CREEPER_IGNITE_RANGE
+            };
+            away <= within
+        });
+        if swells != mob.swelling {
+            (mob.swelling, mob.swell_changed, mob.meta_dirty) = (swells, true, true);
+            mob.wander_target = None;
+        }
+        if !swells {
+            mob.fuse_ticks = mob.fuse_ticks.saturating_sub(1);
+            return false;
+        }
+        mob.fuse_ticks += 1;
+        mob.fuse_ticks >= CREEPER_FUSE_TICKS
     }
 
     /// Puts a monster that was `before` its step into the world again.
@@ -857,6 +894,7 @@ impl Game {
             floats: mob.kind.floats(),
             hurries: mob.hunt.hurries,
             climbs: mob.kind.climbs(),
+            heavier: mob.kind.heavier(),
         };
         let before = mob.position;
         let mut stance = Stance {
@@ -968,7 +1006,6 @@ impl Game {
             let Some(entity_type) = types.get(mob.kind).and_then(|t| i32::try_from(t).ok()) else {
                 continue;
             };
-            let chunk = chunk_of(mob.position[0], mob.position[2]);
             let pose = mob.pose();
             let tick = self.tick;
             let jolted = std::mem::take(&mut mob.mind.jolted);
@@ -1000,7 +1037,8 @@ impl Game {
                 ender.changed = false;
             }
             let id = mob.entity_id;
-            show(&mut self.players, id, chunk, &news, || {
+            let seen_at = (mob.position, range_of_monster(mob.kind));
+            show(&mut self.players, id, seen_at, &news, || {
                 let mut packets = monster_spawn_packets(mob, entity_type, bow_id, held.clone())
                     .unwrap_or_default();
                 if emerges {

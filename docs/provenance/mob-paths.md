@@ -34,6 +34,25 @@ slanted and straight steps: fox 54 of 54, wolf 49 of 49, pig 49 of 53, sheep 39 
 - One that a leap or a blow took past a place does not go back to it. In RustMC a place is behind
   a mob that is nearer to the one after it than from that place, or than to that place.
 
+## How spiders end a way
+
+76 spiders and cave spiders that hunted a player, on the official server (27 December 2026):
+
+- When its way is behind it, a spider runs on with full speed towards the north-west corner of the
+  block its goal is in, and turns by 90 degrees in a tick at most.
+- It is there when its feet are less than its width from the middle of that block: 1.4 blocks for
+  spiders, 0.7 for cave spiders. The height counts with half a block if it stands on that block. Of
+  the corner itself a cave spider is 0.87 away, so it circles there with a radius of about 0.05.
+- One that got there and is pushed away stays where it is until it looks for a way again.
+- A leap ends the way as well. The body turns to that corner in the air, but nothing steers the
+  flight.
+- A spider goes for the middle of the two cells it is wide, but gets to a place when it is within
+  half its width of the middle of the first of them: 7 of 7 had got there at 0.62 to 0.70 blocks
+  and not at 0.70 to 0.77.
+- If it looks for a way again from the same cell, it gets the way it already went, and that is
+  behind it. So it only runs on, and turns round at 0.90 blocks from the player where one on a new
+  way comes as near as 0.70: 203 times of 213.
+
 ## How it was compared
 
 18 rooms of 17 by 11 blocks were built on the official server with `/fill`. In each

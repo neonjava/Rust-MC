@@ -51,6 +51,8 @@ pub struct Exposure {
     pub frozen: i32,
     /// Highest point of the current fall, while airborne.
     fall_peak: Option<f64>,
+    /// Ticks for which a mob is poisoned. Players have effects instead.
+    pub poisoned: u32,
     /// Where the burning timer rests: a player is in a fire for 20 ticks before
     /// they burn, a mob burns at once.
     unlit: i32,
@@ -195,6 +197,7 @@ impl Exposure {
             fire: saved.fire,
             frozen: saved.frozen,
             fall_peak: (saved.fall_distance > 0.0).then_some(y + saved.fall_distance),
+            poisoned: 0,
             unlit: NOT_BURNING,
         }
     }
@@ -211,6 +214,7 @@ impl Exposure {
             fire: number(FIRE_TAG).unwrap_or(0).clamp(0, i32::from(i16::MAX)),
             frozen: number(FROZEN_TAG).unwrap_or(0).clamp(0, FULLY_FROZEN),
             fall_peak: fallen.map(|fallen| y + fallen),
+            poisoned: 0,
             unlit: 0,
         }
     }
@@ -240,6 +244,7 @@ impl Default for Exposure {
             fire: NOT_BURNING,
             frozen: 0,
             fall_peak: None,
+            poisoned: 0,
             unlit: NOT_BURNING,
         }
     }

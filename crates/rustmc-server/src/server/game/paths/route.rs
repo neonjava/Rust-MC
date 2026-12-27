@@ -5,9 +5,11 @@
 //! Done: a new way when the goal moved or the mob got stuck, a pause after each
 //! search that is longer after a long one, and a limit for all mobs together in
 //! one tick. Those who do not get a turn keep their old way. Each place is looked
-//! at again before a mob goes there, since players dig and pour lava.
+//! at again before a mob goes there, since players dig and pour lava. Spiders run on at
+//! the end of a way, and do not go the same way twice.
 //!
-//! Sources: the numbers are our own choice, measured in docs/BENCHMARKS.md.
+//! Sources: the numbers are our own choice, measured in docs/BENCHMARKS.md; how spiders
+//! end a way from the official Java 26.3 server (docs/provenance/mob-paths.md).
 
 use super::super::Game;
 use super::super::movement::room::Blocks;
@@ -57,8 +59,12 @@ impl Planner {
 /// The way a mob is on.
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::server::game) struct Route {
+    /// The cell it begins in.
+    from: Cell,
     places: Vec<[f64; 3]>,
     next: usize,
+    /// Whether its mob wants to know the way anew.
+    is_old: bool,
     /// The place that was last looked at again.
     looked_at: Option<usize>,
     goal: [f64; 3],
@@ -67,6 +73,9 @@ pub(in crate::server::game) struct Route {
     again: u64,
     /// The tick in which it got to its last place.
     last_reached: u64,
+    /// How fast one that climbs runs on at its end, and whether it is there.
+    pace: f64,
+    has_run_on: bool,
 }
 
 /// Where a mob goes now.
@@ -83,32 +92,61 @@ enum Course {
 }
 
 impl Route {
-    fn new(found: Found, goal: [f64; 3], tick: u64) -> Self {
+    fn new(from: Cell, found: Found, goal: [f64; 3], tick: u64) -> Self {
         let pause = PAUSE + found.looked_at as u64 / PLACES_PER_TICK;
         let times = if found.complete { 1 } else { PATIENCE };
         Self {
+            from,
             places: found.places,
             next: 0,
+            is_old: false,
             looked_at: None,
             goal,
             complete: found.complete,
             again: tick + pause * times,
             last_reached: tick,
+            pace: 0.0,
+            has_run_on: false,
         }
     }
 
-    /// The place it goes to now from `position`, unless it is at the end. One
-    /// is reached when less than `slack` is missing along each axis, or when it is behind.
+    /// The step of a mob that climbs and is so `wide`, at `position` at the end of its way.
+    /// It runs at the corner of its goal's block until it is nearer to the middle of that
+    /// than it is wide. A narrow one never is, and circles there.
+    pub fn runs_on(&mut self, position: [f64; 3], wide: f64) -> Option<[f64; 2]> {
+        if !self.is_over() || self.has_run_on {
+            return None;
+        }
+        let corner = self.goal.map(f64::floor);
+        let mut away: [f64; 3] = std::array::from_fn(|axis| corner[axis] + 0.5 - position[axis]);
+        if position[1] >= corner[1] {
+            // On top of its goal it is there as well.
+            away[1] = away[1].clamp(-0.5, 0.5);
+        }
+        if distance(away, [0.0; 3]) < wide {
+            self.has_run_on = true;
+            return None;
+        }
+        let [dx, dz] = [0, 2].map(|axis| corner[axis] - position[axis]);
+        let length = dx.hypot(dz);
+        // It does not slow down, so it runs past the corner.
+        (length > f64::EPSILON).then(|| [dx, dz].map(|part| part / length * self.pace))
+    }
+
+    /// The place it goes to now from `position`, unless it is at the end. One is reached
+    /// when less than `slack` is missing along each axis to what is `lead` before it, or
+    /// when it is behind.
     fn ahead(
         &mut self,
         (position, in_fluid): ([f64; 3], bool),
-        slack: f64,
+        (slack, lead): (f64, f64),
         tick: u64,
     ) -> Option<[f64; 3]> {
         let lost = if in_fluid { LOST_IN_FLUID } else { LOST };
         while let Some(place) = self.places.get(self.next) {
             let [dx, dy, dz] = std::array::from_fn(|axis| place[axis] - position[axis]);
-            let is_there = dx.abs().max(dz.abs()) < slack && dy.abs() < REACHED_HEIGHT;
+            let missing = (dx - lead).abs().max((dz - lead).abs());
+            let is_there = missing < slack && dy.abs() < REACHED_HEIGHT;
             if !is_there && !self.is_behind(*place, position) {
                 if tick.saturating_sub(self.last_reached) <= lost {
                     return Some(*place);
@@ -136,7 +174,7 @@ impl Route {
     /// A way to `goal`, and the step along it, for tests that walk.
     #[cfg(test)]
     pub(super) fn of(found: Found, goal: [f64; 3]) -> Self {
-        Self::new(found, goal, 0)
+        Self::new([0; 3], found, goal, 0)
     }
 
     #[cfg(test)]
@@ -146,7 +184,11 @@ impl Route {
         in_fluid: bool,
         tick: u64,
     ) -> Option<[f64; 2]> {
-        let place = self.ahead((who.position, in_fluid), who.walker.slack(), tick)?;
+        let place = self.ahead(
+            (who.position, in_fluid),
+            (who.walker.slack(), who.walker.lead()),
+            tick,
+        )?;
         Some(step_to(who.position, place, who.speed))
     }
 
@@ -162,6 +204,17 @@ impl Route {
 
     fn is_over(&self) -> bool {
         self.next >= self.places.len()
+    }
+
+    /// It ends where the mob is now: in a leap at its goal.
+    pub fn ends_here(&mut self) {
+        self.next = self.places.len();
+        self.complete = true;
+    }
+
+    /// Its mob sets off once more and looks for the way again.
+    pub fn is_wanted_anew(&mut self) {
+        self.is_old = true;
     }
 
     /// Something is in the way that was not there before.
@@ -236,7 +289,7 @@ impl Game {
             let is_new = distance(route.goal, goal) > same;
             // Who got where it wanted to may look for a way to the next place at once.
             let rested = tick >= route.again || over && route.complete;
-            rested && (over && !route.complete || is_new)
+            route.is_old || rested && (over && !route.complete || is_new)
         });
         if is_due && can_turn && self.planner.has_time(tick) {
             let mut terrain = self.terrain();
@@ -253,12 +306,18 @@ impl Game {
             };
             let found = find(position, ground, walker, reach, &mut terrain);
             self.planner.used += found.looked_at.max(1);
-            *route = Some(Route::new(found, goal, tick));
+            let mut new = Route::new(walker.first_cell(position), found, goal, tick);
+            let same = |old: &Route| old.from == new.from && old.places == new.places;
+            if who.climbs && route.as_ref().is_some_and(|old| old.is_over() && same(old)) {
+                // The way it went before is behind it: it only runs on.
+                new.ends_here();
+            }
+            *route = Some(new);
         }
         let body = (position, self.is_fluid_at(position));
         match route {
             None => Course::Stuck,
-            Some(route) => match route.ahead(body, who.walker.slack(), tick) {
+            Some(route) => match route.ahead(body, (who.walker.slack(), who.walker.lead()), tick) {
                 Some(place) => {
                     if route.looked_at != Some(route.next) {
                         route.looked_at = Some(route.next);
@@ -306,7 +365,7 @@ pub(in crate::server::game) struct Traveller {
     /// How far it looks for a way.
     pub range: f64,
     pub speed: f64,
-    /// Whether it gets over walls where there is no way.
+    /// Whether it gets over walls where there is no way, and ends its ways as spiders do.
     pub climbs: bool,
 }
 
@@ -338,7 +397,22 @@ impl Game {
     ) -> Step {
         let can_turn = who.on_ground || self.can_swim_on(who);
         let to = |place| step_to(who.position, place, who.speed);
-        match self.course(route, who, can_turn, goal) {
+        let course = self.course(route, who, can_turn, goal);
+        if who.climbs
+            && let Some(route) = route
+            && {
+                route.pace = who.speed;
+                route.is_over()
+            }
+        {
+            let step = route.runs_on(who.position, who.walker.half_width * 2.0);
+            return Step {
+                by: step.unwrap_or_default(),
+                is_checked: false,
+                is_stuck: true,
+            };
+        }
+        match course {
             Course::Along(place) => Step {
                 by: to(place),
                 is_checked: true,
@@ -384,26 +458,26 @@ mod tests {
             complete: true,
             looked_at: 200,
         };
-        Route::new(found, [9.5, 0.0, 0.5], 100)
+        Route::new([0; 3], found, [9.5, 0.0, 0.5], 100)
     }
 
     #[test]
     fn a_mob_goes_from_place_to_place() {
         let mut route = route(&[[1.5, 0.0, 0.5], [2.5, 1.0, 0.5]]);
         assert_eq!(
-            route.ahead(([0.5, 0.0, 0.5], false), 0.3, 101),
+            route.ahead(([0.5, 0.0, 0.5], false), (0.3, 0.0), 101),
             Some([1.5, 0.0, 0.5])
         );
         assert_eq!(
-            route.ahead(([1.3, 0.0, 0.5], false), 0.3, 101),
+            route.ahead(([1.3, 0.0, 0.5], false), (0.3, 0.0), 101),
             Some([2.5, 1.0, 0.5])
         );
         // Below the step it is not there yet.
         assert_eq!(
-            route.ahead(([2.4, 0.0, 0.5], false), 0.3, 101),
+            route.ahead(([2.4, 0.0, 0.5], false), (0.3, 0.0), 101),
             Some([2.5, 1.0, 0.5])
         );
-        assert_eq!(route.ahead(([2.4, 1.0, 0.5], false), 0.3, 101), None);
+        assert_eq!(route.ahead(([2.4, 1.0, 0.5], false), (0.3, 0.0), 101), None);
         assert!(route.complete);
     }
 
@@ -419,7 +493,7 @@ mod tests {
     #[test]
     fn a_mob_that_leapt_does_not_go_back() {
         let places = [[1.5, 0.0, 0.5], [2.5, 0.0, 0.5], [3.5, 0.0, 0.5]];
-        let ahead = |position| route(&places).ahead((position, false), 0.3, 101);
+        let ahead = |position| route(&places).ahead((position, false), (0.3, 0.0), 101);
         assert_eq!(ahead([1.0, 0.0, 0.9]), Some(places[0]));
         assert_eq!(ahead([1.9, 0.0, 0.9]), Some(places[1]));
         assert_eq!(ahead([2.9, 0.0, 0.1]), Some(places[2]));
@@ -432,16 +506,55 @@ mod tests {
     fn a_mob_that_fell_off_its_way_looks_for_another() {
         let mut route = route(&[[1.5, 3.0, 0.5]]);
         let below = [1.5, 0.0, 0.5];
-        assert!(route.ahead((below, false), 0.3, 100 + LOST).is_some());
+        assert!(
+            route
+                .ahead((below, false), (0.3, 0.0), 100 + LOST)
+                .is_some()
+        );
         // Swimming takes longer.
         assert!(
             route
                 .clone()
-                .ahead((below, true), 0.3, 101 + LOST)
+                .ahead((below, true), (0.3, 0.0), 101 + LOST)
                 .is_some()
         );
-        assert_eq!(route.ahead((below, false), 0.3, 101 + LOST), None);
+        assert_eq!(route.ahead((below, false), (0.3, 0.0), 101 + LOST), None);
         assert!(!route.complete, "it may look again");
+    }
+
+    #[test]
+    fn a_wide_mob_is_at_a_place_when_its_first_cell_is() {
+        // As official spiders: the place is the middle of two cells, half a block further.
+        let is_there = |z| {
+            let mut route = route(&[[1.0, 0.0, 1.0]]);
+            route
+                .ahead(([0.9, 0.0, z], false), (0.7, 0.5), 101)
+                .is_none()
+        };
+        assert!(is_there(1.19) && !is_there(1.21));
+    }
+
+    #[test]
+    fn a_spider_runs_on_to_the_corner_until_it_is_near_enough() {
+        let mut route = route(&[]);
+        route.pace = 0.2;
+        // Its goal is in the block from 9 to 10.
+        let step = route.runs_on([12.0, 0.0, 4.0], 1.4).unwrap();
+        let [x, z] = [-3.0, -4.0].map(|part| part / 5.0 * 0.2);
+        assert!((step[0] - x).abs() < 1e-9 && (step[1] - z).abs() < 1e-9);
+        assert!(route.runs_on([10.9, 0.0, 0.5], 1.4).is_some());
+        assert_eq!(route.runs_on([10.7, 0.0, 0.5], 1.4), None);
+        // It got there: it stays when it is pushed away.
+        assert_eq!(route.runs_on([12.0, 0.0, 4.0], 1.4), None);
+    }
+
+    #[test]
+    fn a_leap_ends_the_way() {
+        let mut route = route(&[[1.5, 0.0, 0.5], [2.5, 0.0, 0.5]]);
+        assert_eq!(route.runs_on([1.0, 0.0, 0.5], 1.4), None, "it has a way");
+        route.pace = 0.2;
+        route.ends_here();
+        assert!(route.complete && route.runs_on([1.0, 0.0, 0.5], 1.4).is_some());
     }
 
     #[test]

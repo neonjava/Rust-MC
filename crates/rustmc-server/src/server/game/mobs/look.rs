@@ -28,15 +28,13 @@ pub(in crate::server::game) enum Glances {
     Never,
     /// While it stands, in one of so many ticks, anywhere.
     Seldom(u32),
-    /// Also while it walks, a little to one side.
+    /// Also while it walks, as far to one side as its neck goes.
     Aside,
 }
 
-/// Ticks from one glance aside to the next, how long one is, and how far from the body in
-/// degrees at most.
+/// Ticks from one glance aside to the next, and how long one is.
 const ASIDE_EVERY: [u32; 2] = [150, 250];
 const ASIDE_TICKS: [u32; 2] = [45, 90];
-const ASIDE: f32 = 30.0;
 
 /// What a kind likes to look at.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,6 +44,8 @@ pub(in crate::server::game) struct Habits {
     pub glances: Glances,
     /// How far from the body its head points at most while it walks, in degrees.
     pub neck: f32,
+    /// Whether its head goes back to where its body points when it has looked at something.
+    pub looks_ahead: bool,
 }
 
 /// What a mob looks at.
@@ -63,8 +63,6 @@ pub(in crate::server::game) enum Gaze {
 pub(super) enum Wish {
     Player,
     Around,
-    /// So many degrees off the body.
-    Aside(f32),
 }
 
 /// The head of a mob.
@@ -91,14 +89,12 @@ pub(super) fn player_ticks(random: &mut RandomSource) -> u32 {
     40 + random.next_int_bounded(40)
 }
 
-/// How long it looks around.
-pub(super) fn around_ticks(random: &mut RandomSource) -> u32 {
-    20 + random.next_int_bounded(20)
-}
-
-/// How long it looks to one side.
-pub(super) fn aside_ticks(random: &mut RandomSource) -> u32 {
-    between(ASIDE_TICKS, random)
+/// How long one that `glances` looks around.
+pub(super) fn glance_ticks(glances: Glances, random: &mut RandomSource) -> u32 {
+    match glances {
+        Glances::Aside => between(ASIDE_TICKS, random),
+        _ => 20 + random.next_int_bounded(20),
+    }
 }
 
 /// Yaw and pitch from `eyes` to `place`.
@@ -115,6 +111,7 @@ impl Habits {
         notices: 0.0,
         glances: Glances::Never,
         neck: WALKING_LIMIT,
+        looks_ahead: false,
     };
 }
 
@@ -143,7 +140,7 @@ impl Look {
             Glances::Seldom(ticks) if random.next_int_bounded(ticks) == 0 => Some(Wish::Around),
             Glances::Aside if self.aside_in == 0 => {
                 self.aside_in = between(ASIDE_EVERY, random);
-                Some(Wish::Aside((random.next_float() * 2.0 - 1.0) * ASIDE))
+                Some(Wish::Around)
             }
             _ => None,
         }
@@ -169,8 +166,8 @@ impl Look {
     }
 
     /// Turns the head for one tick towards `at`, a yaw and a pitch. With nothing
-    /// to look at it goes to where it rests.
-    pub(super) fn turn(&mut self, body: f32, pitch: &mut f32, at: Option<(f32, f32)>, walks: bool) {
+    /// to look at it goes to where it rests: ahead, or to where it looked last.
+    pub(super) fn turn(&mut self, body: f32, pitch: &mut f32, at: Option<(f32, f32)>, ahead: bool) {
         match at {
             Some((yaw, up)) => {
                 let most = match self.gaze {
@@ -183,7 +180,7 @@ impl Look {
             }
             None => {
                 *pitch = 0.0;
-                if walks {
+                if ahead {
                     self.rest = body;
                 }
                 self.head = turned(self.head, self.rest, TURN);

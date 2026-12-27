@@ -2,12 +2,12 @@
 //!
 //! Why: the whole position of every mob in every tick was nine tenths of what a
 //! player near a farm received.
-//! Done: short moves every third tick from its first on, turns of body and head by themselves,
-//! whole positions after a long way and from time to time, and the speed after
-//! a blow. Viewers who come later are shown the place the others know, so that
-//! the short moves fit for all of them.
-//! TODO: nothing known. The official server sends more near players; that is left out on
-//! purpose, since nobody sees a difference.
+//! Done: short moves every third tick from its first on, and in each tick of a push, turns
+//! of body and head by themselves, whole positions after a long way and from time to time,
+//! and the speed after a blow or a push. Viewers who come later are shown the place the
+//! others know, so that the short moves fit for all of them.
+//! TODO: nothing known. The official server also sends the speed with every plain step; that
+//! is left out on purpose, since nobody sees a difference.
 //!
 //! Sources: the layout of the packets from minecraft.wiki `Java Edition
 //! protocol/Packets`; when each is sent from recordings of the official 26.3
@@ -24,7 +24,7 @@ use crate::protocol::entity_spawn::velocity::put_velocity;
 use crate::protocol::entity_spawn::{RemoveEntitiesPacket, angle_to_byte};
 use crate::server::connection::{ConnectionId, Outgoing};
 
-/// Ticks between two reports, unless something hit the mob.
+/// Ticks between two reports, unless something hit or pushed the mob.
 const EVERY: u64 = 3;
 /// Ticks after which the whole position is told again.
 const WHOLE_EVERY: u64 = 400;
@@ -174,19 +174,19 @@ impl Told {
     }
 }
 
-/// Tells everyone about the mob `entity_id` in `chunk`: its `news` to who knows
-/// it, `spawn` to who does not see it yet, and that it is gone to who no longer
-/// does.
+/// Tells everyone about the mob `entity_id` at `position`, which is seen from `range`
+/// blocks away: its `news` to who knows it, `spawn` to who does not see it yet, and that it
+/// is gone to who no longer does.
 pub(in crate::server::game) fn show(
     players: &mut HashMap<ConnectionId, Player>,
     entity_id: i32,
-    chunk: (i32, i32),
+    (position, range): ([f64; 3], f64),
     news: &[Arc<Packet>],
     spawn: impl Fn() -> Vec<Packet>,
 ) {
     let mut look: Option<Vec<Arc<Packet>>> = None;
     for viewer in players.values_mut() {
-        let visible = viewer.view.has_sent(chunk);
+        let visible = viewer.is_shown(position, range);
         let known = viewer.seen.contains(&entity_id);
         let packets = match (visible, known) {
             (true, true) => news,

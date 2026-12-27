@@ -19,8 +19,8 @@ with `/attribute`, `/data get` and players who looked at them at known angles.
   nobody.
 - Stone and glass in between, or a carved pumpkin on the head, keep it calm. So does
   Creative.
-- Entity data 18 changes at once, and 17 follows 4 ticks later. It runs about 10 ticks
-  after that.
+- Entity data 18 changes at once, and 17 follows 4 ticks later. It runs when its next round
+  begins ([rounds](mob-behaviour.md#hunts)).
 - While its target goes on looking at it from at most 16 blocks away, it stands still. If
   that is nearer than 4 blocks, it teleports.
 - When the player changes to Creative it is calm again. A player who hides behind obsidian or

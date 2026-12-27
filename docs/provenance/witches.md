@@ -52,6 +52,9 @@ a bottle hit before the last witch threw, the others followed the new state:
   1 − gap / 4, where the gap is that between the box of the bottle and the box of the body, less
   what makes projectiles hit a little beside their way.
 
+Poison works on mobs as well: 1 health every 25 ticks, but never the last one. A witch loses 0.15
+for it. Undead monsters and spiders are immune.
+
 Ticks of poison for a player so many blocks from the bottle:
 
 | 0 | 0.5 | 0.8 | 1 | 2 | 3 | 4 | 4.2 | 4.5 |

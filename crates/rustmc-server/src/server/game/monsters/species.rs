@@ -74,6 +74,8 @@ pub(in crate::server::game) struct Monster {
     pub flees: bool,
     /// How far it is on its way to become another kind.
     pub turning: Turning,
+    /// The share of a push that it does not feel.
+    pub toughness: f64,
     pub provoked_ticks: u32,
     pub hunt: Hunt,
     /// Whether it looks angry: a zombie raises its arms.
@@ -121,6 +123,20 @@ impl Monster {
         self.kind.pace(hunts, self.is_young) * haste * haste
     }
 
+    /// Whether it can look for a way now: on the ground, and drowned also in the air.
+    pub(super) fn plans_ways(&self) -> bool {
+        self.on_ground || self.kind == MonsterKind::Drowned
+    }
+
+    /// The step of a spider whose way is behind it and that is not there yet.
+    pub(super) fn runs_on(&mut self) -> [f64; 2] {
+        let (half_width, _) = self.bounds();
+        let climbs = self.kind.climbs();
+        let route = self.route.as_mut().filter(|_| climbs);
+        let step = route.and_then(|route| route.runs_on(self.position, half_width * 2.0));
+        step.unwrap_or_default()
+    }
+
     /// It on its way somewhere at `speed`, down drops of up to `deepest`
     /// blocks. It looks no farther than `range`.
     pub(super) fn traveller(
@@ -132,7 +148,7 @@ impl Monster {
         let (half_width, height) = self.bounds();
         Traveller {
             position: self.position,
-            on_ground: self.on_ground,
+            on_ground: self.plans_ways(),
             walker: Walker {
                 half_width,
                 height,
@@ -217,6 +233,7 @@ impl Monster {
             on_ground: self.on_ground,
             frailty: self.frailty(),
             exposure: self.exposure,
+            health: self.health,
         }
     }
 
@@ -261,6 +278,7 @@ impl Monster {
             flyer: Flyer::of(kind, &BTreeMap::new()),
             flees: false,
             turning: Turning::default(),
+            toughness: 0.0,
             provoked_ticks: 0,
             hunt: Hunt::default(),
             is_angry: false,

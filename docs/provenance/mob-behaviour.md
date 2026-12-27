@@ -91,8 +91,8 @@ waterfalls that press down.
   is where the share of the time with the head towards a player falls to nothing.
 - A standing animal looks somewhere else once in 100 ticks, a wolf or a monster once in 70.
   Cats, ocelots, rabbits and goats do not, and silverfish look at nothing at all.
-- Armadillos look up to 30 degrees to one side for 45 to 90 ticks, every 150 to 250 ticks, also
-  while they walk.
+- Armadillos glance aside in any direction for 45 to 90 ticks, every 150 to 250 ticks, also while
+  they walk.
 
 ## Blows and pushes
 
@@ -110,6 +110,10 @@ waterfalls that press down.
   blocks wide, in steps of 0.05 blocks, gave the same.
 - Animals that were struck run from place to place, up to 5 blocks away along each axis, and
   stop for 2 or 3 ticks at each. They do so for 40 to 64 ticks, goats for 108 to 148.
+- Zombies, husks, zombie villagers and drowned get a random resistance from 0 to 0.05 when they are
+  new, saved as the modifier `random_spawn_bonus` of `knockback_resistance`. A blow moves them less
+  by this share. Mobs made with data have none.
+- A drowned in the air falls faster than others, by another 0.008 in each tick.
 - Two bodies that overlap push each other. Along the longer side of the gap a push moves
   a mob 0.05 × √gap, at most 0.05, and along the other side in proportion. Two mobs push
   each other twice per tick, a player pushes a mob once. 18 pairs of spiders at gaps from
@@ -130,20 +134,23 @@ waterfalls that press down.
 
 | | |
 | --- | --- |
-| Zombie, spider and creeper set off | 22 ticks after they appear |
+| Zombies, spiders, creepers, endermen, silverfish and endermites set off | 22 ticks after they appear, or 20, 40, 60 … later |
 | Skeleton notices a player | 1 in 10 per tick |
 | Reach | 0.83 blocks between the two bodies |
 | Between two hits | 20 ticks; the monster steps up with each hit and is pushed back out |
-| Zombie raises its arms | 4 ticks after it sets off, not while it hits |
+| Zombie raises its arms | 4 ticks after it sets off, and from 10 ticks before its next hit; between two rounds they are down |
 | Spider leaps | from 2 to 4 blocks away, 0.4 forward and 0.4 up |
 | Skeleton circles | after it has seen its target for 20 ticks, within 15 blocks, between 7.5 and 13 blocks away; every 20 ticks it turns round in 3 of 10 cases, in each direction by itself |
-| Creeper | hisses at half pitch |
+| Creeper | swells as soon as it notices somebody within 3 blocks, also in the air, and stands; hisses at half pitch |
 
 16 hunts of each kind, with a player who stands, and with one who steps 4 blocks aside six times
 (25 to 27 December 2026):
 
-- Zombies, endermen, silverfish and endermites hunt in rounds of 20 ticks. A round begins with a
-  new way. One whose way ends stays there until the next round and behaves as if it had nothing
+- To notice somebody and to set off are two things. A player who could be hunted only from tick 40,
+  45, 50 or 55 on was noticed in one of 10 ticks, but the monsters set off in tick 42 or 62. One that
+  is in the air at that moment waits for the next, but drowned do not.
+- Zombies, creepers, endermen, silverfish and endermites hunt in rounds of 20 ticks. A round begins
+  with a new way. One whose way ends stays there until the next round and behaves as if it had nothing
   to do: it looks around, and about once in 250 ticks it strolls off and comes back. It strikes
   when it gets there and again when a round begins. So it follows a player who steps aside up to
   20 ticks later.
@@ -151,16 +158,33 @@ waterfalls that press down.
   when it steps more than a block aside, and the others within 24 ticks. With a foe who stands, 3
   of 16 came near again within 40 ticks. RustMC lets them look for a better place in one of 75
   ticks and find one in a third of these cases, which gives the same numbers.
-- Spiders follow within 10 ticks, and come near again after 20 ticks or more, 34 in the middle.
+- Spiders follow within 10 ticks, and come near again after 20 ticks or more, 34 in the middle. After
+  a leap they set off again 2 ticks after the landing: 27 of 27. How they end a way is in
+  [mob-paths.md](mob-paths.md#how-spiders-end-a-way).
 - A wolf or a spider in a leap neither steers nor bites, and its head goes back to its body.
   After the landing it keeps its speed for one tick, in which it can bite, and walks from the
   next one: 0.107, 0.097, 0.088, 0.138 and 0.165 blocks in the ticks around it for wolves.
   Wolves leap only on their way, or right after a blow, and turn back 11 to 26 ticks after it
   without looking at who struck them before.
 
-Not explained: within 0.45 blocks of a player who stands, an official wolf is now and then moved
-0.04 blocks farther out in one tick than a push does. RustMC lacks this, so its wolves bounce off
-a little slower.
+Very near to a player who stands, a mob is pushed harder, by another 0.0394 blocks along the longer
+side of the gap, whatever the gap is. The share of the ticks in which that was so, by the gap:
+
+| Gap | Endermen | Cave spiders | Wolves |
+| --- | --- | --- | --- |
+| Up to 0.25 | 244 of 245 | | |
+| 0.25 to 0.30 | 125 of 199 | | 7 of 7 |
+| 0.30 to 0.35 | 65 of 217 | | 21 of 34 |
+| 0.35 to 0.45 | 21 of 341 | 179 of 181 | 50 of 180 |
+| 0.45 to 0.50 | 1 of 61 | 1,457 of 1,719 | 8 of 77 |
+| 0.50 to 0.55 | 0 of 40 | 400 of 766 | 7 of 78 |
+| 0.55 to 0.65 | 0 of 3 | 40 of 381 | 0 of 64 |
+
+Zombies, husks and drowned had it in 12 of 12 ticks below 0.25 blocks, in 1 of 22 up to 0.30, and in
+about one of ten between 0.4 and 0.5. They are nearer than 0.3 in only one of 200 ticks.
+
+Why is unknown. RustMC pushes harder below a gap of 0.52 blocks for cave spiders and of 0.3 for all
+others, where about half of the ticks are on either side.
 
 Entity data index 15, bit `04`, shows that a monster is angry.
 
@@ -188,9 +212,10 @@ The official server sends a mob every 3 ticks at most, with `Update Entity Posit
 the same ones, and only sends a move that a player would not work out alone. It sends
 less than the official server for that reason: about 54 bytes per second instead of 161
 for a zombie that hunts. The 3 ticks are counted from the tick in which the mob appeared. Blows,
-leaps and hops are sent at once. The official server also sends the speed with every move, and
-sends both in every tick in which a mob touches a player or a wolf fights; players do not see a
-difference, so RustMC does not.
+leaps and hops are sent at once, with the speed, and so are pushes: zombies that touched a player
+were sent again after one tick 87 % of the time, and cows put 0.3 blocks apart in each tick until
+they were apart. The official server also sends the speed with every other move; players do not see
+a difference, so RustMC does not.
 
 ## How close it is
 
@@ -216,38 +241,77 @@ if it is below 4 %:
 
 | | Stand | Are struck | Run from a player | Hunt |
 | --- | --- | --- | --- | --- |
-| Cat | 19 of 19 | 22 of 22 | 19 of 19 | |
-| Ocelot | 19 of 19 | 22 of 22 | 19 of 19 | |
-| Fox | 22 of 22 | 21 of 22 | 19 of 19 | |
+| Cat | 19 of 19 | 21 of 22 | 19 of 19 | |
+| Ocelot | 19 of 19 | 21 of 22 | 19 of 19 | |
+| Fox | 22 of 22 | 22 of 22 | 22 of 22 | |
 | Wolf | 25 of 25 | 30 of 30 | | 28 of 30 |
 | Goat | 22 of 22 | 25 of 25 | | |
 | Rabbit | 22 of 22 | 25 of 25 | 22 of 22 | |
-| Phantom | 19 of 19 | | | 24 of 24 |
+| Phantom | 18 of 19 | | | 24 of 24 |
 
 Those that hunt animals, and those that die from a blow, were compared in the same way:
 
 | | Goes for prey 5 to 11 blocks away | Is killed |
 | --- | --- | --- |
-| Cat | 17 of 19 | 22 of 22 |
-| Ocelot | 22 of 22 | 22 of 22 |
-| Fox | 24 of 25, 22 of 22 and 21 of 22 | 17 of 19 |
+| Cat | 32 of 34 | 22 of 22 |
+| Ocelot | 22 of 22 | 18 of 22 |
+| Fox | 25 of 25, 22 of 22 and 21 of 22 | 20 of 22 |
 | Fox near a stranger | 37 of 37 | |
-| Wolf | 31 of 31 | 21 of 22 |
+| Wolf | 29 of 31 | 24 of 25 |
 | Goat | | 22 of 22 |
-| Rabbit | | 14 of 22 |
-| Chicken | | 19 of 19 |
+| Rabbit | | 20 of 25 |
 
 What differs among the hunts is the prey: a rabbit that was just summoned turns its body to one
 side for its first ticks on the official server, and there 7 of 48 made their first hop after about
 5 ticks and the others after about 12, while on RustMC 24 of 48 made it after 5. The killed rabbits were in another part of
 their hop for the same reason. The other values of the killed are in which tick a place is told.
 
-One official fox flew higher after its blow than all others. The ocelots that run were 48, since
+With 4,359 values about 17 differ by chance alone, such as those of the struck cats. The ocelots that run were 48, since
 two of 19 values differed by chance with 16; of 48 foxes that run 21 of 22 values agree, and they turn
 their heads a little more. The two values of the wolf are how long and how
 often it walks without a stop while its foe steps aside: official ones bounce off a player faster
-([hunts](#hunts)). Other kinds still differ more, armadillos in how they turn their heads and
-spiders in how they stay with a player.
+([hunts](#hunts)).
+
+The other kinds were compared in the same way:
+
+| | Stand | Are struck | Are killed | Hunt | In the sun |
+| --- | --- | --- | --- | --- | --- |
+| Cow | 22 of 22 | 25 of 25 | 21 of 22 |  |  |
+| Pig | 22 of 22 | 25 of 25 | 17 of 19 |  |  |
+| Sheep | 22 of 22 | 25 of 25 | 18 of 22 |  |  |
+| Chicken | 22 of 22 | 25 of 25 | 18 of 19 |  |  |
+| Armadillo | 22 of 22 | 36 of 37 | 26 of 28 |  |  |
+| Zombie | 22 of 22 | 24 of 28 | 27 of 27 | 22 of 24 | 27 of 28 |
+| Husk | 22 of 22 | 27 of 27 | 25 of 27 | 23 of 24 | 22 of 22 |
+| Zombie villager | 22 of 22 | 27 of 27 | 23 of 27 | 22 of 24 | 28 of 28 |
+| Drowned | 22 of 22 | 27 of 28 | 26 of 28 | 21 of 25 | 28 of 28 |
+| Skeleton | 22 of 22 | 34 of 34 | 32 of 34 | 30 of 31 | 28 of 28 |
+| Stray | 22 of 22 | 32 of 34 | 29 of 34 | 29 of 31 | 28 of 28 |
+| Bogged | 22 of 22 | 30 of 34 | 31 of 34 | 28 of 31 | 28 of 28 |
+| Parched | 21 of 22 | 28 of 34 | 30 of 34 | 28 of 31 | 22 of 22 |
+| Spider | 22 of 22 | 25 of 28 | 25 of 28 | 21 of 25 | 22 of 22 |
+| Cave spider | 22 of 22 | 24 of 28 | 26 of 27 | 16 of 24 | 22 of 22 |
+| Creeper | 16 of 16 | 22 of 23 | 23 of 23 | 20 of 20 | 16 of 16 |
+| Slime | 28 of 28 | 39 of 39 | 39 of 42 | 33 of 33 | 28 of 28 |
+| Enderman | 19 of 19 | 26 of 28 | 21 of 24 | 19 of 19 | 19 of 19 |
+| Witch | 19 of 19 | 28 of 31 | 27 of 31 | 27 of 28 | 19 of 19 |
+| Silverfish | 19 of 19 | 20 of 25 | 20 of 22 | 17 of 22 | 19 of 19 |
+| Endermite | 19 of 19 | 24 of 24 | 18 of 19 | 19 of 21 | 19 of 19 |
+
+All 182 scenes of both rounds together: 4,124 of 4,359 values agree, and 97 scenes in every value.
+What the others are:
+
+- How spiders and cave spiders turn and move beside a player. 48 spiders after a player who steps
+  aside turned by 54 degrees a second, official ones by 72.
+- Zombies that stand at a player step in once more about 10 ticks after each round began on the
+  official server. 48 of them after a player who steps aside agree in 19 of 24 values; they turned
+  by 66 degrees a second, official ones by 55.
+- Those that are killed: in which tick a place is told, which also changes the highest one.
+- Skeletons, strays, bogged and parched that are struck turn their heads a little more.
+- Arrows: in the official recording skeletons of another scene shot nearby.
+- Animals that follow food go around the corner on another side, so they stop up to 0.4 blocks
+  from where official ones do.
+- Endermen that stood near endermites attacked them on the official server; RustMC's do not yet.
 
 In the older table, the number of values differs where other mobs appeared nearby and were heard; those count
 as different. So do the smaller numbers of packets and bytes, which are wanted.
@@ -259,7 +323,6 @@ What still differs:
 
 - Creepers, and spiders for a part of their steps, sound like the block they walk on.
   RustMC has no table of these sounds yet, so creepers are silent.
-- A spider that fights moves a little more of the time than on the official server.
 - Hunted animals turn their heads a little faster.
 - Monsters still notice players who sneak or are invisible as if they were not.
 

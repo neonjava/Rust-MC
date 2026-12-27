@@ -20,6 +20,7 @@ use crate::server::connection::Outgoing;
 use crate::server::game::Game;
 use crate::server::game::combat::entity_motion_packet;
 use crate::server::game::effects::{Particle, SOLID};
+use crate::server::game::tracking::FLYING;
 use crate::storage::arrows::SavedArrow;
 
 /// Entity data of an arrow: a byte whose first bit is the critical trail,
@@ -123,7 +124,7 @@ impl Game {
     /// Tells everybody who sees an arrow what is new about it.
     pub(super) fn show_arrow(&mut self, arrow: &mut Arrow) {
         let entity_type = self.arrow_type(arrow.is.stack.item());
-        let (id, chunk) = (arrow.entity_id, arrow.chunk());
+        let id = arrow.entity_id;
         let mut news = Vec::new();
         if std::mem::take(&mut arrow.moved) {
             let velocity = arrow.is.placed.velocity;
@@ -138,7 +139,7 @@ impl Game {
             news.push(Arc::new(data_packet(arrow)));
         }
         for viewer in self.players.values_mut() {
-            let visible = viewer.view.has_sent(chunk);
+            let visible = viewer.is_shown(arrow.position(), FLYING);
             let known = viewer.seen.contains(&id);
             if visible && !known {
                 let Some(spawn) = entity_type.and_then(|kind| spawn_packet(arrow, kind)) else {

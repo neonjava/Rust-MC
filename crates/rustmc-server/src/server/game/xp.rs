@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use super::Game;
 use super::health::is_in_void;
+use super::tracking::LYING;
 use crate::chunk_adapter::StateKind;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
@@ -31,7 +32,6 @@ use crate::protocol::entity_spawn::{
 };
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
-use crate::server::world::view::chunk_of;
 use crate::storage::players::PlayerData;
 
 /// Registry name of the experience orb entity type.
@@ -400,12 +400,11 @@ impl Game {
         }
 
         for orb in self.xp_orbs.values_mut() {
-            let chunk = chunk_of(orb.position[0], orb.position[2]);
             let spawn = orb_spawn_packets(orb, entity_type);
             let moved = orb.moved.then(|| Arc::new(orb_position_packet(orb)));
             orb.moved = false;
             for viewer in self.players.values_mut() {
-                let visible = viewer.view.has_sent(chunk);
+                let visible = viewer.is_shown(orb.position, LYING);
                 let known = viewer.seen.contains(&orb.entity_id);
                 if visible && !known {
                     if let Some([add, data]) = &spawn {

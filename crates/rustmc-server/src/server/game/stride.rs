@@ -62,6 +62,8 @@ pub(super) struct Legs {
     pub hurries: bool,
     /// Whether it goes up walls.
     pub climbs: bool,
+    /// How much faster it gets in each tick in the air than others.
+    pub heavier: f64,
 }
 
 /// Where a mob is and how it moves.
@@ -102,7 +104,13 @@ pub(super) fn stride(
             wet.pushed(stance.velocity, way, legs.hurries),
             wet.lifted(stance.velocity[1]),
         ),
-        None => ([along(0, way[0]), along(2, way[1])], stance.velocity[1]),
+        None => {
+            let more = if stance.on_ground { 0.0 } else { legs.heavier };
+            (
+                [along(0, way[0]), along(2, way[1])],
+                stance.velocity[1] - more,
+            )
+        }
     };
 
     let is_deep = wet.is_some_and(|wet| wet.is_deep());

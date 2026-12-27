@@ -5,6 +5,7 @@
 use super::super::Difficulty;
 use super::super::falling::tests::test_game;
 use super::super::fluids::tests::fill_floor;
+use super::super::harm::Protection;
 use super::super::monsters::{MonsterKind, MonsterTypeIds};
 use super::*;
 
@@ -123,6 +124,33 @@ fn instant_potions_do_the_opposite_to_the_undead() {
         game.splash(&bottle(potion, NOBODY, at, [0.0; 3]), &bodies);
         let left = game.monsters.remove(&id).expect("one").health;
         assert!((left - health).abs() < 0.01, "{kind:?} {potion:?}: {left}");
+    }
+    end(game, dir);
+}
+
+#[test]
+fn poison_hurts_mobs_every_25_ticks_but_not_to_death() {
+    let (mut game, dir) = on_stone();
+    let at = [8.5, FEET, 8.5];
+    // The health of each after 100 ticks, from 3.
+    let official = [
+        (MonsterKind::Creeper, 1.0),
+        (MonsterKind::Witch, 2.4),
+        (MonsterKind::Husk, 3.0),
+        (MonsterKind::CaveSpider, 3.0),
+    ];
+    for (kind, health) in official {
+        let id = game.spawn_monster(kind, at).expect("one");
+        game.monsters.get_mut(&id).expect("one").health = 3.0;
+        let bodies = game.arrow_victims();
+        game.splash(&bottle(Potion::Poison, NOBODY, at, [0.0; 3]), &bodies);
+        for _ in 0..100 {
+            game.harm_mobs(&[(id, at)]);
+            // The time between two hurts is longer than it is safe after one.
+            game.monsters.get_mut(&id).expect("one").protection = Protection::default();
+        }
+        let left = game.monsters.remove(&id).expect("one").health;
+        assert!((left - health).abs() < 0.01, "{kind:?}: {left}");
     }
     end(game, dir);
 }

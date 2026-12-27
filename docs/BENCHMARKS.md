@@ -507,6 +507,13 @@ Since 27 December 2026 they follow the official server more closely. 300 mobs of
 | The player is in Creative | 1.12 and 1.00 ms | 1.21 and 1.17 ms |
 | The player is in Survival and is hunted | 1.04 and 1.04 ms | 1.08 and 1.21 ms |
 
+The changes to all other mobs later that day cost nothing more in the same test:
+
+| Processor time per tick | Before | Now |
+| --- | --- | --- |
+| The player is in Creative | 1.25 and 1.29 ms | 1.17 and 1.21 ms |
+| The player is in Survival and is hunted | 1.21 and 1.21 ms | 1.17 and 1.33 ms |
+
 ## Growing plants (23 December 2026)
 
 Processor time per tick of release builds on the development machine, 8 seconds each, two

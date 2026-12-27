@@ -349,6 +349,7 @@ impl AnimalKind {
                 Self::Armadillo => 32.0,
                 _ => WALKING_LIMIT,
             },
+            looks_ahead: false,
         }
     }
 
@@ -675,6 +676,7 @@ impl Animal {
                 ..Frailty::default()
             },
             exposure: self.exposure,
+            health: self.health,
         }
     }
 

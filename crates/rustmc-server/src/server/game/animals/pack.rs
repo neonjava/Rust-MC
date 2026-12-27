@@ -262,7 +262,7 @@ impl Game {
             animal.mind.pursuit.ends(feet, &mut self.random);
         }
         let hunt = &mut animal.mind.pursuit;
-        let turn = hunt.turn(Manner::Stands, feet, &mut self.random);
+        let turn = hunt.turn(Manner::Stands, (feet, false), &mut self.random);
         if turn == Turn::SetsOff {
             // The old way ended here, also if its foe is where it was.
             animal.route = None;

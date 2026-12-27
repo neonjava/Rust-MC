@@ -469,6 +469,11 @@ impl MonsterKind {
     }
 
     /// Whether it goes up walls.
+    /// How much faster it gets in each tick of a fall than others, in blocks a tick.
+    pub(super) fn heavier(self) -> f64 {
+        if self == Self::Drowned { 0.008 } else { 0.0 }
+    }
+
     pub(super) fn climbs(self) -> bool {
         self.family() == Family::Spider
     }
@@ -497,16 +502,13 @@ impl MonsterKind {
     /// What it likes to look at. Silverfish look at nothing.
     pub(super) fn habits(self) -> Habits {
         if self == Self::Silverfish {
-            return Habits {
-                notices: 0.0,
-                glances: Glances::Never,
-                neck: WALKING_LIMIT,
-            };
+            return Habits::BLIND;
         }
         Habits {
             notices: 8.0,
             glances: Glances::Seldom(70),
             neck: WALKING_LIMIT,
+            looks_ahead: self == Self::Endermite,
         }
     }
 
@@ -583,6 +585,7 @@ impl MonsterKind {
             freezes: !self.traits().stands_frost,
             burns_in_sunlight: self.traits().burns_by_day,
             hates_water: self.family() == Family::Enderman,
+            is_poisoned: !self.is_undead() && self.family() != Family::Spider,
         }
     }
 
