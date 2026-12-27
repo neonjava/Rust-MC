@@ -48,6 +48,7 @@ use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::slot::encode_slot;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::items::SwingAnimation;
+use crate::server::join::GameMode;
 use crate::storage::players::FULL_AIR;
 use crate::world::inventory::{
     CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT, OFF_HAND_SLOT, PlayerInventory,
@@ -161,7 +162,11 @@ impl PlayerEntityData {
             pose: shown_pose(player),
             frozen: player.health.exposure.frozen,
             health: player.health.health.max(0.0),
-            effects: player.effects.shown(),
+            effects: if player.game_mode == GameMode::Spectator {
+                ShownEffects::NONE
+            } else {
+                player.effects.shown()
+            },
             bed: player.asleep.map(|asleep| asleep.bed()),
             main_hand: player.main_hand,
             skin_parts: player.skin_parts,
@@ -244,9 +249,16 @@ fn entity_flags(player: &Player) -> u8 {
     } else {
         0
     };
+    // Without it, others would see the whole body.
+    let spectating = if player.game_mode == GameMode::Spectator {
+        FLAG_INVISIBLE
+    } else {
+        0
+    };
     let shown = |kind, flag| if player.effects.has(kind) { flag } else { 0 };
     crouching
         | burning
+        | spectating
         | shown(EffectKind::Invisibility, FLAG_INVISIBLE)
         | shown(EffectKind::Glowing, FLAG_GLOWING)
 }

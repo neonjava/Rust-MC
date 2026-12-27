@@ -389,6 +389,8 @@ fn a_thrown_item_is_still_there_after_a_crash_and_after_a_stop() {
     receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
     run_command(&mut client, "gamemode survival");
     run_command(&mut client, "give @s stone 10");
+    // What is shown of the gift is gone after a tick.
+    receive_until(&mut client, play::clientbound::REMOVE_ENTITIES);
     move_to(&mut client, [8.5, f64::from(top), 8.5], true);
     let throw = encode_player_action(&PlayerAction {
         status: PlayerActionStatus::DropItemStack,

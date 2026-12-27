@@ -63,7 +63,9 @@
   - Mistakes show where in the line they are. A click on them puts the line back into the chat box.
   - Operators are told what other operators and the console do. The game rules `send_command_feedback` and `log_admin_commands` work.
   - `op`, `deop`, `ban`, `pardon` and the whitelist take selectors, `^` coordinates work, `list uuids` and `help <command>` are new, and `give` drops what does not fit.
+  - Items from `give` pop up with a sound.
   - `time set day` and the other names go on to the next such time. `time query daytime` is now `time query time`, as in 26.3.
+- Players in Spectator mode are invisible to others.
 - Clicks work on repeaters, comparators, note blocks with all their instruments, bells, cakes, flower pots, daylight detectors, copper golem statues and dragon eggs. Blocks with a menu that is not there yet no longer let you place the block in your hand beside them by mistake.
 - Vines, lichen, corals, amethyst, dripstone, chorus, mushrooms, lily pads and other growths need their hold, as on the official server. Vines and lichen lose only the side whose wall is gone, and mushrooms do not stay in bright light.
 - Charged creepers explode with twice the power; they were as weak as plain ones.

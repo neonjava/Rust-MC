@@ -10,6 +10,8 @@
 //! `Java Edition protocol/Packets` (Game Event 3 "Change game mode",
 //! Set Container Slot, Synchronize Player Position, Set Time).
 
+use std::sync::Arc;
+
 use super::Game;
 use super::attributes::Attribute;
 use super::chat::Sender;
@@ -370,16 +372,20 @@ impl Game {
         player.game_mode = mode;
         let allowed = mode.ability_flags() & ability::ALLOW_FLYING != 0;
         player.flying = mode == GameMode::Spectator || (allowed && player.flying);
+        // The official server sends them before the mode and after it.
+        let abilities = Arc::new(abilities(mode, player.flying));
+        player.handle.send(Outgoing::Shared(Arc::clone(&abilities)));
+        self.announce_game_mode(id);
         let mut event = vec![GAME_EVENT_CHANGE_GAME_MODE];
         event.extend(f32::from(mode as u8).to_be_bytes());
-        player.handle.send(Outgoing::Packet(Packet {
+        let event = Packet {
             id: clientbound::GAME_EVENT,
             body: event,
-        }));
-        player
-            .handle
-            .send(Outgoing::Packet(abilities(mode, player.flying)));
-        self.announce_game_mode(id);
+        };
+        if let Some(player) = self.players.get(&id) {
+            player.handle.send(Outgoing::Packet(event));
+            player.handle.send(Outgoing::Shared(abilities));
+        }
     }
 
     fn give(
@@ -427,7 +433,7 @@ impl Game {
         };
         let before = player.slots();
         let mut remaining = count;
-        let mut too_many = Vec::new();
+        let (mut shown, mut too_many) = (Vec::new(), Vec::new());
         while remaining > 0 {
             let size = remaining.min(u32::from(max_stack)) as u16;
             remaining -= u32::from(size);
@@ -435,11 +441,17 @@ impl Game {
                 break;
             };
             let left = player.inventory.grant_item(stack.clone()).unwrap_or(size);
-            if left > 0 {
+            // In Creative, what does not fit is gone, as with items from the ground.
+            if left > 0 && player.game_mode != GameMode::Creative {
                 too_many.extend(ItemStack::try_new(item, left, max_stack));
+            } else {
+                shown.extend(ItemStack::try_new(item, 1, max_stack));
             }
         }
         player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
+        for stack in shown {
+            self.show_given(id, stack);
+        }
         for stack in too_many {
             self.throw(id, stack);
         }

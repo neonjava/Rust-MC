@@ -805,6 +805,11 @@ impl Game {
                 Ok(confirmed) => {
                     if player.awaiting_teleport == u32::try_from(confirmed.teleport_id).ok() {
                         player.awaiting_teleport = None;
+                        // They may have turned since it was sent.
+                        if let Some([yaw, pitch]) = confirmed.target_rot {
+                            (player.yaw, player.pitch) = (yaw, pitch);
+                            player.moved = true;
+                        }
                         player.pace.restart(player.position);
                         player.drift = mobs::Drift::default();
                     }

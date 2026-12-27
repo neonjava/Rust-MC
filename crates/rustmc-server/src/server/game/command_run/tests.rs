@@ -8,8 +8,12 @@ use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::Duration;
 
 use super::super::animals::AnimalKind;
-use super::super::falling::tests::test_game;
+use super::super::appearance::PlayerEntityData;
+use super::super::falling::tests::{add_player, test_game};
 use super::super::{Event, Game, Sender};
+use crate::java_packets::play::serverbound;
+use crate::java_wire::put_varint;
+use crate::net::framing::Packet;
 use crate::net::identity::GameProfile;
 use crate::net::session_server::{SessionVerifier, VerifyError};
 use crate::server::config::ServerConfig;
@@ -127,5 +131,108 @@ fn summoned_mobs_look_south_with_their_heads_too() {
         assert_eq!((fox.yaw, fox.mind.look.head), (0.0, 0.0));
     }
     drop(game);
+    std::fs::remove_dir_all(dir).expect("clean up");
+}
+
+/// As on the official server: it pops up for one tick, and nobody can take it.
+#[test]
+fn given_items_are_shown_for_a_tick() {
+    let (mut game, dir) = test_game(&[]);
+    let (id, at) = (1, [0.5, 64.0, 0.5]);
+    let _told = add_player(&mut game, id, at);
+    // The test has no list of items to look them up in.
+    game.give_to(id, "minecraft:stone", 65, 64);
+    let [x, y, z] = at;
+    let shown: Vec<_> = game.drops.values().map(|drop| &drop.item).collect();
+    assert_eq!(shown.len(), 2, "one for each stack");
+    for item in shown {
+        assert_eq!(
+            (item.stack.item(), item.stack.count()),
+            ("minecraft:stone", 1)
+        );
+        assert!((item.position[1] - y - 1.32).abs() < 1e-6);
+        assert_eq!([item.position[0], item.position[2]], [x, z]);
+    }
+    let held = |game: &Game| {
+        let slots = game.players[&id].slots();
+        slots
+            .iter()
+            .flatten()
+            .map(|stack| u32::from(stack.count()))
+            .sum::<u32>()
+    };
+    assert_eq!(held(&game), 65);
+    game.tick_drops();
+    assert!(game.drops.is_empty());
+    assert_eq!(held(&game), 65);
+    std::fs::remove_dir_all(dir).expect("clean up");
+}
+
+#[test]
+fn others_do_not_see_spectators() {
+    let (mut game, dir) = test_game(&[]);
+    let (id, at) = (1, [0.5, 64.0, 0.5]);
+    let _told = add_player(&mut game, id, at);
+    let looks = |game: &Game| PlayerEntityData::of(&game.players[&id]);
+    let before = looks(&game);
+    game.run_command(Sender::Console, "gamemode spectator @a");
+    let hidden = looks(&game)
+        .changes_from(&before, 1, |_| None)
+        .expect("a change");
+    assert_eq!(hidden.body, [1, 0, 0, 0x20, 0xff]);
+    game.run_command(Sender::Console, "gamemode survival @a");
+    assert!(looks(&game).changes_from(&before, 1, |_| None).is_none());
+    std::fs::remove_dir_all(dir).expect("clean up");
+}
+
+#[test]
+fn what_does_not_fit_is_dropped_except_in_creative() {
+    let (mut game, dir) = test_game(&[]);
+    let _told = add_player(&mut game, 1, [0.5, 64.0, 0.5]);
+    // 36 stacks fit.
+    game.give_to(1, "minecraft:stone", 2_368, 64);
+    game.tick_drops();
+    let lying = |game: &Game| -> Vec<u16> {
+        game.drops
+            .values()
+            .map(|drop| drop.item.stack.count())
+            .collect()
+    };
+    assert_eq!(lying(&game), [64]);
+    game.drops.clear();
+    game.run_command(Sender::Console, "gamemode creative @a");
+    game.give_to(1, "minecraft:stone", 64, 64);
+    assert_eq!(lying(&game), [1], "only the one that is shown");
+    game.tick_drops();
+    assert!(game.drops.is_empty());
+    std::fs::remove_dir_all(dir).expect("clean up");
+}
+
+#[test]
+fn a_confirmed_teleport_tells_where_they_look() {
+    let (mut game, dir) = test_game(&[]);
+    let _told = add_player(&mut game, 1, [0.5, 64.0, 0.5]);
+    game.run_command(Sender::Console, "tp Player1 3 64 3");
+    let expected = game.players[&1].awaiting_teleport.expect("a teleport");
+    let confirm = |teleport: u32, yaw: f32| {
+        let mut body = Vec::new();
+        put_varint(teleport, &mut body);
+        body.extend(
+            [3.5f64, 64.0, 3.5]
+                .iter()
+                .flat_map(|part| part.to_be_bytes()),
+        );
+        body.extend([yaw, 10.0].iter().flat_map(|part| part.to_be_bytes()));
+        let packet = Packet {
+            id: serverbound::ACCEPT_TELEPORTATION,
+            body,
+        };
+        Event::Packet { id: 1, packet }
+    };
+    game.handle(confirm(expected + 1, 20.0));
+    assert_eq!(game.players[&1].yaw, 0.0, "another teleport");
+    game.handle(confirm(expected, 90.0));
+    let player = &game.players[&1];
+    assert_eq!((player.yaw, player.pitch), (90.0, 10.0));
     std::fs::remove_dir_all(dir).expect("clean up");
 }

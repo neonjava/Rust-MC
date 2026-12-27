@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use super::Game;
+use super::combat::SoundSource;
 use super::entity_files::{ChunkPos, Kept};
 use super::health::is_in_void;
 use super::stride::Wet;
@@ -315,9 +316,33 @@ impl Game {
 
     /// Throws a stack the way a player looks.
     pub(super) fn throw(&mut self, id: ConnectionId, stack: ItemStack) {
-        let Some(player) = self.players.get(&id) else {
+        if let Some((position, velocity)) = self.aim(id) {
+            self.add_item(stack, position, velocity, THROWN_PICKUP_DELAY_TICKS);
+        }
+    }
+
+    /// Lets an item that a player was given pop up for a tick, with its sound. Nobody can take
+    /// it.
+    pub(super) fn show_given(&mut self, id: ConnectionId, stack: ItemStack) {
+        const SOUND: &str = "minecraft:entity.item.pickup";
+        const VOLUME: f32 = 0.2;
+        let Some((position, velocity)) = self.aim(id) else {
             return;
         };
+        let shown = self.add_item(stack, position, velocity, NEVER_PICKED_UP);
+        if let Some(shown) = shown.and_then(|shown| self.drops.get_mut(&shown)) {
+            shown.item.age = DESPAWN_TICKS - 1;
+        }
+        let feet = self.players.get(&id).map(|player| player.position);
+        let pitch = (self.random.next_float() - self.random.next_float()) * 1.4 + 2.0;
+        if let Some(feet) = feet {
+            self.play_sound(SoundSource::Players, feet, SOUND, VOLUME, pitch);
+        }
+    }
+
+    /// Where a thrown item starts, and how fast.
+    fn aim(&mut self, id: ConnectionId) -> Option<([f64; 3], [f64; 3])> {
+        let player = self.players.get(&id)?;
         let (yaw, pitch) = (
             f64::from(player.yaw).to_radians(),
             f64::from(player.pitch).to_radians(),
@@ -332,22 +357,20 @@ impl Game {
             -pitch.sin() * THROW_SPEED + THROW_LIFT + (random() - random()) * THROW_LIFT_SPREAD,
             yaw.cos() * pitch.cos() * THROW_SPEED + angle.sin() * spread,
         ];
-        let position = [x, y + eye_height - THROW_BELOW_EYES, z];
-        self.add_item(stack, position, velocity, THROWN_PICKUP_DELAY_TICKS);
+        Some(([x, y + eye_height - THROW_BELOW_EYES, z], velocity))
     }
 
+    /// Puts an item into the world and returns its entity ID.
     pub(super) fn add_item(
         &mut self,
         stack: ItemStack,
         position: [f64; 3],
         velocity: [f64; 3],
         pickup_delay: i16,
-    ) {
+    ) -> Option<i32> {
         let entity_id = self.take_entity_id();
         let mut uuid = [0u8; 16];
-        if random_bytes(&mut uuid).is_err() {
-            return;
-        }
+        random_bytes(&mut uuid).ok()?;
         self.drops.insert(
             entity_id,
             Dropped {
@@ -365,6 +388,7 @@ impl Game {
         self.entity_work.note(entity_id, chunk);
         // Seen where it appears, before it flies.
         self.track_drops(Some(entity_id));
+        Some(entity_id)
     }
 
     pub(super) fn take_entity_id(&mut self) -> i32 {

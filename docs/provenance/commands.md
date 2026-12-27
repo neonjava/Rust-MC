@@ -77,3 +77,16 @@ Mistakes are red. One in how a line is written has a second message with its pla
 - Missing: selector arguments, `@e` and `@n`, components of items, data of summoned mobs.
 
 The keys are in the client's language files. The English sentences for the log are RustMC's own.
+
+### What clients are sent
+
+57 commands were run from the console, and what the player concerned and a player beside them were
+sent was read.
+
+- `give` shows one item for each stack that fits: it starts like a thrown one, cannot be picked up
+  and is gone after a tick. `entity.item.pickup` sounds with volume 0.2 and a pitch of 0.6 to 3.4.
+  What does not fit is thrown, but in Creative it is gone.
+- `gamemode` sends Player Abilities, Player Info Update, the Game Event and Player Abilities again.
+  A spectator is invisible (entity flag `0x20`) and has no effect particles.
+- Accept Teleportation says where the client looks; the player looks there from then on.
+- Not done: recipes that `give` unlocks, waypoints of the locator bar, and the attribute `scale`.
