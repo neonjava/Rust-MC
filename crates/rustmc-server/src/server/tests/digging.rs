@@ -234,7 +234,7 @@ fn survival_digging_validates_time_broadcasts_cracks_gates_drops_and_breaks_tool
         1,
     );
     run_command(&mut miner, "gamemode survival");
-    expect_message(&mut miner, "Set game mode to Survival Mode for Miner");
+    expect_message(&mut miner, "Set own game mode to survival");
 
     // 1. Premature FinishedDigging on stone is refused and block restored to stone!
     send_dig(&mut miner, 0, pos1, 10);
@@ -381,7 +381,7 @@ fn drifting_out_of_reach_mid_dig_and_back_still_breaks_the_block() {
         1,
     );
     run_command(&mut miner, "gamemode survival");
-    expect_message(&mut miner, "Set game mode to Survival Mode for Miner");
+    expect_message(&mut miner, "Set own game mode to survival");
 
     // Start in reach, step 8 blocks away (about 7.6 from the block, past the
     // 5.5 limit) for a while, come back, then finish after the dig time.

@@ -100,13 +100,8 @@ fn editor_opened(client: &mut Client) -> bool {
         answer_like_a_client(client, &packet);
         match packet.id {
             play::clientbound::OPEN_SIGN_EDITOR => return true,
-            play::clientbound::SYSTEM_CHAT => {
-                let message =
-                    crate::protocol::chat::SystemChatMessagePacket::decode_payload(&packet.body)
-                        .expect("system chat");
-                if message.content.to_plain_text().starts_with("RustMC") {
-                    return false;
-                }
+            play::clientbound::SYSTEM_CHAT if system_words(&packet).starts_with("RustMC") => {
+                return false;
             }
             _ => {}
         }

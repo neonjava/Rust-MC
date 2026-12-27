@@ -12,6 +12,8 @@
 //! (docs/provenance/game-rules.md); the registry `game_rule` of its reports.
 
 use super::Game;
+use super::chat::Sender;
+use super::texts::{Mistake, text, translated};
 use crate::server::connection::Outgoing;
 use crate::server::join::{EVENT_IMMEDIATE_RESPAWN, EVENT_LIMITED_CRAFTING, game_event};
 use crate::server::log;
@@ -199,37 +201,13 @@ impl GameRule {
         name.strip_prefix(NAMESPACE).unwrap_or(name)
     }
 
-    pub fn kind(self) -> Kind {
-        self.entry().kind
+    /// Its name with the namespace.
+    pub fn id(self) -> &'static str {
+        self.entry().name
     }
 
-    /// Reads a value as it is typed.
-    pub fn parse(self, text: &str) -> Result<i32, String> {
-        match self.kind() {
-            Kind::Switch => match text {
-                "true" => Ok(1),
-                "false" => Ok(0),
-                _ => Err(format!(
-                    "Invalid boolean: expected 'true' or 'false' but found '{text}'"
-                )),
-            },
-            Kind::Number(least, most) => {
-                let number = text
-                    .parse()
-                    .map_err(|_| format!("Invalid integer '{text}'"))?;
-                if number < least {
-                    Err(format!(
-                        "Integer must not be less than {least}: found {number}"
-                    ))
-                } else if number > most {
-                    Err(format!(
-                        "Integer must not be more than {most}: found {number}"
-                    ))
-                } else {
-                    Ok(number)
-                }
-            }
-        }
+    pub fn kind(self) -> Kind {
+        self.entry().kind
     }
 
     fn shown(self, value: i32) -> String {
@@ -339,29 +317,28 @@ impl Game {
     /// The `gamerule` command: asks for a rule or changes it.
     pub(super) fn game_rule(
         &mut self,
+        sender: Sender,
         rule: GameRule,
         value: Option<i32>,
-    ) -> Result<String, String> {
+    ) -> Result<(), Mistake> {
         let name = rule.name();
         let before = self.game_rules.number(rule);
+        let with = |value| vec![text(name), text(&rule.shown(value))];
         let Some(value) = value else {
-            return Ok(format!(
-                "Game rule {name} is currently set to {}",
-                rule.shown(before)
-            ));
+            self.answer(sender, &translated("commands.gamerule.query", with(before)));
+            return Ok(());
         };
-        let shown = rule.shown(value);
         if value == before {
-            return Err(format!("Game rule {name} is already set to {shown}"));
+            return Err(Mistake::new("commands.gamerule.not_set", with(value)));
         }
         self.game_rules.values[rule as usize] = value;
         self.rule_changed(rule);
         self.save_game_rules();
-        let mut reply = format!("Game rule {name} is now set to {shown}");
+        self.done(sender, translated("commands.gamerule.set", with(value)));
         if !rule.entry().works {
-            reply.push_str("\nRustMC does not act on this rule yet");
+            self.answer(sender, &text("RustMC does not act on this rule yet"));
         }
-        Ok(reply)
+        Ok(())
     }
 
     /// Does what cannot wait until somebody asks for the rule.

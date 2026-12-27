@@ -11,14 +11,16 @@
 //! and required permission level), `Permission level`.
 
 use super::attributes::{Attribute, Operation};
+use super::command_tree::{self, Node};
 use super::effects::{self, Effect, EffectKind};
 use super::game_rules::GameRule;
 use super::hunger::Difficulty;
-use crate::commands::{
-    Coordinate, Coordinates3, GameMode as ModeName, MAX_GIVE_COUNT, TICKS_PER_DAY, TIME_DAY,
-    TIME_MIDNIGHT, TIME_NIGHT, TIME_NOON, TargetSelector, tokenize_command,
-};
+use super::texts::Mistake;
+use crate::commands::{Coordinate, Coordinates3, TargetSelector};
 use crate::server::join::GameMode;
+use reading::{Known, Part, Part::*};
+
+mod reading;
 
 /// Where a teleport goes.
 #[derive(Debug, Clone, PartialEq)]
@@ -67,18 +69,23 @@ impl WeatherKind {
 }
 
 /// What `/time query` reports.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimeQuery {
-    DayTime,
+    /// All ticks of the clock.
+    Time,
+    /// The age of the world.
     GameTime,
-    Day,
+    /// The time in a day, a month and so on.
+    Timeline(String),
 }
 
 /// A change to the day clock or a question about it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimeAction {
     Set(u64),
-    Add(u64),
+    /// Goes on to the next time of this name, such as noon.
+    Marker(String),
+    Add(i64),
     Query(TimeQuery),
 }
 
@@ -101,8 +108,8 @@ pub enum EffectAction {
 /// What `/attribute` does; the numbers in the questions are a scale.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AttributeAction {
-    Get(f64),
-    BaseGet(f64),
+    Get,
+    BaseGet,
     BaseSet(f64),
     BaseReset,
     Add {
@@ -111,7 +118,7 @@ pub enum AttributeAction {
         operation: Operation,
     },
     Remove(String),
-    ModifierGet(String, f64),
+    ModifierGet(String),
 }
 
 /// A subcommand of `/whitelist`.
@@ -121,16 +128,19 @@ pub enum WhitelistAction {
     Off,
     List,
     Reload,
-    Add(String),
-    Remove(String),
+    Add(TargetSelector),
+    Remove(TargetSelector),
 }
 
 /// A parsed command.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    Help,
+    /// All commands, or how one is used.
+    Help(Option<String>),
     Version,
-    List,
+    List {
+        uuids: bool,
+    },
     Say(String),
     GameMode {
         mode: GameMode,
@@ -166,10 +176,10 @@ pub enum Command {
         reason: Option<String>,
     },
     Ban {
-        player: String,
+        player: TargetSelector,
         reason: Option<String>,
     },
-    Pardon(String),
+    Pardon(TargetSelector),
     /// An address, or a player who is on.
     BanIp {
         target: String,
@@ -178,8 +188,8 @@ pub enum Command {
     PardonIp(String),
     BanList(BanKind),
     Whitelist(WhitelistAction),
-    Op(String),
-    Deop(String),
+    Op(TargetSelector),
+    Deop(TargetSelector),
     Stop,
 }
 
@@ -191,44 +201,12 @@ pub enum BanKind {
     Addresses,
 }
 
-impl Command {
-    /// The command's name in [`COMMANDS`], which decides who may run it.
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::Help => "help",
-            Self::Version => "version",
-            Self::List => "list",
-            Self::Say(_) => "say",
-            Self::GameMode { .. } => "gamemode",
-            Self::Teleport { .. } => "tp",
-            Self::Give { .. } => "give",
-            Self::Time(_) => "time",
-            Self::Weather(..) => "weather",
-            Self::GameRule(..) => "gamerule",
-            Self::Difficulty(_) => "difficulty",
-            Self::Summon { .. } => "summon",
-            Self::Effect(_) => "effect",
-            Self::Attribute { .. } => "attribute",
-            Self::Kick { .. } => "kick",
-            Self::Ban { .. } => "ban",
-            Self::Pardon(_) => "pardon",
-            Self::BanIp { .. } => "ban-ip",
-            Self::PardonIp(_) => "pardon-ip",
-            Self::BanList(_) => "banlist",
-            Self::Whitelist(_) => "whitelist",
-            Self::Op(_) => "op",
-            Self::Deop(_) => "deop",
-            Self::Stop => "stop",
-        }
-    }
-}
-
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
 pub const COMMANDS: [(&str, u8, &str); 24] = [
-    ("help", 0, "/help"),
+    ("help", 0, "/help [<command>]"),
     ("version", 0, "/version"),
-    ("list", 0, "/list"),
+    ("list", 0, "/list [uuids]"),
     ("say", 2, "/say <message>"),
     ("gamemode", 2, "/gamemode <mode> [<target>]"),
     (
@@ -240,7 +218,7 @@ pub const COMMANDS: [(&str, u8, &str); 24] = [
     (
         "time",
         2,
-        "/time set|add <time> | /time query daytime|gametime|day",
+        "/time set <time>|<marker> | /time add <time> | /time query time|gametime|<timeline>",
     ),
     ("weather", 2, "/weather clear|rain|thunder [<duration>]"),
     ("gamerule", 2, "/gamerule <rule> [<value>]"),
@@ -304,381 +282,228 @@ pub fn message_argument(line: &str) -> Option<(&'static str, &str)> {
     }
 }
 
-/// Parses a command line, with or without its leading `/`.
-pub fn parse(input: &str) -> Result<Command, String> {
-    let input = input.strip_prefix('/').unwrap_or(input).trim();
-    let (name, rest) = input.split_once(' ').unwrap_or((input, ""));
-    let rest = rest.trim();
-    let args = tokenize_command(rest).map_err(|error| error.to_string())?;
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let usage = || {
-        let name = listed_name(name);
-        COMMANDS
-            .iter()
-            .find(|(command, _, _)| *command == name)
-            .map_or_else(
-                || format!("Unknown command: {name}"),
-                |(_, _, usage)| format!("Usage: {usage}"),
-            )
+/// The command of a line without its slash, for a sender with `level`. Commands that need more
+/// are as unknown to them as those that do not exist.
+pub(super) fn parse(line: &str, level: u8, known: Known<'_>) -> Result<Command, Mistake> {
+    let may = |node: &&Node| required_level(node.name).is_some_and(|needed| level >= needed);
+    let commands: Vec<&Node> = command_tree::all().iter().filter(may).collect();
+    let parts = reading::read(line, &commands, known)?;
+    // The tree has nothing that is not here; `every_way_through_the_tree_is_a_command` tests it.
+    command_of(&parts).ok_or_else(|| Mistake::new("command.unknown.command", vec![]))
+}
+
+/// The one player or the players that a part names.
+fn who(part: &Part) -> Option<TargetSelector> {
+    match part {
+        Part::Who(selector) => Some(selector.clone()),
+        _ => None,
+    }
+}
+
+/// The reason at the end of a command, if there is one.
+fn reason(rest: &[Part]) -> Option<Option<String>> {
+    match rest {
+        [] => Some(None),
+        [Words(reason)] => Some(Some(reason.clone())),
+        _ => None,
+    }
+}
+
+fn command_of(parts: &[Part]) -> Option<Command> {
+    let [Word(name), rest @ ..] = parts else {
+        return None;
     };
-    let selector = |text: &str| TargetSelector::parse(text).map_err(|error| error.to_string());
-    Ok(match (name, args.as_slice()) {
-        ("help", []) => Command::Help,
-        ("version" | "ver", []) => Command::Version,
-        ("list", []) => Command::List,
+    Some(match (listed_name(name), rest) {
+        ("help", []) => Command::Help(None),
+        ("help", [Words(name)]) => Command::Help(Some(name.clone())),
+        ("version", []) => Command::Version,
+        ("list", []) => Command::List { uuids: false },
+        ("list", [Word("uuids")]) => Command::List { uuids: true },
         ("stop", []) => Command::Stop,
-        ("say", [_, ..]) => Command::Say(rest.to_owned()),
-        ("gamemode", [mode, target @ ..]) if target.len() <= 1 => Command::GameMode {
-            mode: game_mode(mode)?,
-            target: target.first().map(|t| selector(t)).transpose()?,
+        ("say", [Words(text)]) => Command::Say(text.clone()),
+        ("gamemode", [Mode(mode), target @ ..]) => Command::GameMode {
+            mode: *mode,
+            target: target.first().and_then(who),
         },
-        ("tp" | "teleport", [destination]) => Command::Teleport {
-            targets: None,
-            destination: Destination::Player(selector(destination)?),
+        ("tp", rest) => teleport(rest)?,
+        ("give", [Who(targets), Id(item), count @ ..]) => Command::Give {
+            targets: targets.clone(),
+            item: item.clone(),
+            count: match count {
+                [Number(count)] => count.unsigned_abs(),
+                _ => 1,
+            },
         },
-        ("tp" | "teleport", [targets, destination]) => Command::Teleport {
-            targets: Some(selector(targets)?),
-            destination: Destination::Player(selector(destination)?),
-        },
-        ("tp" | "teleport", [x, y, z]) => Command::Teleport {
-            targets: None,
-            destination: Destination::Position(coordinates(x, y, z)?),
-        },
-        ("tp" | "teleport", [targets, x, y, z]) => Command::Teleport {
-            targets: Some(selector(targets)?),
-            destination: Destination::Position(coordinates(x, y, z)?),
-        },
-        ("tp" | "teleport", [targets, x, y, z, look @ ..]) => Command::Teleport {
-            targets: Some(selector(targets)?),
-            destination: Destination::Facing(
-                coordinates(x, y, z)?,
-                look_of(look)?.ok_or_else(usage)?,
-            ),
-        },
-        ("give", [targets, item]) => give(selector(targets)?, item, None)?,
-        ("give", [targets, item, count]) => give(selector(targets)?, item, Some(count))?,
-        ("time", ["set", value]) => Command::Time(TimeAction::Set(time_value(value, true)?)),
-        ("time", ["add", value]) => Command::Time(TimeAction::Add(time_value(value, false)?)),
-        ("time", ["query", what]) => Command::Time(TimeAction::Query(match *what {
-            "daytime" => TimeQuery::DayTime,
-            "gametime" => TimeQuery::GameTime,
-            "day" => TimeQuery::Day,
-            _ => return Err(usage()),
-        })),
-        ("weather", [kind]) => Command::Weather(WeatherKind::parse(kind).ok_or_else(usage)?, None),
-        ("weather", [kind, time]) => {
-            let kind = WeatherKind::parse(kind).ok_or_else(usage)?;
-            Command::Weather(kind, Some(duration(time)?))
+        ("time", [Word("set"), Ticks(time)]) => {
+            Command::Time(TimeAction::Set(u64::from(time.unsigned_abs())))
         }
-        ("gamerule", [name, value @ ..]) if value.len() <= 1 => {
-            let rule =
-                GameRule::named(name).ok_or_else(|| format!("Unknown game rule '{name}'"))?;
-            let value = value.first().map(|text| rule.parse(text)).transpose()?;
-            Command::GameRule(rule, value)
+        ("time", [Word("set"), Id(marker)]) => Command::Time(TimeAction::Marker(marker.clone())),
+        ("time", [Word("add"), Ticks(time)]) => Command::Time(TimeAction::Add(i64::from(*time))),
+        ("time", [Word("query"), Word("time")]) => {
+            Command::Time(TimeAction::Query(TimeQuery::Time))
         }
+        ("time", [Word("query"), Word("gametime")]) => {
+            Command::Time(TimeAction::Query(TimeQuery::GameTime))
+        }
+        ("time", [Word("query"), Id(line)]) => {
+            Command::Time(TimeAction::Query(TimeQuery::Timeline(line.clone())))
+        }
+        ("weather", [Word(kind), time @ ..]) => Command::Weather(
+            WeatherKind::parse(kind)?,
+            match time {
+                [Ticks(ticks)] => Some(ticks.unsigned_abs()),
+                _ => None,
+            },
+        ),
+        ("gamerule", [Word(rule), value @ ..]) => Command::GameRule(
+            GameRule::named(rule)?,
+            match value {
+                [Number(number)] => Some(*number),
+                [Switch(is_on)] => Some(i32::from(*is_on)),
+                _ => None,
+            },
+        ),
         ("difficulty", []) => Command::Difficulty(None),
-        ("difficulty", [value]) => {
-            Command::Difficulty(Some(Difficulty::parse(value).ok_or_else(usage)?))
+        ("difficulty", [Word(name)]) => Command::Difficulty(Some(Difficulty::parse(name)?)),
+        ("summon", [Id(entity), place @ ..]) => Command::Summon {
+            entity: entity.clone(),
+            position: match place {
+                [Place(place)] => Some(*place),
+                _ => None,
+            },
+        },
+        ("effect", [Word("give"), Who(targets), Id(kind), rest @ ..]) => {
+            effect_give(targets.clone(), EffectKind::named(kind)?, rest)
         }
-        ("summon", [entity]) => Command::Summon {
-            entity: normalize_id(entity),
-            position: None,
+        ("effect", [Word("clear"), rest @ ..]) => Command::Effect(EffectAction::Clear {
+            targets: rest.first().and_then(who),
+            kind: match rest.get(1) {
+                Some(Id(kind)) => Some(EffectKind::named(kind)?),
+                _ => None,
+            },
+        }),
+        ("attribute", [Who(target), Id(name), action @ ..]) => Command::Attribute {
+            target: target.clone(),
+            attribute: Attribute::named(name)?,
+            action: attribute_action(action)?,
         },
-        ("summon", [entity, x, y, z]) => Command::Summon {
-            entity: normalize_id(entity),
-            position: Some(coordinates(x, y, z)?),
+        ("kick", [Who(target), rest @ ..]) => Command::Kick {
+            target: target.clone(),
+            reason: reason(rest)?,
         },
-        ("effect", ["give", targets, kind, rest @ ..]) if rest.len() <= 3 => {
-            effect_give(selector(targets)?, kind, rest)?
-        }
-        ("effect", ["clear", rest @ ..]) if rest.len() <= 2 => {
-            Command::Effect(EffectAction::Clear {
-                targets: rest.first().map(|text| selector(text)).transpose()?,
-                kind: rest.get(1).map(|name| effect_kind(name)).transpose()?,
-            })
-        }
-        ("attribute", [target, name, action @ ..]) => Command::Attribute {
-            target: selector(target)?,
-            attribute: Attribute::named(&normalize_id(name))
-                .ok_or_else(|| format!("Unknown attribute '{name}'"))?,
-            action: attribute_action(action)?.ok_or_else(usage)?,
+        ("ban", [Who(player), rest @ ..]) => Command::Ban {
+            player: player.clone(),
+            reason: reason(rest)?,
         },
-        ("kick", [target, reason @ ..]) => Command::Kick {
-            target: selector(target)?,
-            reason: (!reason.is_empty()).then(|| reason.join(" ")),
+        ("pardon", [Who(player)]) => Command::Pardon(player.clone()),
+        ("ban-ip", [Words(target), rest @ ..]) => Command::BanIp {
+            target: target.clone(),
+            reason: reason(rest)?,
         },
-        ("ban", [player, reason @ ..]) => Command::Ban {
-            player: player_name(player)?,
-            reason: (!reason.is_empty()).then(|| reason.join(" ")),
-        },
-        ("pardon", [player]) => Command::Pardon(player_name(player)?),
-        ("ban-ip", [target, reason @ ..]) => Command::BanIp {
-            target: (*target).to_owned(),
-            reason: (!reason.is_empty()).then(|| reason.join(" ")),
-        },
-        ("pardon-ip", [address]) => Command::PardonIp((*address).to_owned()),
+        ("pardon-ip", [Words(address)]) => Command::PardonIp(address.clone()),
         ("banlist", []) => Command::BanList(BanKind::All),
-        ("banlist", ["players"]) => Command::BanList(BanKind::Players),
-        ("banlist", ["ips"]) => Command::BanList(BanKind::Addresses),
-        ("whitelist", ["on"]) => Command::Whitelist(WhitelistAction::On),
-        ("whitelist", ["off"]) => Command::Whitelist(WhitelistAction::Off),
-        ("whitelist", ["list"]) => Command::Whitelist(WhitelistAction::List),
-        ("whitelist", ["reload"]) => Command::Whitelist(WhitelistAction::Reload),
-        ("whitelist", ["add", player]) => {
-            Command::Whitelist(WhitelistAction::Add(player_name(player)?))
+        ("banlist", [Word("players")]) => Command::BanList(BanKind::Players),
+        ("banlist", [Word("ips")]) => Command::BanList(BanKind::Addresses),
+        ("whitelist", rest) => Command::Whitelist(match rest {
+            [Word("on")] => WhitelistAction::On,
+            [Word("off")] => WhitelistAction::Off,
+            [Word("list")] => WhitelistAction::List,
+            [Word("reload")] => WhitelistAction::Reload,
+            [Word("add"), Who(player)] => WhitelistAction::Add(player.clone()),
+            [Word("remove"), Who(player)] => WhitelistAction::Remove(player.clone()),
+            _ => return None,
+        }),
+        ("op", [Who(player)]) => Command::Op(player.clone()),
+        ("deop", [Who(player)]) => Command::Deop(player.clone()),
+        _ => return None,
+    })
+}
+
+fn teleport(parts: &[Part]) -> Option<Command> {
+    let (targets, destination) = match parts {
+        [Who(to)] => (None, Destination::Player(to.clone())),
+        [Place(at)] => (None, Destination::Position(*at)),
+        [Who(targets), Who(to)] => (Some(targets), Destination::Player(to.clone())),
+        [Who(targets), Place(at)] => (Some(targets), Destination::Position(*at)),
+        [Who(targets), Place(at), look @ ..] => {
+            let look = match look {
+                [Angles(yaw, pitch)] => Look::Rotation(*yaw, *pitch),
+                [Word("facing"), Place(at)] => Look::At(*at),
+                [Word("facing"), Word("entity"), Who(target), eyes @ ..] => Look::Player {
+                    target: target.clone(),
+                    eyes: matches!(eyes, [Eyes(true)]),
+                },
+                _ => return None,
+            };
+            (Some(targets), Destination::Facing(*at, look))
         }
-        ("whitelist", ["remove", player]) => {
-            Command::Whitelist(WhitelistAction::Remove(player_name(player)?))
-        }
-        ("op", [player]) => Command::Op(player_name(player)?),
-        ("deop", [player]) => Command::Deop(player_name(player)?),
-        _ => return Err(usage()),
-    })
-}
-
-fn game_mode(text: &str) -> Result<GameMode, String> {
-    Ok(
-        match ModeName::parse(text).map_err(|error| error.to_string())? {
-            ModeName::Survival => GameMode::Survival,
-            ModeName::Creative => GameMode::Creative,
-            ModeName::Adventure => GameMode::Adventure,
-            ModeName::Spectator => GameMode::Spectator,
-        },
-    )
-}
-
-fn coordinates(x: &str, y: &str, z: &str) -> Result<Coordinates3, String> {
-    let coordinates = Coordinates3::parse(x, y, z).map_err(|error| error.to_string())?;
-    if coordinates.is_local() {
-        return Err("Local coordinates (^) are not supported yet".to_owned());
-    }
-    Ok(Coordinates3 {
-        x: middle_of_block(x, coordinates.x),
-        z: middle_of_block(z, coordinates.z),
-        ..coordinates
-    })
-}
-
-/// A whole number for x or z means the middle of that block.
-fn middle_of_block(text: &str, coordinate: Coordinate) -> Coordinate {
-    match coordinate {
-        Coordinate::Absolute(at) if !text.contains('.') => Coordinate::Absolute(at + 0.5),
-        other => other,
-    }
-}
-
-/// What follows the place of a teleport: a rotation, or `facing` something.
-/// `None` if the words do not have that form.
-fn look_of(words: &[&str]) -> Result<Option<Look>, String> {
-    let at_player = |name: &str, eyes| {
-        TargetSelector::parse(name)
-            .map(|target| Some(Look::Player { target, eyes }))
-            .map_err(|error| error.to_string())
+        _ => return None,
     };
-    match words {
-        ["facing", "entity", name] | ["facing", "entity", name, "feet"] => at_player(name, false),
-        ["facing", "entity", name, "eyes"] => at_player(name, true),
-        ["facing", x, y, z] => Ok(Some(Look::At(coordinates(x, y, z)?))),
-        ["facing", _] => Ok(None),
-        [yaw, pitch] => Ok(Some(Look::Rotation(angle(yaw)?, angle(pitch)?))),
-        _ => Ok(None),
-    }
-}
-
-/// One angle in degrees, or `~` and a difference.
-fn angle(text: &str) -> Result<Coordinate, String> {
-    let angle = Coordinate::parse(text).map_err(|error| error.to_string())?;
-    let (Coordinate::Absolute(degrees) | Coordinate::Relative(degrees)) = angle else {
-        return Err("A rotation cannot use ^".to_owned());
-    };
-    // Angles are sent with less precision, which has a smaller range.
-    if (degrees as f32).is_finite() {
-        Ok(angle)
-    } else {
-        Err(format!("Invalid rotation '{text}'"))
-    }
-}
-
-fn normalize_id(name: &str) -> String {
-    if name.contains(':') {
-        name.to_owned()
-    } else {
-        format!("minecraft:{name}")
-    }
-}
-
-fn effect_kind(name: &str) -> Result<EffectKind, String> {
-    EffectKind::named(name).ok_or_else(|| {
-        let id = normalize_id(name);
-        format!("Can't find element '{id}' of type 'minecraft:mob_effect'")
+    Some(Command::Teleport {
+        targets: targets.cloned(),
+        destination,
     })
 }
 
-/// A whole number of a command that lies between `least` and `most`.
-fn whole_number(text: &str, least: i32, most: i32) -> Result<i32, String> {
-    let number: i32 = text
-        .parse()
-        .map_err(|_| format!("Invalid integer '{text}'"))?;
-    if number < least {
-        Err(format!(
-            "Integer must not be less than {least}: found {number}"
-        ))
-    } else if number > most {
-        Err(format!(
-            "Integer must not be more than {most}: found {number}"
-        ))
-    } else {
-        Ok(number)
-    }
-}
-
-/// `/effect give` from the time on.
-fn effect_give(targets: TargetSelector, kind: &str, rest: &[&str]) -> Result<Command, String> {
-    const TICKS_PER_SECOND: i32 = 20;
-    const USUAL_SECONDS: i32 = 30;
-    let kind = effect_kind(kind)?;
-    // Effects that act at once count in ticks.
+/// `effect give` after the effect: seconds or `infinite`, the strength, and whether to hide it.
+fn effect_give(targets: TargetSelector, kind: EffectKind, rest: &[Part]) -> Command {
+    const TICKS_PER_SECOND: u32 = 20;
+    const USUAL_SECONDS: u32 = 30;
     let (unit, usual) = if kind.is_instant() {
         (1, 1)
     } else {
         (TICKS_PER_SECOND, USUAL_SECONDS)
     };
     let left = match rest.first() {
-        Some(&"infinite") => None,
-        Some(text) => Some(whole_number(text, 1, MAX_EFFECT_SECONDS)? * unit),
-        None => Some(usual * unit),
+        Some(Word(_)) => None,
+        Some(Number(seconds)) => Some(seconds.unsigned_abs() * unit),
+        _ => Some(usual * unit),
     };
     let strength = match rest.get(1) {
-        Some(text) => whole_number(text, 0, i32::from(u8::MAX))? as u8,
-        None => 0,
+        Some(Number(strength)) => u8::try_from(*strength).unwrap_or(u8::MAX),
+        _ => 0,
     };
     let look = match rest.get(2) {
-        None | Some(&"false") => effects::Look::FULL,
-        Some(&"true") => effects::Look::HIDDEN,
-        Some(text) => {
-            return Err(format!(
-                "Invalid boolean, expected 'true' or 'false' but found '{text}'"
-            ));
-        }
+        Some(Switch(true)) => effects::Look::HIDDEN,
+        _ => effects::Look::FULL,
     };
-    Ok(Command::Effect(EffectAction::Give {
+    Command::Effect(EffectAction::Give {
         targets,
         kind,
         effect: Effect {
             strength,
-            left: left.map(i32::unsigned_abs),
+            left,
             look,
         },
-    }))
-}
-
-/// `/attribute` from what to do on; `None` when there is no such form.
-fn attribute_action(words: &[&str]) -> Result<Option<AttributeAction>, String> {
-    let number = |text: &str| {
-        text.parse::<f64>()
-            .ok()
-            .filter(|number| number.is_finite())
-            .ok_or_else(|| format!("Invalid double '{text}'"))
-    };
-    let scale = |rest: &[&str]| rest.first().map_or(Ok(1.0), |text| number(text));
-    Ok(Some(match words {
-        ["get", rest @ ..] if rest.len() <= 1 => AttributeAction::Get(scale(rest)?),
-        ["base", "get", rest @ ..] if rest.len() <= 1 => AttributeAction::BaseGet(scale(rest)?),
-        ["base", "set", value] => AttributeAction::BaseSet(number(value)?),
-        ["base", "reset"] => AttributeAction::BaseReset,
-        ["modifier", "add", id, value, operation] => AttributeAction::Add {
-            id: modifier_id(id)?,
-            amount: number(value)?,
-            operation: Operation::named(operation)
-                .ok_or_else(|| format!("Unknown operation '{operation}'"))?,
-        },
-        ["modifier", "remove", id] => AttributeAction::Remove(modifier_id(id)?),
-        ["modifier", "value", "get", id, rest @ ..] if rest.len() <= 1 => {
-            AttributeAction::ModifierGet(modifier_id(id)?, scale(rest)?)
-        }
-        _ => return Ok(None),
-    }))
-}
-
-/// The id of a modifier: lower case letters, digits and a few signs.
-fn modifier_id(text: &str) -> Result<String, String> {
-    let id = normalize_id(text);
-    let is_plain = |c: char| {
-        c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-' | '.' | '/' | ':')
-    };
-    if id.chars().all(is_plain) && id.matches(':').count() == 1 {
-        Ok(id)
-    } else {
-        Err(format!("Invalid ID '{text}'"))
-    }
-}
-
-fn give(targets: TargetSelector, item: &str, count: Option<&&str>) -> Result<Command, String> {
-    let count = match count {
-        Some(text) => text
-            .parse::<u32>()
-            .ok()
-            .filter(|count| (1..=MAX_GIVE_COUNT).contains(count))
-            .ok_or_else(|| format!("Count must be from 1 to {MAX_GIVE_COUNT}"))?,
-        None => 1,
-    };
-    let item = if item.contains(':') {
-        item.to_owned()
-    } else {
-        format!("minecraft:{item}")
-    };
-    Ok(Command::Give {
-        targets,
-        item,
-        count,
     })
 }
 
-/// A `/time` value: ticks, optionally with a `d`, `s` or `t` unit, or for
-/// `set` one of the named times.
-fn time_value(text: &str, named: bool) -> Result<u64, String> {
-    if named {
-        match text {
-            "day" => return Ok(TIME_DAY),
-            "noon" => return Ok(TIME_NOON),
-            "night" => return Ok(TIME_NIGHT),
-            "midnight" => return Ok(TIME_MIDNIGHT),
-            _ => {}
+/// What follows the player and the attribute in `/attribute`.
+fn attribute_action(parts: &[Part]) -> Option<AttributeAction> {
+    // The scale behind `get` is for `/execute store`; the answer does not show it.
+    Some(match parts {
+        [Word("get"), ..] => AttributeAction::Get,
+        [Word("base"), Word("get"), ..] => AttributeAction::BaseGet,
+        [Word("base"), Word("set"), Real(value)] => AttributeAction::BaseSet(*value),
+        [Word("base"), Word("reset")] => AttributeAction::BaseReset,
+        [
+            Word("modifier"),
+            Word("add"),
+            Id(id),
+            Real(amount),
+            Word(way),
+        ] => AttributeAction::Add {
+            id: id.clone(),
+            amount: *amount,
+            operation: Operation::named(way)?,
+        },
+        [Word("modifier"), Word("remove"), Id(id)] => AttributeAction::Remove(id.clone()),
+        [Word("modifier"), Word("value"), Word("get"), Id(id), ..] => {
+            AttributeAction::ModifierGet(id.clone())
         }
-    }
-    const TICKS_PER_SECOND: u64 = 20;
-    let (number, scale) = match text.as_bytes().last() {
-        Some(b'd') => (&text[..text.len() - 1], TICKS_PER_DAY),
-        Some(b's') => (&text[..text.len() - 1], TICKS_PER_SECOND),
-        Some(b't') => (&text[..text.len() - 1], 1),
-        _ => (text, 1),
-    };
-    number
-        .parse::<u64>()
-        .ok()
-        .and_then(|value| value.checked_mul(scale))
-        .ok_or_else(|| format!("Invalid time: {text}"))
-}
-
-/// How long something lasts: a time of at least one tick.
-fn duration(text: &str) -> Result<u32, String> {
-    let ticks = time_value(text, false)?;
-    if ticks == 0 {
-        return Err("The tick count must not be less than 1: found 0".to_owned());
-    }
-    // Clients and saved files count ticks in signed 32-bit numbers.
-    u32::try_from(ticks)
-        .ok()
-        .filter(|ticks| i32::try_from(*ticks).is_ok())
-        .ok_or_else(|| format!("Invalid time: {text}"))
-}
-
-fn player_name(text: &str) -> Result<String, String> {
-    match TargetSelector::parse(text).map_err(|error| error.to_string())? {
-        TargetSelector::Named(name) => Ok(name),
-        _ => Err("A player name is required".to_owned()),
-    }
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

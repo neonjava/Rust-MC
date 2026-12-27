@@ -26,3 +26,54 @@ the official Java 26.3 server, and the packets to the moved player were read.
 
 RustMC sends the same packets, except that it always sends x, y and z as absolute.
 Only players can be teleported and faced so far.
+
+## Answers and mistakes (28 December 2026)
+
+How commands answer was read from the official Java 26.3 server on 28 December 2026. Two operators
+and a player without permission were online, on a flat world. 433 lines were typed by one of the
+operators, by the other player and into the console, and every System Chat Message was recorded.
+
+### Who is told
+
+- The sender gets a text with a translation key, such as `commands.time.set.absolute`, so that
+  each player reads it in their own language.
+- Other operators get the same text in `chat.type.admin`, gray and italic, with the name of the
+  sender; for the console it is `Server`. They are not told of questions (`time query`,
+  `difficulty`, `list`, all of `attribute`) and of mistakes.
+- With `send_command_feedback` off, nobody is told what worked; mistakes are still told. With
+  `log_admin_commands` off, only the log changes.
+- Who is kicked or banned leaves after the answer. A player whose game mode changes gets
+  `gameMode.changed`, unless they changed it themselves.
+- What changes nothing is a mistake (`commands.difficulty.failure`), except for `gamemode`, which
+  then says nothing.
+
+### Mistakes
+
+Mistakes are red. One in how a line is written has a second message with its place: in gray up to
+10 characters before it, `...` if there were more, then in red and underlined what follows, and
+`command.context.here`. A click puts the line back into the chat box.
+
+- A word that fits goes before all arguments. If nothing fits and only one argument was tried, its
+  mistake is told. If several were, it is `command.unknown.argument` behind the last good part.
+- A line that ends too early, or whose first word is unknown, gives `command.unknown.command`.
+  Commands that need a higher level are unknown in the same way.
+- An argument must end with a space or the line, else it is `command.expected.separator`.
+
+### Time
+
+- `time set` with a name goes on to the next such time: `day` 1,000, `noon` 6,000, `night` 13,000,
+  `midnight` 18,000 and `wake_up_from_sleep` 0 ticks after a day began. At 200,000 ticks,
+  `time set day` gives 217,000.
+- Times may have fractions and units (`1.5d`). `time add` takes numbers below 0 and stops at 0.
+- `time query` takes `time`, `gametime` or a timeline. Those of the day and of villagers start
+  again after 24,000 ticks, that of the moon after 192,000.
+
+### Comparison
+
+- Of the first 157 lines, 133 have the same messages for all three players; before, 8 did. The
+  others are commands that RustMC does not have, the `help` of a longer list, and notes that a
+  setting is not saved.
+- `ban-ip` and `pardon-ip` take IPv6 addresses. The official server stops at their first colon.
+- Missing: selector arguments, `@e` and `@n`, components of items, data of summoned mobs.
+
+The keys are in the client's language files. The English sentences for the log are RustMC's own.

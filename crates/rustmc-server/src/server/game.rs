@@ -64,6 +64,9 @@ mod sleep;
 mod splashes;
 mod stats;
 mod stride;
+mod texts;
+#[cfg(test)]
+pub(super) use texts::plain;
 mod ticks;
 mod tracking;
 mod use_block;

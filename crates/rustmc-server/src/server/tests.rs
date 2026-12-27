@@ -1047,10 +1047,13 @@ fn next_message(client: &mut Client) -> String {
             break packet;
         }
     };
-    crate::protocol::chat::SystemChatMessagePacket::decode_payload(&packet.body)
-        .expect("system chat")
-        .content
-        .to_plain_text()
+    system_words(&packet)
+}
+
+/// What a System Chat Message says in English.
+fn system_words(packet: &Packet) -> String {
+    let (text, _) = crate::storage::nbt::parse_network(&packet.body).expect("a text");
+    super::game::plain(&text.expect("some text"))
 }
 
 /// Waits for a System Chat Message with exactly `text`, skipping others
@@ -1086,25 +1089,28 @@ fn operators_run_commands_others_are_refused_and_chat_reaches_everyone() {
     run_command(&mut op, "give @s stone 70");
     let slot = receive_until(&mut op, play::clientbound::CONTAINER_SET_SLOT);
     assert_eq!(slot.body[0], 0, "player window");
-    assert_eq!(next_message(&mut op), "Gave 70 [minecraft:stone] to Admin");
+    assert_eq!(
+        next_message(&mut op),
+        "Gave 70 [] to Admin",
+        "the test has no item names"
+    );
 
     run_command(&mut op, "time set noon");
     receive_until(&mut guest, play::clientbound::SET_TIME);
-    assert_eq!(next_message(&mut op), "Set the time to 6000");
-
-    run_command(&mut guest, "stop");
     assert_eq!(
-        next_message(&mut guest),
-        "You do not have permission to use /stop"
+        next_message(&mut op),
+        "Set the time of minecraft:overworld to minecraft:noon"
     );
-    // No way of writing it gets around the permission.
-    for hidden in [" stop", "/stop", " /stop", "//stop", "/ stop", "/ /stop"] {
-        run_command(&mut guest, hidden);
-        let reply = next_message(&mut guest);
-        assert!(
-            reply.starts_with("You do not have permission") || reply.starts_with("Unknown command"),
-            "{hidden:?}: {reply}"
-        );
+
+    // No way of writing it gets around the permission, and nobody is told that it exists.
+    let hidden = [
+        "stop", " stop", "/stop", " /stop", "//stop", "/ stop", "/ /stop",
+    ];
+    for line in hidden {
+        run_command(&mut guest, line);
+        let told = [(); 2].map(|()| next_message(&mut guest));
+        assert_eq!(told[0], "Unknown or unfinished command", "{line:?}");
+        assert_eq!(told[1], format!("{line}<-- here"));
     }
     run_command(&mut guest, "list");
     assert_eq!(
@@ -1244,6 +1250,46 @@ fn too_much_chat_or_too_many_commands_disconnect_a_player() {
     }
 }
 
+/// Who else is told of what a command did, as on the official server.
+#[test]
+fn operators_hear_what_other_operators_do() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    let entry = |name: &str| {
+        let uuid = crate::net::identity::uuid_text(&offline_uuid(name));
+        format!(r#"{{"uuid":"{uuid}","name":"{name}","level":4,"bypassesPlayerLimit":true}}"#)
+    };
+    let ops = format!("[{},{}]", entry("Alex"), entry("Beth"));
+    std::fs::write(dir.join("ops.json"), ops).expect("ops");
+    let server = start_in_with(&dir, false, None, |config| config.max_players = 3);
+    let [mut alex, mut beth, mut guest] = ["Alex", "Beth", "Guest"].map(|name| {
+        let mut client = join_playing(server.address, name);
+        receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
+        client
+    });
+    run_command(&mut alex, "time set 5");
+    let done = "Set the time of minecraft:overworld to 5 ticks";
+    assert_eq!(next_message(&mut alex), done);
+    assert_eq!(next_message(&mut beth), format!("[Alex: {done}]"));
+    // Questions and mistakes are for the sender alone.
+    run_command(&mut alex, "difficulty");
+    run_command(&mut alex, "op Alex");
+    run_command(&mut alex, "gamerule send_command_feedback false");
+    run_command(&mut alex, "time set 6");
+    run_command(&mut alex, "gamerule send_command_feedback true");
+    let heard = next_message(&mut beth);
+    assert_eq!(heard, "[Alex: Game rule send_command_feedback is now true]");
+    assert_eq!(next_message(&mut alex), "The difficulty is easy");
+    let mistake = next_message(&mut alex);
+    assert_eq!(
+        mistake,
+        "Nothing changed. The player already is an operator"
+    );
+    run_command(&mut guest, "list");
+    let list = next_message(&mut guest);
+    assert!(list.starts_with("There are 3 of"), "{list}");
+}
+
 #[test]
 fn names_that_differ_only_in_case_need_the_exact_spelling() {
     let dir = temp_dir();
@@ -1257,8 +1303,8 @@ fn names_that_differ_only_in_case_need_the_exact_spelling() {
     let server = start_in(&dir, false, None);
     let mut upper = join_playing(server.address, "Alex");
     receive_until(&mut upper, play::clientbound::CHUNK_BATCH_FINISHED);
-    run_command(&mut upper, "gamemode creative ALEX");
-    expect_message(&mut upper, "Set game mode to Creative Mode for Alex");
+    run_command(&mut upper, "gamemode adventure ALEX");
+    expect_message(&mut upper, "Set own game mode to adventure");
     let _lower = join_playing(server.address, "alex");
     wait_for_online(server.address, 2);
     run_command(&mut upper, "gamemode creative ALEX");
@@ -1266,8 +1312,8 @@ fn names_that_differ_only_in_case_need_the_exact_spelling() {
         &mut upper,
         "Several players are called ALEX; use the exact spelling",
     );
-    run_command(&mut upper, "gamemode creative alex");
-    expect_message(&mut upper, "Set game mode to Creative Mode for alex");
+    run_command(&mut upper, "gamemode spectator alex");
+    expect_message(&mut upper, "Set the game mode of alex to spectator");
 }
 
 #[test]

@@ -12,6 +12,7 @@
   - Foxes look at a stranger for a moment before they run, sit as long as on the official server, and screech only when nobody is near.
   - Zombies, endermen, silverfish and endermites hunt in rounds of one second, so that a step aside gets you out of their way for a moment. Wolves and spiders stay with you in their own ways.
   - Steps are heard in the right places, and mobs are silent for a while after a blow.
+  - New rabbits sit for half a second before their first hop, also when you stand beside them.
 - All other mobs were watched in the same way beside the official server, and changed:
   - Monsters set off after you to the beat of one second, so one that is new, or in the air, waits a moment. Zombies lower their arms between two rounds.
   - Creepers hiss as soon as you are within 3 blocks, also while they fall, and stand still while they swell.
@@ -58,6 +59,11 @@
   - Paths and farmland turn to dirt under solid blocks. Suspicious sand and gravel fall.
 - Candles, copper torches, lanterns and bulbs, redstone torches, respawn anchors, portals, ender chests, enchanting tables, vaults and trial spawners give light. Pistons, shelves, cakes, shulker boxes, copper chests and grates and dead corals no longer throw shadows like whole blocks.
 - Maps, firework stars, rockets and signed books keep what is in them when the world is saved. Books with colored pages from other worlds are kept as they are.
+- Commands answer as on the official server, and every player reads the answers in their own language:
+  - Mistakes show where in the line they are. A click on them puts the line back into the chat box.
+  - Operators are told what other operators and the console do. The game rules `send_command_feedback` and `log_admin_commands` work.
+  - `op`, `deop`, `ban`, `pardon` and the whitelist take selectors, `^` coordinates work, `list uuids` and `help <command>` are new, and `give` drops what does not fit.
+  - `time set day` and the other names go on to the next such time. `time query daytime` is now `time query time`, as in 26.3.
 - Clicks work on repeaters, comparators, note blocks with all their instruments, bells, cakes, flower pots, daylight detectors, copper golem statues and dragon eggs. Blocks with a menu that is not there yet no longer let you place the block in your hand beside them by mistake.
 - Vines, lichen, corals, amethyst, dripstone, chorus, mushrooms, lily pads and other growths need their hold, as on the official server. Vines and lichen lose only the side whose wall is gone, and mushrooms do not stay in bright light.
 - Charged creepers explode with twice the power; they were as weak as plain ones.

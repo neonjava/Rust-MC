@@ -257,7 +257,7 @@ fn buckets_empty_waterlog_drain_and_fill_in_survival_and_creative() {
         1,
     );
     run_command(&mut client, "gamemode survival");
-    expect_message(&mut client, "Set game mode to Survival Mode for Hydro");
+    expect_message(&mut client, "Set own game mode to survival");
 
     let logged_id = tables
         .state("minecraft:oak_slab[type=bottom,waterlogged=true]")

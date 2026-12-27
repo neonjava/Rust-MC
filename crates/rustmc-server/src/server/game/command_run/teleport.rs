@@ -75,13 +75,15 @@ impl Game {
         destination: &Destination,
     ) -> Outcome {
         let targets = match &targets {
-            Some(selector) => self.resolve_targets(sender, selector)?,
+            Some(selector) => self.resolve_entities(sender, selector)?,
             None => vec![self.sender_player(sender)?],
         };
+        let mut to_player = None;
         let (position, look) = match destination {
             Destination::Player(selector) => {
                 let to = self.one_player(sender, selector)?;
-                let to = self.players.get(&to).ok_or("No player was found")?;
+                to_player = Some(self.shown(to));
+                let to = self.players.get(&to).ok_or("That player has left")?;
                 // Going to a player also means looking the way they do.
                 let look = Look::Rotation(
                     Coordinate::Absolute(f64::from(to.yaw)),
@@ -93,7 +95,7 @@ impl Game {
             Destination::Facing(at, look) => (self.place(sender, at)?, Some(look.clone())),
         };
         if !in_world(position) {
-            return Err("Cannot teleport outside the world".to_owned());
+            return Err(Mistake::new("commands.teleport.invalidPosition", vec![]));
         }
         let facing = match &look {
             Some(Look::At(at)) => Some(Target::Place(self.place(sender, at)?)),
@@ -108,7 +110,10 @@ impl Game {
             Sender::Console => None,
         }
         .unwrap_or_default();
-        let mut names = Vec::new();
+        let (number, those) = match targets[..] {
+            [one] => ("single", self.shown(one)),
+            _ => ("multiple", Tag::Int(targets.len() as i32)),
+        };
         for id in targets {
             let turns = match (&look, self.players.get(&id)) {
                 (Some(Look::Rotation(yaw, pitch)), Some(player)) => [
@@ -126,40 +131,47 @@ impl Game {
             if let Some(target) = &facing {
                 self.face(id, target);
             }
-            names.push(self.name_of(Sender::Player(id)));
         }
-        Ok(format!(
-            "Teleported {} to {:.2}, {:.2}, {:.2}",
-            names.join(", "),
-            position[0],
-            position[1],
-            position[2]
-        ))
+        let (kind, place) = match to_player {
+            Some(player) => ("entity", vec![player]),
+            None => {
+                let place = position.map(|number| text(&format!("{number:.6}")));
+                ("location", place.into())
+            }
+        };
+        let key = format!("commands.teleport.success.{kind}.{number}");
+        let with = [those].into_iter().chain(place).collect();
+        self.done(sender, translated(&key, with));
+        Ok(())
     }
 
     fn one_player(
         &self,
         sender: Sender,
         selector: &TargetSelector,
-    ) -> Result<ConnectionId, String> {
-        match self.resolve_targets(sender, selector)?.as_slice() {
+    ) -> Result<ConnectionId, Mistake> {
+        match self.resolve_entities(sender, selector)?.as_slice() {
             [only] => Ok(*only),
-            _ => Err("Only one player is allowed, but the selector allows more".to_owned()),
+            _ => Err(Mistake::new("argument.entity.toomany", vec![])),
         }
     }
 
     /// The place `coordinates` mean for `sender`.
-    fn place(&self, sender: Sender, coordinates: &Coordinates3) -> Result<[f64; 3], String> {
+    pub(super) fn place(
+        &self,
+        sender: Sender,
+        coordinates: &Coordinates3,
+    ) -> Result<[f64; 3], Mistake> {
         let origin = match sender {
-            Sender::Player(id) => self.players.get(&id).map(|p| p.position),
+            Sender::Player(id) => self.players.get(&id),
             Sender::Console => None,
         };
         if !coordinates.is_absolute() && origin.is_none() {
-            return Err("The console can only use absolute coordinates".to_owned());
+            return Err("The console can only use absolute coordinates".into());
         }
-        let [x, y, z] = origin.unwrap_or_default();
-        let (x, y, z) = coordinates.resolve((x, y, z));
-        Ok([x, y, z])
+        let position = origin.map(|player| player.position).unwrap_or_default();
+        let look = origin.map(|player| [player.yaw, player.pitch]);
+        Ok(coordinates.resolve_with_rotation(position, look.unwrap_or_default()))
     }
 
     /// Moves and turns a player and makes their client follow.

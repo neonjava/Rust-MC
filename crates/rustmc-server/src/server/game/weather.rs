@@ -254,9 +254,8 @@ impl Game {
     }
 
     /// The `weather` command.
-    pub(super) fn set_weather(&mut self, kind: WeatherKind, ticks: Option<u32>) -> String {
+    pub(super) fn set_weather(&mut self, kind: WeatherKind, ticks: Option<u32>) {
         self.weather.set(kind, ticks, &mut self.random);
-        format!("Set the weather to {}", kind.name())
     }
 
     /// The light the sky gives now, 4 to 15.

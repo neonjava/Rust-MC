@@ -12,13 +12,11 @@
 //! server, read as bytes; argument type ids from the official registries
 //! report.
 
-use super::animals::AnimalKind;
+use std::sync::LazyLock;
+
 use super::attributes::Operation;
 use super::commands::{MAX_EFFECT_SECONDS, required_level};
 use super::game_rules::{self, Kind};
-use super::lightning::LIGHTNING_BOLT;
-use super::monsters::MonsterKind;
-use crate::commands::MAX_GIVE_COUNT;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_string, put_varint};
 use crate::net::framing::Packet;
@@ -30,15 +28,19 @@ const EXECUTABLE: u8 = 0x04;
 
 /// What an argument accepts; the client checks it while the player types.
 #[derive(Debug, Clone, Copy)]
-enum Parser {
+pub(super) enum Parser {
     Integer {
         min: i32,
         max: i32,
     },
     /// Text without spaces.
     Word,
+    /// Text up to the end.
+    Greedy,
     Players,
-    OnePlayer,
+    /// Players or mobs.
+    Entities,
+    OneEntity,
     Profile,
     Location,
     Rotation,
@@ -60,12 +62,13 @@ impl Parser {
     fn put(self, body: &mut Vec<u8>) {
         const MIN_AND_MAX: u8 = 0b11;
         const SINGLE_WORD: u8 = 0;
+        const GREEDY: u8 = 2;
         const SINGLE: u8 = 0b01;
         const PLAYERS_ONLY: u8 = 0b10;
         let id = match self {
             Self::Integer { .. } => 3,
-            Self::Word => 5,
-            Self::Players | Self::OnePlayer => 6,
+            Self::Word | Self::Greedy => 5,
+            Self::Players | Self::Entities | Self::OneEntity => 6,
             Self::Profile => 7,
             Self::Location => 10,
             Self::Rotation => 29,
@@ -87,8 +90,10 @@ impl Parser {
                 body.extend(max.to_be_bytes());
             }
             Self::Word => body.push(SINGLE_WORD),
+            Self::Greedy => body.push(GREEDY),
             Self::Players => body.push(PLAYERS_ONLY),
-            Self::OnePlayer => body.push(PLAYERS_ONLY | SINGLE),
+            Self::Entities => body.push(0),
+            Self::OneEntity => body.push(SINGLE),
             // Without limits.
             Self::Double => body.push(0),
             Self::Entry(registry) => put_string(registry, body),
@@ -108,24 +113,15 @@ impl Parser {
 
 /// A word or an argument and what may follow it.
 #[derive(Debug)]
-struct Node {
-    name: &'static str,
-    parser: Option<Parser>,
-    runs: bool,
-    next: Vec<Node>,
+pub(super) struct Node {
+    pub(super) name: &'static str,
+    pub(super) parser: Option<Parser>,
+    /// Whether a command may end here.
+    pub(super) runs: bool,
+    pub(super) next: Vec<Node>,
 }
 
 /// A fixed word.
-/// Everything `/summon` knows, with and without `minecraft:`.
-fn summonable() -> Vec<Node> {
-    let animals = AnimalKind::ALL.map(AnimalKind::entity_id_name);
-    let monsters = MonsterKind::ALL.map(MonsterKind::entity_id_name);
-    let ids = animals.into_iter().chain(monsters).chain([LIGHTNING_BOLT]);
-    ids.flat_map(|id| [id.strip_prefix("minecraft:").unwrap_or(id), id])
-        .map(|name| word(name, vec![argument("pos", Parser::Location, vec![])]).or_end())
-        .collect()
-}
-
 fn word(name: &'static str, next: Vec<Node>) -> Node {
     Node {
         name,
@@ -151,9 +147,9 @@ impl Node {
 }
 
 fn teleport(name: &'static str) -> Node {
-    let destination = || argument("destination", Parser::OnePlayer, vec![]);
+    let destination = || argument("destination", Parser::OneEntity, vec![]);
     let anchor = argument("facingAnchor", Parser::Anchor, vec![]);
-    let entity = argument("facingEntity", Parser::OnePlayer, vec![anchor]).or_end();
+    let entity = argument("facingEntity", Parser::OneEntity, vec![anchor]).or_end();
     let facing = vec![
         word("entity", vec![entity]),
         argument("facingLocation", Parser::Location, vec![]),
@@ -163,7 +159,7 @@ fn teleport(name: &'static str) -> Node {
         word("facing", facing),
     ];
     let place = argument("location", Parser::Location, look).or_end();
-    let targets = argument("targets", Parser::Players, vec![place, destination()]);
+    let targets = argument("targets", Parser::Entities, vec![place, destination()]);
     word(
         name,
         vec![
@@ -177,7 +173,7 @@ fn teleport(name: &'static str) -> Node {
 /// `effect give` and `effect clear`.
 fn effect() -> Node {
     let kind = |next| argument("effect", Parser::Entry("minecraft:mob_effect"), next);
-    let players = |next| argument("targets", Parser::Players, next);
+    let players = |next| argument("targets", Parser::Entities, next);
     let limits = |min, max| Parser::Integer { min, max };
     let strength = || {
         let hide = argument("hideParticles", Parser::Bool, vec![]);
@@ -218,39 +214,57 @@ fn attribute() -> Node {
         word("modifier", modifier),
     ];
     let name = argument("attribute", Parser::Entry("minecraft:attribute"), actions);
-    let target = argument("target", Parser::OnePlayer, vec![name]);
+    let target = argument("target", Parser::OneEntity, vec![name]);
     word("attribute", vec![target])
 }
 
-/// `gamerule` with a word for each rule, as the values depend on it.
+/// `gamerule` with words for each rule, as the values depend on it.
 fn game_rule() -> Node {
     let rules = game_rules::all().map(|rule| {
         let value = match rule.kind() {
             Kind::Switch => Parser::Bool,
             Kind::Number(min, max) => Parser::Integer { min, max },
         };
-        word(rule.name(), vec![argument("value", value, vec![])]).or_end()
+        [rule.name(), rule.id()]
+            .map(|name| word(name, vec![argument("value", value, vec![])]).or_end())
     });
-    word("gamerule", rules.collect())
+    word("gamerule", rules.flatten().collect())
 }
 
 /// Every command, in the order `help` lists them.
-fn all() -> Vec<Node> {
-    use Parser::{GameMode, Item, Message, OnePlayer, Players, Profile, Time, Word};
-    let time_of_day = ["day", "noon", "night", "midnight"].map(|name| word(name, vec![]));
-    let questions = ["daytime", "gametime", "day"].map(|name| word(name, vec![]));
-    let mut set: Vec<Node> = time_of_day.into();
-    set.push(argument("time", Time(0), vec![]));
+pub(super) fn all() -> &'static [Node] {
+    static ALL: LazyLock<Vec<Node>> = LazyLock::new(built);
+    &ALL
+}
+
+fn built() -> Vec<Node> {
+    use Parser::{Entry, GameMode, Greedy, Id, Item, Message, Players, Profile, Time, Word};
+    let questions = vec![
+        word("time", vec![]),
+        word("gametime", vec![]),
+        argument("timeline", Entry("minecraft:timeline"), vec![]),
+    ];
+    let set = vec![
+        argument("time", Time(0), vec![]),
+        argument("timemarker", Id, vec![]),
+    ];
     let count = Parser::Integer {
         min: 1,
-        max: MAX_GIVE_COUNT as i32,
+        max: i32::MAX,
     };
     let item = argument("item", Item, vec![argument("count", count, vec![])]).or_end();
+    let summoned = Entry("minecraft:entity_type");
+    let summoned = argument(
+        "entity",
+        summoned,
+        vec![argument("pos", Parser::Location, vec![])],
+    )
+    .or_end();
     vec![
-        word("help", vec![]),
+        word("help", vec![argument("command", Greedy, vec![])]).or_end(),
         word("version", vec![]),
         word("ver", vec![]),
-        word("list", vec![]),
+        word("list", vec![word("uuids", vec![])]).or_end(),
         word("say", vec![argument("message", Message, vec![])]),
         word(
             "gamemode",
@@ -270,8 +284,8 @@ fn all() -> Vec<Node> {
             "time",
             vec![
                 word("set", set),
-                word("add", vec![argument("time", Time(0), vec![])]),
-                word("query", questions.into()),
+                word("add", vec![argument("time", Time(i32::MIN), vec![])]),
+                word("query", questions),
             ],
         ),
         word(
@@ -291,15 +305,15 @@ fn all() -> Vec<Node> {
             ],
         )
         .or_end(),
-        word("summon", summonable()),
+        word("summon", vec![summoned]),
         effect(),
         attribute(),
         word(
             "kick",
             vec![
                 argument(
-                    "target",
-                    OnePlayer,
+                    "targets",
+                    Players,
                     vec![argument("reason", Message, vec![])],
                 )
                 .or_end(),
@@ -346,42 +360,35 @@ fn all() -> Vec<Node> {
 
 /// The Commands packet for a player with permission `level`.
 pub(super) fn commands_packet(level: u8) -> Packet {
-    let allowed: Vec<Node> = all()
-        .into_iter()
-        .filter(|node| required_level(node.name).is_some_and(|required| level >= required))
-        .collect();
-    let root = Node {
-        name: "",
-        parser: None,
-        runs: false,
-        next: allowed,
-    };
+    let may = |node: &&Node| required_level(node.name).is_some_and(|needed| level >= needed);
+    let commands: Vec<&Node> = all().iter().filter(may).collect();
     // Breadth first, so a node's children have consecutive numbers.
-    let mut nodes = vec![&root];
-    let mut encoded = Vec::new();
+    let mut encoded = vec![0]; // the root
+    put_varint(commands.len() as u32, &mut encoded);
+    (1..=commands.len()).for_each(|number| put_varint(number as u32, &mut encoded));
+    let mut nodes = commands;
     let mut at = 0;
     while let Some(node) = nodes.get(at).copied() {
-        let kind = match (at, node.parser) {
-            (0, _) => 0,
-            (_, None) => LITERAL,
-            (_, Some(_)) => ARGUMENT,
+        let kind = if node.parser.is_none() {
+            LITERAL
+        } else {
+            ARGUMENT
         };
         encoded.push(kind | if node.runs { EXECUTABLE } else { 0 });
         put_varint(node.next.len() as u32, &mut encoded);
         for child in &node.next {
-            put_varint(nodes.len() as u32, &mut encoded);
             nodes.push(child);
+            // The root is 0.
+            put_varint(nodes.len() as u32, &mut encoded);
         }
-        if at > 0 {
-            put_string(node.name, &mut encoded);
-        }
+        put_string(node.name, &mut encoded);
         if let Some(parser) = node.parser {
             parser.put(&mut encoded);
         }
         at += 1;
     }
     let mut body = Vec::new();
-    put_varint(nodes.len() as u32, &mut body);
+    put_varint(nodes.len() as u32 + 1, &mut body);
     body.extend(encoded);
     put_varint(0, &mut body); // the root's number
     Packet {
@@ -392,16 +399,32 @@ pub(super) fn commands_packet(level: u8) -> Packet {
 
 #[cfg(test)]
 mod tests {
-    use super::super::commands::{COMMANDS, parse};
+    use super::super::commands::{COMMANDS, tests::parse};
     use super::*;
 
     #[test]
     fn a_player_without_permissions_gets_only_the_open_commands() {
         let body = commands_packet(0).body;
-        let mut expected = vec![5, 0, 4, 1, 2, 3, 4];
-        for name in ["help", "version", "ver", "list"] {
-            expected.extend([LITERAL | EXECUTABLE, 0, name.len() as u8]);
+        const GREEDY: u8 = 2;
+        const STRING: u8 = 5;
+        // The root, and its four commands.
+        let mut expected = vec![7, 0, 4, 1, 2, 3, 4];
+        let runs = LITERAL | EXECUTABLE;
+        for (name, kind, next) in [
+            ("help", runs, &[5][..]),
+            ("version", runs, &[]),
+            ("ver", runs, &[]),
+            ("list", runs, &[6]),
+            ("command", ARGUMENT | EXECUTABLE, &[]),
+            ("uuids", runs, &[]),
+        ] {
+            expected.extend([kind, next.len() as u8]);
+            expected.extend(next);
+            expected.push(name.len() as u8);
             expected.extend(name.as_bytes());
+            if kind & ARGUMENT != 0 {
+                expected.extend([STRING, GREEDY]);
+            }
         }
         expected.push(0);
         assert_eq!(body, expected);
@@ -421,11 +444,11 @@ mod tests {
             Some(Parser::Word) => "10.0.0.7",
             None => node.name,
             Some(Parser::Integer { .. }) => "2",
-            Some(Parser::Players | Parser::OnePlayer) => "@s",
+            Some(Parser::Players | Parser::Entities | Parser::OneEntity) => "@s",
             Some(Parser::Profile) => "Alex",
             Some(Parser::Location) => "1 ~2 -3",
             Some(Parser::Item) => "stone",
-            Some(Parser::Message) => "some words",
+            Some(Parser::Message | Parser::Greedy) => "some words",
             Some(Parser::GameMode) => "creative",
             Some(Parser::Time(_)) => "5d",
             Some(Parser::Rotation) => "~ -30.5",
@@ -434,6 +457,8 @@ mod tests {
             Some(Parser::Double) => "0.5",
             Some(Parser::Id) => "map:boots",
             Some(Parser::Entry("minecraft:attribute")) => "max_health",
+            Some(Parser::Entry("minecraft:entity_type")) => "cow",
+            Some(Parser::Entry("minecraft:timeline")) => "moon",
             Some(Parser::Entry(_)) => "minecraft:speed",
         };
         let typed = format!("{typed} {example}");
@@ -449,7 +474,7 @@ mod tests {
     fn the_server_accepts_everything_the_list_allows() {
         let mut typed = Vec::new();
         for node in all() {
-            lines(&node, "", &mut typed);
+            lines(node, "", &mut typed);
         }
         assert!(typed.len() > 25);
         for line in typed {

@@ -59,6 +59,22 @@ impl Tag {
     }
 }
 
+/// The kind of compounds.
+const COMPOUND: u8 = 10;
+/// A list holds one kind of tag. In one of several kinds, those that are no compounds stand in a
+/// compound under this name.
+const WRAPPED: &str = "";
+
+/// What stands in a compound of a mixed list.
+fn unwrapped(tag: Tag) -> Tag {
+    match tag {
+        Tag::Compound(mut tags) if tags.len() == 1 => {
+            tags.remove(WRAPPED).unwrap_or(Tag::Compound(tags))
+        }
+        other => other,
+    }
+}
+
 /// Lists and compounds recurse, and every read is bounded by the input size
 /// but the nesting is not: a crafted stream of list headers recurses once per
 /// six bytes and overflows the stack long before the input runs out.
@@ -183,7 +199,7 @@ impl<'a> Reader<'a> {
                 // The length may be a lie, also of lists in lists.
                 let mut items = Vec::with_capacity(len.min(MAX_LIST_RESERVE));
                 for _ in 0..len {
-                    items.push(self.anonymous(inner, depth + 1)?);
+                    items.push(unwrapped(self.anonymous(inner, depth + 1)?));
                 }
                 Tag::List(items)
             }
@@ -333,10 +349,15 @@ pub fn write_payload(tag: &Tag, out: &mut Vec<u8>) {
         Tag::List(items) => {
             // An empty list still has its element type and length.
             let kind = items.first().map_or(0, tag_kind);
-            out.push(kind);
+            let is_mixed = items.iter().any(|item| tag_kind(item) != kind);
+            out.push(if is_mixed { COMPOUND } else { kind });
             out.extend_from_slice(&(items.len() as i32).to_be_bytes());
             for item in items {
-                write_payload(item, out);
+                if is_mixed && tag_kind(item) != COMPOUND {
+                    write_payload(&compound(&[(WRAPPED, item.clone())]), out);
+                } else {
+                    write_payload(item, out);
+                }
             }
         }
         Tag::Compound(map) => {
@@ -390,6 +411,20 @@ pub fn compound(pairs: &[(&str, Tag)]) -> Tag {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As the official server writes the gaps of a text that hold numbers and texts.
+    #[test]
+    fn lists_of_several_kinds_come_back_as_they_were() {
+        let name = compound(&[("text", Tag::String("Alex".to_owned()))]);
+        let list = Tag::List(vec![Tag::Int(5), name, Tag::String("stone".to_owned())]);
+        let mut bytes = Vec::new();
+        write_network(&list, &mut bytes);
+        assert_eq!(bytes[..6], [9, COMPOUND, 0, 0, 0, 3]);
+        // An int without a name, and the end of its compound.
+        assert_eq!(bytes[6..14], [3, 0, 0, 0, 0, 0, 5, 0]);
+        let (read, length) = parse_network(&bytes).expect("a list");
+        assert_eq!((read, length), (Some(list), bytes.len()));
+    }
 
     #[test]
     fn empty_lists_round_trip_wherever_they_stand() {

@@ -266,6 +266,10 @@ impl SwingAnimation {
 /// What the server knows about one item.
 #[derive(Debug, Clone, PartialEq)]
 struct Item {
+    /// The key of its name.
+    title: String,
+    /// The color of its name, by how rare it is.
+    color: &'static str,
     max_stack: u16,
     max_damage: Option<u32>,
     worn: Option<Worn>,
@@ -294,6 +298,8 @@ impl Item {
     /// An item with only a stack size, for tests.
     fn with_stack(max_stack: u16) -> Self {
         Self {
+            title: String::new(),
+            color: "white",
             max_stack,
             max_damage: None,
             worn: None,
@@ -351,6 +357,16 @@ impl ItemTable {
     /// `minecraft:` namespace; `None` for an unknown item.
     pub fn max_stack(&self, item: &str) -> Option<u16> {
         self.lookup(item).map(|item| item.max_stack)
+    }
+
+    /// The key of the name that the client shows for `item`.
+    pub fn title(&self, item: &str) -> &str {
+        self.lookup(item).map_or("", |item| &item.title)
+    }
+
+    /// The color of the name of `item`.
+    pub fn color(&self, item: &str) -> &'static str {
+        self.lookup(item).map_or("white", |item| item.color)
     }
 
     /// The durability (`minecraft:max_damage`) of `item`, if it can take damage.
@@ -691,6 +707,25 @@ fn parse_item(text: &str) -> Result<Item, &'static str> {
         .and_then(|size| u16::try_from(size).ok())
         .filter(|size| *size > 0)
         .ok_or("max_stack_size")?;
+    let title = components
+        .get("minecraft:item_name")
+        .and_then(|name| name.get("translate"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    // Those without a potion in them have a name of their own.
+    let is_empty = components.get("minecraft:potion_contents").is_some();
+    let title = if is_empty {
+        format!("{title}.effect.empty")
+    } else {
+        title.to_owned()
+    };
+    let rarity = components.get("minecraft:rarity");
+    let color = match rarity.and_then(serde_json::Value::as_str) {
+        Some("uncommon") => "yellow",
+        Some("rare") => "aqua",
+        Some("epic") => "light_purple",
+        _ => "white",
+    };
     let max_damage = components
         .get("minecraft:max_damage")
         .and_then(serde_json::Value::as_u64)
@@ -739,6 +774,8 @@ fn parse_item(text: &str) -> Result<Item, &'static str> {
     let interact_animation = SwingAnimation::parse(components.get("minecraft:interact_animation"))
         .ok_or("interact_animation")?;
     Ok(Item {
+        title,
+        color,
         max_stack,
         max_damage,
         worn,

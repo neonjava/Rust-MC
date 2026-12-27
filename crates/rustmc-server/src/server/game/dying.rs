@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::harm::Hazard;
+use super::texts::{text, translated};
 use super::{Game, Player};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -233,15 +234,6 @@ impl Hazard {
     }
 }
 
-fn text(text: &str) -> Tag {
-    Tag::String(text.to_owned())
-}
-
-/// A translated text with others in it.
-fn translated(key: &str, with: Vec<Tag>) -> Tag {
-    compound(&[("translate", text(key)), ("with", Tag::List(with))])
-}
-
 /// What a name shows to those who point at it.
 fn shown_entity(kind: &str, uuid: &[u8; 16], name: Tag) -> Tag {
     let (parts, _) = uuid.as_chunks::<4>();
@@ -255,7 +247,7 @@ fn shown_entity(kind: &str, uuid: &[u8; 16], name: Tag) -> Tag {
 }
 
 /// The name of a player as the chat shows it: a click begins a message to them.
-fn player_name(name: &str, uuid: &[u8; 16]) -> Tag {
+pub(super) fn player_name(name: &str, uuid: &[u8; 16]) -> Tag {
     let click = [
         ("action", text("suggest_command")),
         ("command", text(&format!("/tell {name} "))),

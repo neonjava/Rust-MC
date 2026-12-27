@@ -12,14 +12,14 @@ on minecraft.wiki.
 
 | Command | Level | Arguments | Effect |
 | --- | --- | --- | --- |
-| `help` | 0 | none | Lists the commands the sender may use |
+| `help` | 0 | optionally a command | Lists the commands the sender may use, or the ways to write one |
 | `version`, `ver` | 0 | none | RustMC's version and commit, the Minecraft version, how long the server has run, its tick speed, and players and chunks loaded |
-| `list` | 0 | none | Players online and the limit |
+| `list` | 0 | optionally `uuids` | Players online and the limit, with their UUIDs if asked |
 | `say` | 2 | a message | Shows the message as `[sender] message` to everyone |
 | `gamemode` | 2 | a mode (name, abbreviation or 0 to 3), optionally a target | Changes the game mode; abilities and the tab list follow |
-| `tp`, `teleport` | 2 | a location or a player, optionally targets first; with targets, after the location also a rotation, `facing <location>` or `facing entity <player> [eyes\|feet]` | Teleports; `~` is relative to the sender, `^` is refused, the console needs absolute coordinates |
-| `give` | 2 | targets, an item and optionally a count (1 to 6,400) | Adds stacks of the item's vanilla stack size; what does not fit is reported, not dropped |
-| `time` | 2 | `set` (ticks, `d`/`s`/`t` units, or `day`, `noon`, `night`, `midnight`), `add`, `query daytime`/`gametime`/`day` | Changes or reports the day clock; every client is updated |
+| `tp`, `teleport` | 2 | a location or a player, optionally targets first; with targets, after the location also a rotation, `facing <location>` or `facing entity <player> [eyes\|feet]` | Teleports; `~` is relative to the sender, `^` goes along where the sender looks, the console needs absolute coordinates |
+| `give` | 2 | targets, an item and optionally a count (1 to 100 stacks) | Adds stacks of the item's vanilla stack size; what does not fit is dropped at the player |
+| `time` | 2 | `set` (ticks, `d`/`s`/`t` units, or `day`, `noon`, `night`, `midnight`, `wake_up_from_sleep`), `add`, `query time`/`gametime`/a timeline such as `day` or `moon` | Changes or reports the clock of the world; names go on to the next such time; every client is updated |
 | `weather` | 2 | `clear`, `rain` or `thunder`, optionally how long (ticks, `d`/`s`/`t` units, at least 1) | Changes the weather for that time, or for as long as it lasts by itself |
 | `gamerule` | 2 | A rule, with or without `minecraft:`, optionally its new value | Shows or changes a [game rule](provenance/game-rules.md); the reply says if RustMC does not act on it yet |
 | `difficulty` | 2 | optionally `peaceful`, `easy`, `normal` or `hard` | Reports or changes the world difficulty |
@@ -27,18 +27,23 @@ on minecraft.wiki.
 | `effect` | 2 | `give` with players, an effect, and optionally seconds or `infinite`, a strength from 0 to 255 and `true` to hide it; `clear` with optional players and an effect | Gives players an effect or takes it away |
 | `attribute` | 2 | a player, an attribute, and `get`, `base get`, `base set`, `base reset`, `modifier add`, `modifier remove` or `modifier value get` | Shows or changes a number of a player, such as `max_health` |
 | `kick` | 3 | a target and optionally a reason | Disconnects the player |
-| `ban` | 3 | a player name and optionally a reason | Adds the player to `banned-players.json` and disconnects them if online |
-| `pardon` | 3 | a player name | Removes the player's ban |
+| `ban` | 3 | targets and optionally a reason | Adds the players to `banned-players.json` and disconnects them if online |
+| `pardon` | 3 | targets | Removes the players' bans |
 | `ban-ip` | 3 | an IP address, or a player who is online, and optionally a reason | Adds the address to `banned-ips.json` and disconnects everybody who plays from it |
 | `pardon-ip` | 3 | an IP address | Removes the ban of the address |
 | `banlist` | 3 | optionally `players` or `ips` | Lists the bans |
-| `whitelist` | 3 | `on`, `off`, `list`, `reload`, or `add`/`remove` with a player name | Manages `whitelist.json`; with `enforce-whitelist`, turning it on or reloading disconnects players not on it (operators stay) |
-| `op`, `deop` | 3 | a player name | Grants or removes operator level 4 and saves `ops.json` |
+| `whitelist` | 3 | `on`, `off`, `list`, `reload`, or `add`/`remove` with targets | Manages `whitelist.json`; with `enforce-whitelist`, turning it on or reloading disconnects players not on it (operators stay) |
+| `op`, `deop` | 3 | targets | Grants or removes operator level 4 and saves `ops.json` |
 | `stop` | 4 | none | Saves and shuts the server down |
 
 Selectors: `@a`, `@s`, `@p`, `@r` and player names; selector arguments such
 as `@a[distance=..5]` are not supported yet. The client is told which commands
 the player may use, so it suggests and colours them while they are typed.
+
+Answers and mistakes are the ones of the official server, and each player reads
+them in their own language ([sources](provenance/commands.md)). Other operators
+are told what worked, unless the game rule `send_command_feedback` is off.
+Commands that need a higher level are unknown to who does not have it.
 
 `ban`, `pardon`, `whitelist add`, `whitelist remove`, `op` and `deop` also work
 for players who are not online. In online mode the server then asks Mojang whose

@@ -1,200 +1,45 @@
-//! Reading the parts of a command: words, coordinates, target selectors and
-//! game modes.
+//! What parts of a command mean: coordinates and target selectors.
 //!
-//! Why: these follow one syntax in every command. What each command does with
-//! them is in `server/game/commands.rs` and `command_run.rs`.
+//! Why: these are the same in every command. How they are read is in
+//! `server/game/commands/reading.rs`, what commands do with them in `command_run.rs`.
+//! Done: `~` and `^` coordinates, `@a`, `@p`, `@r`, `@s` and names.
 //! TODO: selector arguments such as `@a[distance=..5]`.
+//!
+//! Sources: minecraft.wiki `Coordinates` and `Target selectors`.
 
-use std::{fmt, str::FromStr};
-
-/// Tokenize command input string by whitespace, respecting quotes.
-pub fn tokenize_command(input: &str) -> Result<Vec<String>, CommandError> {
-    let mut tokens = Vec::new();
-    let mut current = String::new();
-    // Separate from `current` being empty, so `""` still yields an empty argument.
-    let mut token_started = false;
-    let mut in_quote = None;
-
-    for ch in input.chars() {
-        match ch {
-            '"' | '\'' => {
-                if let Some(q) = in_quote {
-                    if q == ch {
-                        in_quote = None;
-                    } else {
-                        current.push(ch);
-                    }
-                } else {
-                    in_quote = Some(ch);
-                    token_started = true;
-                }
-            }
-            ch if ch.is_whitespace() => {
-                if in_quote.is_some() {
-                    current.push(ch);
-                } else if token_started {
-                    tokens.push(std::mem::take(&mut current));
-                    token_started = false;
-                }
-            }
-            ch => {
-                current.push(ch);
-                token_started = true;
-            }
-        }
-    }
-
-    if in_quote.is_some() {
-        return Err(CommandError::InvalidSyntax(
-            "Unclosed quote in command".to_string(),
-        ));
-    }
-    if token_started {
-        tokens.push(current);
-    }
-
-    Ok(tokens)
-}
-
-#[cfg(test)]
-mod tests;
-
-/// Ticks in one day-night cycle.
-///
-/// Source for this and the `/time set` presets below:
-/// <https://minecraft.wiki/w/Commands/time>.
+/// Ticks in a Minecraft day.
 pub const TICKS_PER_DAY: u64 = 24_000;
-/// `/time set day`.
-pub const TIME_DAY: u64 = 1_000;
-/// `/time set noon`.
-pub const TIME_NOON: u64 = 6_000;
-/// `/time set night`.
-pub const TIME_NIGHT: u64 = 13_000;
-/// `/time set midnight`.
-pub const TIME_MIDNIGHT: u64 = 18_000;
 
-/// Largest `/give` count the server accepts: 100 stacks of 64.
-///
-/// Source: <https://minecraft.wiki/w/Commands/give>.
-pub const MAX_GIVE_COUNT: u32 = 6_400;
-
-/// A 1D coordinate component that can be absolute, relative (`~`), or local (`^`).
+/// One of the three numbers of a place, or an angle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Coordinate {
-    /// Absolute world coordinate, e.g. `10.5` or `-100.0`.
     Absolute(f64),
-    /// Coordinate relative to execution origin, e.g. `~` (0.0) or `~1.5`.
+    /// `~`: from where the sender is.
     Relative(f64),
-    /// Local coordinate relative to entity look direction, e.g. `^` (0.0) or `^1.0`.
+    /// `^`: along where the sender looks.
     Local(f64),
 }
 
 impl Coordinate {
-    /// Parse a single coordinate string component.
-    pub fn parse(s: &str) -> Result<Self, CommandError> {
-        let s = s.trim();
-        if s.is_empty() {
-            return Err(CommandError::InvalidCoordinate(
-                "Coordinate cannot be empty".to_string(),
-            ));
-        }
-
-        if let Some(rest) = s.strip_prefix('~') {
-            if rest.is_empty() {
-                Ok(Self::Relative(0.0))
-            } else {
-                let offset = rest.parse::<f64>().map_err(|_| {
-                    CommandError::InvalidCoordinate(format!("Invalid relative coordinate '{s}'"))
-                })?;
-                if !offset.is_finite() {
-                    return Err(CommandError::InvalidCoordinate(format!(
-                        "Coordinate '{s}' is not finite"
-                    )));
-                }
-                Ok(Self::Relative(offset))
-            }
-        } else if let Some(rest) = s.strip_prefix('^') {
-            if rest.is_empty() {
-                Ok(Self::Local(0.0))
-            } else {
-                let offset = rest.parse::<f64>().map_err(|_| {
-                    CommandError::InvalidCoordinate(format!("Invalid local coordinate '{s}'"))
-                })?;
-                if !offset.is_finite() {
-                    return Err(CommandError::InvalidCoordinate(format!(
-                        "Coordinate '{s}' is not finite"
-                    )));
-                }
-                Ok(Self::Local(offset))
-            }
-        } else {
-            let val = s.parse::<f64>().map_err(|_| {
-                CommandError::InvalidCoordinate(format!("Invalid coordinate '{s}'"))
-            })?;
-            if !val.is_finite() {
-                return Err(CommandError::InvalidCoordinate(format!(
-                    "Coordinate '{s}' is not finite"
-                )));
-            }
-            Ok(Self::Absolute(val))
-        }
-    }
-
-    /// Resolve this coordinate against an origin value.
-    ///
-    /// A single axis cannot apply the rotated basis that `^` needs, so a local component
-    /// is only an axis offset here. Destinations must go through
+    /// The number from `origin` on. `^` needs all three; see
     /// [`Coordinates3::resolve_with_rotation`].
     pub fn resolve(&self, origin: f64) -> f64 {
         match *self {
-            Self::Absolute(val) => val,
-            Self::Relative(offset) => origin + offset,
-            Self::Local(offset) => origin + offset,
+            Self::Absolute(at) => at,
+            Self::Relative(offset) | Self::Local(offset) => origin + offset,
         }
     }
 
-    /// Whether this coordinate is a local coordinate (`^`).
     pub fn is_local(&self) -> bool {
         matches!(self, Self::Local(_))
     }
 
-    /// Whether this coordinate is an absolute coordinate.
     pub fn is_absolute(&self) -> bool {
         matches!(self, Self::Absolute(_))
     }
 }
 
-impl FromStr for Coordinate {
-    type Err = CommandError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::parse(s)
-    }
-}
-
-impl fmt::Display for Coordinate {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Absolute(val) => write!(f, "{val}"),
-            Self::Relative(offset) => {
-                if *offset == 0.0 {
-                    write!(f, "~")
-                } else {
-                    write!(f, "~{offset}")
-                }
-            }
-            Self::Local(offset) => {
-                if *offset == 0.0 {
-                    write!(f, "^")
-                } else {
-                    write!(f, "^{offset}")
-                }
-            }
-        }
-    }
-}
-
-/// A 3D coordinate triple containing X, Y, and Z components.
+/// A place. Either all three are `^` or none.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Coordinates3 {
     pub x: Coordinate,
@@ -203,281 +48,43 @@ pub struct Coordinates3 {
 }
 
 impl Coordinates3 {
-    /// Construct a new coordinate triple and validate that local coordinates
-    /// are not mixed with world coordinates.
-    pub fn new(x: Coordinate, y: Coordinate, z: Coordinate) -> Result<Self, CommandError> {
-        let x_loc = x.is_local();
-        let y_loc = y.is_local();
-        let z_loc = z.is_local();
-        let any_local = x_loc || y_loc || z_loc;
-        let all_local = x_loc && y_loc && z_loc;
-        if any_local && !all_local {
-            return Err(CommandError::InvalidSyntax(
-                "Cannot mix world and local coordinates (everything must either use ^ or not)"
-                    .to_string(),
-            ));
-        }
-        Ok(Self { x, y, z })
+    /// The place for somebody at `origin` who looks along `yaw` and `pitch`, in degrees.
+    pub fn resolve_with_rotation(&self, origin: [f64; 3], [yaw, pitch]: [f32; 2]) -> [f64; 3] {
+        let [x, y, z] = origin;
+        let (Coordinate::Local(left), Coordinate::Local(up), Coordinate::Local(ahead)) =
+            (self.x, self.y, self.z)
+        else {
+            return [self.x.resolve(x), self.y.resolve(y), self.z.resolve(z)];
+        };
+        let (sin_yaw, cos_yaw) = f64::from(yaw).to_radians().sin_cos();
+        let (sin_pitch, cos_pitch) = f64::from(pitch).to_radians().sin_cos();
+        [
+            x + left * cos_yaw - up * sin_pitch * sin_yaw - ahead * sin_yaw * cos_pitch,
+            y + up * cos_pitch - ahead * sin_pitch,
+            z + left * sin_yaw + up * sin_pitch * cos_yaw + ahead * cos_yaw * cos_pitch,
+        ]
     }
 
-    /// Parse 3 coordinate component strings into a `Coordinates3`.
-    pub fn parse(x_str: &str, y_str: &str, z_str: &str) -> Result<Self, CommandError> {
-        let x = Coordinate::parse(x_str)?;
-        let y = Coordinate::parse(y_str)?;
-        let z = Coordinate::parse(z_str)?;
-        Self::new(x, y, z)
-    }
-
-    /// Resolve all 3 coordinate components against an origin point `(x, y, z)`
-    /// and optional player rotation `(yaw, pitch)` in degrees.
-    ///
-    /// For local coordinates (`^left ^up ^forward`), computes the local basis
-    /// vectors from rotation using standard vanilla trigonometry:
-    /// - Forward: (-sin(yaw) * cos(pitch), -sin(pitch), cos(yaw) * cos(pitch))
-    /// - Left: (cos(yaw), 0, sin(yaw))
-    /// - Up: (-sin(pitch) * sin(yaw), cos(pitch), sin(pitch) * cos(yaw))
-    ///
-    /// If local coordinates are resolved without rotation (e.g. console sender),
-    /// returns an error.
-    pub fn resolve_with_rotation(
-        &self,
-        origin: (f64, f64, f64),
-        rotation: Option<(f32, f32)>,
-    ) -> Result<(f64, f64, f64), CommandError> {
-        if self.is_local() {
-            let (yaw, pitch) = rotation.ok_or_else(|| {
-                CommandError::ConsoleNotAllowed(
-                    "Local coordinates (^) require a sender or target with rotation".to_string(),
-                )
-            })?;
-
-            let left = match self.x {
-                Coordinate::Local(v) => v,
-                _ => 0.0,
-            };
-            let up = match self.y {
-                Coordinate::Local(v) => v,
-                _ => 0.0,
-            };
-            let forward = match self.z {
-                Coordinate::Local(v) => v,
-                _ => 0.0,
-            };
-
-            let rad_yaw = (yaw as f64).to_radians();
-            let rad_pitch = (pitch as f64).to_radians();
-
-            let cos_yaw = rad_yaw.cos();
-            let sin_yaw = rad_yaw.sin();
-            let cos_pitch = rad_pitch.cos();
-            let sin_pitch = rad_pitch.sin();
-
-            // Forward unit vector
-            let fx = -sin_yaw * cos_pitch;
-            let fy = -sin_pitch;
-            let fz = cos_yaw * cos_pitch;
-
-            // Left unit vector (horizontal perpendicular to forward)
-            let lx = cos_yaw;
-            let ly = 0.0;
-            let lz = sin_yaw;
-
-            // Up unit vector (F x L)
-            let ux = -sin_pitch * sin_yaw;
-            let uy = cos_pitch;
-            let uz = sin_pitch * cos_yaw;
-
-            let dest_x = origin.0 + left * lx + up * ux + forward * fx;
-            let dest_y = origin.1 + left * ly + up * uy + forward * fy;
-            let dest_z = origin.2 + left * lz + up * uz + forward * fz;
-
-            Ok((dest_x, dest_y, dest_z))
-        } else {
-            Ok((
-                self.x.resolve(origin.0),
-                self.y.resolve(origin.1),
-                self.z.resolve(origin.2),
-            ))
-        }
-    }
-
-    /// Resolve all 3 coordinate components against an origin point `(x, y, z)`,
-    /// assuming zero rotation. Use [`Self::resolve_with_rotation`] for a real executor.
-    pub fn resolve(&self, origin: (f64, f64, f64)) -> (f64, f64, f64) {
-        self.resolve_with_rotation(origin, Some((0.0, 0.0)))
-            .unwrap_or(origin)
-    }
-
-    /// Whether this coordinate triple uses local coordinates.
-    pub fn is_local(&self) -> bool {
-        self.x.is_local()
-    }
-
-    /// Whether every component is absolute, so no execution origin is needed.
+    /// Whether it means the same place for everybody.
     pub fn is_absolute(&self) -> bool {
-        self.x.is_absolute() && self.y.is_absolute() && self.z.is_absolute()
+        [self.x, self.y, self.z].iter().all(Coordinate::is_absolute)
     }
 }
 
-impl FromStr for Coordinates3 {
-    type Err = CommandError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let parts: Vec<&str> = s.split_whitespace().collect();
-        if parts.len() != 3 {
-            return Err(CommandError::InvalidSyntax(format!(
-                "Expected 3 coordinate components, found {}",
-                parts.len()
-            )));
-        }
-        Self::parse(parts[0], parts[1], parts[2])
-    }
-}
-
-impl fmt::Display for Coordinates3 {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {} {}", self.x, self.y, self.z)
-    }
-}
-
-/// Entity target selectors used in Minecraft commands.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+/// Whom a command is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TargetSelector {
-    /// Target all players (`@a`).
+    /// `@a`
     AllPlayers,
-    /// Target the nearest player (`@p`).
+    /// `@p`
     NearestPlayer,
-    /// Target executing entity / sender (`@s`).
+    /// `@s`
     Self_,
-    /// Target a random player (`@r`).
+    /// `@r`
     RandomPlayer,
-    /// Target a player by literal username.
+    /// The player of this name.
     Named(String),
 }
 
-impl TargetSelector {
-    /// Parse a target selector string.
-    pub fn parse(s: &str) -> Result<Self, CommandError> {
-        let s = s.trim();
-        if s.is_empty() {
-            return Err(CommandError::InvalidSelector(
-                "Target selector cannot be empty".to_string(),
-            ));
-        }
-
-        match s {
-            "@a" => Ok(Self::AllPlayers),
-            "@p" => Ok(Self::NearestPlayer),
-            "@s" => Ok(Self::Self_),
-            "@r" => Ok(Self::RandomPlayer),
-            _ if s.starts_with('@') => Err(CommandError::InvalidSelector(format!(
-                "Unknown target selector '{s}'"
-            ))),
-            _ => {
-                if s.len() > 16 {
-                    return Err(CommandError::InvalidSelector(format!(
-                        "Player name '{s}' exceeds maximum length of 16 characters"
-                    )));
-                }
-                if !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                    return Err(CommandError::InvalidSelector(format!(
-                        "Player name '{s}' contains invalid characters"
-                    )));
-                }
-                Ok(Self::Named(s.to_string()))
-            }
-        }
-    }
-}
-
-impl FromStr for TargetSelector {
-    type Err = CommandError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::parse(s)
-    }
-}
-
-impl fmt::Display for TargetSelector {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::AllPlayers => write!(f, "@a"),
-            Self::NearestPlayer => write!(f, "@p"),
-            Self::Self_ => write!(f, "@s"),
-            Self::RandomPlayer => write!(f, "@r"),
-            Self::Named(name) => write!(f, "{name}"),
-        }
-    }
-}
-
-/// Standard player game modes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum GameMode {
-    Survival,
-    Creative,
-    Adventure,
-    Spectator,
-}
-
-impl GameMode {
-    /// Parse a game mode from name, abbreviation, or numeric id.
-    pub fn parse(s: &str) -> Result<Self, CommandError> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "survival" | "s" | "0" => Ok(Self::Survival),
-            "creative" | "c" | "1" => Ok(Self::Creative),
-            "adventure" | "a" | "2" => Ok(Self::Adventure),
-            "spectator" | "sp" | "3" => Ok(Self::Spectator),
-            _ => Err(CommandError::InvalidGameMode(format!(
-                "Unknown game mode '{s}'"
-            ))),
-        }
-    }
-
-    /// Lowercase canonical identifier.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Survival => "survival",
-            Self::Creative => "creative",
-            Self::Adventure => "adventure",
-            Self::Spectator => "spectator",
-        }
-    }
-}
-
-impl FromStr for GameMode {
-    type Err = CommandError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::parse(s)
-    }
-}
-
-impl fmt::Display for GameMode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-/// Why a command argument could not be read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CommandError {
-    InvalidCoordinate(String),
-    InvalidSelector(String),
-    InvalidGameMode(String),
-    InvalidSyntax(String),
-    ConsoleNotAllowed(String),
-}
-
-impl fmt::Display for CommandError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidCoordinate(msg) => write!(f, "Invalid coordinate: {msg}"),
-            Self::InvalidSelector(msg) => write!(f, "Invalid target selector: {msg}"),
-            Self::InvalidGameMode(msg) => write!(f, "Invalid game mode: {msg}"),
-            Self::InvalidSyntax(msg) => write!(f, "Invalid syntax: {msg}"),
-            Self::ConsoleNotAllowed(msg) => write!(f, "Console cannot execute this: {msg}"),
-        }
-    }
-}
-
-impl std::error::Error for CommandError {}
+#[cfg(test)]
+mod tests;

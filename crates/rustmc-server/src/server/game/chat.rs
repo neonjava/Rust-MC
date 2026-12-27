@@ -27,8 +27,9 @@ mod spam;
 use super::game_rules::GameRule;
 use std::sync::Arc;
 
-use super::command_run::UNKNOWN_PLAYER;
-use super::commands::{self, Command, required_level};
+use super::commands::{self, Command};
+use super::dying::player_name;
+use super::texts::{self, Mistake};
 use super::{Game, Player};
 use crate::java_packets::play::{clientbound, serverbound};
 use crate::java_wire::read_varint;
@@ -112,10 +113,6 @@ fn packet_of(message: &SystemChatMessagePacket) -> Option<Packet> {
 /// control characters.
 fn is_illegal(text: &str) -> bool {
     text.chars().any(|c| c == '§' || c < ' ' || c == '\u{7f}')
-}
-
-fn no_permission(name: &str) -> String {
-    format!("You do not have permission to use /{name}")
 }
 
 impl Player {
@@ -317,11 +314,9 @@ impl Game {
 
     /// Whether this command line is a `/say` that its sender may use.
     fn may_say(&self, sender: Sender, line: &str) -> bool {
-        commands::parse(line).is_ok_and(|command| {
-            matches!(command, Command::Say(_))
-                && required_level(command.name())
-                    .is_some_and(|needed| self.level_of(sender) >= needed)
-        })
+        let nothing = |_: &str, _: &str| false;
+        let command = commands::parse(line, self.level_of(sender), &nothing);
+        matches!(command, Ok(Command::Say(_)))
     }
 
     /// `/say` with a signature, which only holds for the text as it was typed.
@@ -369,10 +364,12 @@ impl Game {
         }
     }
 
-    /// Checks permission, parses and runs one command line, replying to the
-    /// sender.
+    /// Logs and runs one command line, as a player sends it or the console reads it.
     pub(super) fn run_command(&mut self, sender: Sender, line: &str) {
-        let line = line.strip_prefix('/').unwrap_or(line).trim();
+        let line = match sender {
+            Sender::Console => line.trim().trim_start_matches('/'),
+            Sender::Player(_) => line,
+        };
         if sender == Sender::Console || self.game_rules.is_on(GameRule::LogAdminCommands) {
             log::event(
                 "command",
@@ -385,45 +382,39 @@ impl Game {
     /// Runs a logged command line, unless it first has to be known who a
     /// player name belongs to; then it runs again when the answer is there.
     fn dispatch(&mut self, sender: Sender, line: &str) {
-        let parsed = commands::parse(line);
         let level = self.level_of(sender);
-        let reply = match parsed {
-            Ok(command) => {
-                // The parsed command decides, not the text: any difference
-                // between how the two are read would be a way around the check.
-                let name = command.name();
-                // A command missing from the table is refused, never open.
-                if required_level(name).is_none_or(|needed| level < needed) {
-                    no_permission(name)
-                } else if let Some(name) = self.profile_to_look_up(&command) {
-                    let queued = self.profiles.look_up(Request {
-                        sender,
-                        line: line.to_owned(),
-                        name,
-                    });
-                    if queued {
-                        return;
-                    }
-                    "Too many players are being looked up; try again in a moment".to_owned()
-                } else {
-                    match self.execute(sender, command) {
-                        // Only what went wrong is told in any case.
-                        Ok(_) if !self.hears_success(sender) => String::new(),
-                        Ok(text) | Err(text) => text,
-                    }
-                }
+        let known = |registry: &str, id: &str| match registry {
+            "minecraft:item" => self.items.max_stack(id).is_some(),
+            "minecraft:entity_type" => {
+                self.ids.entity_type_id(id).is_some() || super::command_run::is_summonable(id)
             }
-            Err(text) => {
-                // Nothing runs here; the check only keeps the usage of a
-                // command from those who may not use it.
-                let name = line.split_whitespace().next().unwrap_or_default();
-                match required_level(name) {
-                    Some(needed) if level < needed => no_permission(name),
-                    _ => text,
-                }
-            }
+            _ => super::command_run::is_known(registry, id),
         };
-        self.reply(sender, &reply);
+        let done = commands::parse(line, level, &known).and_then(|command| {
+            let Some(name) = self.profile_to_look_up(&command) else {
+                return self.execute(sender, command);
+            };
+            let queued = self.profiles.look_up(Request {
+                sender,
+                line: line.to_owned(),
+                name,
+            });
+            if queued {
+                Ok(())
+            } else {
+                Err("Too many players are being looked up; try again in a moment".into())
+            }
+        });
+        if let Err(mistake) = done {
+            self.refuse(sender, mistake, line);
+        }
+    }
+
+    /// Tells the sender why `line` did nothing.
+    fn refuse(&self, sender: Sender, mistake: Mistake, line: &str) {
+        for told in mistake.told(line) {
+            self.tell_sender(sender, &told);
+        }
     }
 
     /// Runs the command that waited for this answer. Permission is checked
@@ -445,43 +436,71 @@ impl Game {
                 self.profiles.remember(account);
                 self.dispatch(request.sender, &request.line);
             }
-            Ok(None) => self.reply(request.sender, UNKNOWN_PLAYER),
+            Ok(None) => {
+                let unknown = Mistake::new("argument.player.unknown", vec![]);
+                self.refuse(request.sender, unknown, &request.line);
+            }
             Err(error) => {
                 log::event(
                     "profile_lookup_failed",
                     &[("name", &request.name), ("error", &error)],
                 );
-                self.reply(
+                self.refuse(
                     request.sender,
-                    "Could not look that player up at Mojang; nothing was changed",
+                    "Could not look that player up at Mojang; nothing was changed".into(),
+                    &request.line,
                 );
             }
         }
     }
 
-    /// Whether the sender is told that a command worked.
+    /// Whether anybody is told that a command worked.
     fn hears_success(&self, sender: Sender) -> bool {
         sender == Sender::Console || self.game_rules.is_on(GameRule::SendCommandFeedback)
     }
 
-    /// Sends `text` to the sender: system chat for a player, the log for the
-    /// console. Several lines go out as several messages.
-    pub(super) fn reply(&self, sender: Sender, text: &str) {
+    /// Tells the sender of a command what they asked for.
+    pub(super) fn answer(&self, sender: Sender, text: &Tag) {
+        if self.hears_success(sender) {
+            self.tell_sender(sender, text);
+        }
+    }
+
+    /// Tells the sender what a command did, and the other operators who did it.
+    pub(super) fn done(&self, sender: Sender, text: Tag) {
+        self.answer(sender, &text);
+        if !self.game_rules.is_on(GameRule::SendCommandFeedback) {
+            return;
+        }
+        let from = match sender {
+            Sender::Console => texts::text(&self.name_of(sender)),
+            Sender::Player(id) => self.players.get(&id).map_or_else(
+                || texts::text(""),
+                |player| player_name(&player.profile.name, &player.profile.uuid),
+            ),
+        };
+        let notice = texts::translated("chat.type.admin", vec![from, text]);
+        let notice = texts::with(notice, "color", texts::text("gray"));
+        let notice = system_text(&texts::with(notice, "italic", Tag::Byte(1)));
+        for (id, player) in &self.players {
+            if sender != Sender::Player(*id) && self.ops.level(&player.profile.uuid) > 0 {
+                player.tell(notice.clone());
+            }
+        }
+    }
+
+    /// Sends `text` to a player.
+    pub(super) fn tell_text(&self, id: ConnectionId, text: &Tag) {
+        if let Some(player) = self.players.get(&id) {
+            player.tell(system_text(text));
+        }
+    }
+
+    /// Sends `text` to the sender: system chat for a player, the log for the console.
+    fn tell_sender(&self, sender: Sender, text: &Tag) {
         match sender {
-            Sender::Console => {
-                for line in text.lines() {
-                    log::event("console_reply", &[("text", &line)]);
-                }
-            }
-            Sender::Player(id) => {
-                if let Some(player) = self.players.get(&id) {
-                    for line in text.lines() {
-                        if let Some(packet) = system_message(line) {
-                            player.tell(packet);
-                        }
-                    }
-                }
-            }
+            Sender::Console => log::event("console_reply", &[("text", &texts::plain(text))]),
+            Sender::Player(id) => self.tell_text(id, text),
         }
     }
 
