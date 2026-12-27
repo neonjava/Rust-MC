@@ -27,6 +27,9 @@ use crate::protocol::entity_spawn::{
 /// Entity metadata indices & serializer IDs verified live on Official 26.3.
 const META_POSE: u8 = 6;
 const META_HEALTH: u8 = 9;
+/// Flags of a mob, one of which says that it goes at a foe.
+const META_MOB_FLAGS: u8 = 15;
+const FLAG_CHARGES: u8 = 4;
 const META_IS_BABY: u8 = 16;
 /// Sheep wool flags byte (`(sheared << 4) | (color & 0x0F)`), verified index 18 (`0x12`).
 const META_SHEEP_WOOL: u8 = 18;
@@ -143,6 +146,11 @@ pub(super) fn animal_metadata_packet(animal: &Animal) -> Packet {
     body.push(META_HEALTH);
     put_varint(META_TYPE_FLOAT, &mut body);
     body.extend(animal.health.to_be_bytes());
+    if animal.charged {
+        body.push(META_MOB_FLAGS);
+        put_varint(META_TYPE_BYTE, &mut body);
+        body.push(if animal.charges { FLAG_CHARGES } else { 0 });
+    }
     if animal.is_baby() {
         body.push(META_IS_BABY);
         put_varint(META_TYPE_BOOLEAN, &mut body);

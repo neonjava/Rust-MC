@@ -94,3 +94,20 @@ fn by_day_a_drowned_hunts_only_who_is_in_water() {
     drop(game);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_monster_that_dies_in_the_air_falls() {
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    game.monster_types = MonsterTypeIds::all_for_test();
+    let id = game.spawn_monster(MonsterKind::Zombie, [8.5, 80.0, 8.5]);
+    let id = id.expect("zombie");
+    game.hurt_monster(id, 100.0, Source::World(Hazard::Fall));
+    let mut dead = game.monsters.remove(&id).expect("the zombie");
+    for _ in 0..10 {
+        game.throw_dead_monster(&mut dead);
+    }
+    let fallen = 80.0 - dead.position[1];
+    assert!((3.0..5.0).contains(&fallen), "{fallen}");
+    drop(game);
+    std::fs::remove_dir_all(dir).expect("the folder goes");
+}

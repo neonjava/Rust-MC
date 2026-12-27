@@ -232,6 +232,8 @@ impl Game {
                 ..Mind::default()
             },
             meta_dirty: false,
+            charges: false,
+            charged: false,
             grew_up: false,
             other: Default::default(),
             saved_in,
@@ -449,7 +451,7 @@ impl Game {
                 // Blows throw it 1.15 blocks high and others 0.96, as if it did not fall before.
                 animal.velocity[1] = 0.0;
             }
-            animal.velocity = knocked(animal.velocity, from, pos, force);
+            animal.velocity = knocked(animal.velocity, from, (pos, animal.on_ground), force);
         }
         self.note_blow(attacker, entity_id);
         let source = Source::Creature { id: attacker, from };
@@ -663,6 +665,7 @@ impl Game {
                     continue;
                 }
                 animal.dying_ticks = Some(left - 1);
+                self.throw_dead_animal(&mut animal);
                 self.animals.insert(eid, animal);
                 continue;
             }
@@ -975,6 +978,16 @@ impl Game {
             .block(x, y, z)
             .and_then(|s| self.source.tables.state_name(s))
             .is_some_and(|n| n.starts_with("minecraft:grass_block"))
+    }
+
+    /// Lets an animal that died fly on from the last blow, and fall.
+    fn throw_dead_animal(&mut self, animal: &mut Animal) {
+        let before = animal.position;
+        animal.protection.tick();
+        self.step_animal_physics(animal, [0.0; 2]);
+        if !self.store.is_loaded(animal.chunk()) {
+            animal.position = before;
+        }
     }
 
     fn step_animal_physics(&mut self, animal: &mut Animal, way: [f64; 2]) {

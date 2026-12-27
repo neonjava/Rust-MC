@@ -1,32 +1,37 @@
 //! How foxes hunt: up to a rabbit or a chicken, crouching, and a leap from above.
 //!
 //! Why: the pounce is what foxes are known for, and it carries them over fences.
-//! Done: finding prey in sight, the run, the crouch, the leap, and bites.
+//! Done: finding prey in sight, the run, the crouch, the leap, and bites; a small leap at
+//! prey that is near.
 //! TODO: fish and young turtles, and the head that gets stuck in snow.
 //!
-//! Sources: foxes 4, 6, 7 and 11 blocks from a chicken on the official 26.3 server, tick
-//! by tick (docs/provenance/foxes.md).
+//! Sources: foxes 4, 6, 7 and 11 blocks from a chicken or a rabbit on the official 26.3
+//! server, some of them near a stranger, tick by tick (docs/provenance/foxes.md).
 
 use super::foxes::Fox;
 use super::pets::{Errand, distance};
 use super::species::Doing;
 use super::{Animal, AnimalKind};
 use crate::server::game::Game;
-use crate::server::game::mobs::{Foe, FoeBody};
+use crate::server::game::mobs::{Foe, FoeBody, LEAP_UP};
 
 /// In one of how many ticks it looks for prey, how far, and at how many of them.
 const LOOKS_SELDOM: u32 = 10;
-const SEES: f64 = 16.0;
+pub(super) const SEES: f64 = 32.0;
 const SIGHT_LINES: usize = 4;
 /// It stalks prey that is further away than this, up to this.
 const STALKS_FROM: f64 = 6.0;
-/// Ticks it crouches before it leaps.
-const CROUCHES: u32 = 26;
+/// Ticks it crouches before it leaps, after the first.
+const CROUCHES: u32 = 25;
 /// How it leaps, in blocks a tick: up, and ahead.
 const LEAPS_UP: f64 = 0.82;
 const LEAPS_AHEAD: f64 = 0.8;
 /// After so many ticks it is no leap any more: it fell into water, or far.
 const LONGEST_LEAP: u32 = 100;
+/// Ticks it stays where it landed.
+const RECOVERS: u32 = 3;
+/// Once in so many ticks it may set off at prey that is near.
+const SETS_OFF_EVERY: u32 = 20;
 /// It bites prey so near when it lands.
 const LANDS_WITHIN: f64 = 2.0;
 const DAMAGE: f32 = 2.0;
@@ -48,6 +53,10 @@ pub(super) enum Stage {
     Crouches(u32),
     /// It has been in the air for so many ticks.
     Leaps(u32),
+    /// It landed, and goes on in so many ticks.
+    Lands(u32),
+    /// It saw prey near it, and has not set off yet.
+    Eyes,
     /// It is so near that it runs at the prey and bites.
     Bites,
 }
@@ -56,14 +65,23 @@ impl Game {
     /// Keeps a fox that leapt in the air, and lets it bite when it lands.
     pub(super) fn stay_in_the_air(&mut self, fox: &mut Fox, animal: &mut Animal) -> Option<Errand> {
         let hunt = fox.hunt.as_mut()?;
-        let Stage::Leaps(ticks) = &mut hunt.stage else {
-            return None;
+        let ticks = match &mut hunt.stage {
+            Stage::Leaps(ticks) => ticks,
+            Stage::Lands(left) if *left > 0 => {
+                *left -= 1;
+                return Some(Errand::STAYS);
+            }
+            _ => return None,
         };
         *ticks += 1;
         if !animal.on_ground && *ticks < LONGEST_LEAP {
             return Some(Errand::STAYS);
         }
-        hunt.stage = Stage::Bites;
+        hunt.stage = if animal.on_ground {
+            Stage::Lands(RECOVERS - 1)
+        } else {
+            Stage::Eyes
+        };
         let foe = Foe::Animal(hunt.prey);
         if let Some(body) = self.body_of(foe)
             && distance(body.feet, animal.position) <= LANDS_WITHIN
@@ -91,22 +109,26 @@ impl Game {
         let foe = Foe::Animal(prey);
         let body = self.body_of(foe)?;
         let away = distance(body.feet, animal.position);
-        if away > SEES {
+        let mut stage = hunt.map_or(Stage::Stalks, |hunt| hunt.stage);
+        // One that crouches leaps, wherever its prey went.
+        if away > SEES && !matches!(stage, Stage::Crouches(_)) {
             return None;
         }
         let is_far = away > STALKS_FROM;
-        let mut stage = hunt.map_or(Stage::Stalks, |hunt| hunt.stage);
         stage = match stage {
             // Prey that was near from the start is not stalked.
             Stage::Stalks if is_far => Stage::Stalks,
-            Stage::Stalks if hunt.is_none() => Stage::Bites,
+            Stage::Stalks if hunt.is_none() => Stage::Eyes,
             Stage::Stalks => Stage::Crouches(CROUCHES),
-            Stage::Crouches(_) if away > STALKS_FROM + 1.0 => Stage::Stalks,
             Stage::Crouches(0) if animal.on_ground => Stage::Leaps(0),
             Stage::Crouches(left) => Stage::Crouches(left.saturating_sub(1)),
-            Stage::Bites if is_far => Stage::Stalks,
-            Stage::Bites | Stage::Leaps(_) => Stage::Bites,
+            _ if is_far => Stage::Stalks,
+            Stage::Bites => Stage::Bites,
+            Stage::Eyes | Stage::Leaps(_) | Stage::Lands(_) => Stage::Eyes,
         };
+        if stage == Stage::Eyes && fox.sets_off_in == 0 {
+            stage = Stage::Bites;
+        }
         let [x, y, z] = body.feet;
         let face = [x, y + body.height / 2.0, z];
         let errand = match stage {
@@ -119,7 +141,11 @@ impl Game {
                 animal.mind.jolted = true;
                 Errand::STAYS
             }
-            Stage::Bites => self.bite_like_a_fox(fox, animal, (foe, body)),
+            Stage::Eyes | Stage::Lands(_) => {
+                self.may_leap(animal, body.feet, LEAP_UP);
+                Errand::STAYS
+            }
+            Stage::Bites => self.bite_like_a_fox(fox, animal, (foe, body), false),
         };
         fox.hunt = Some(Hunt { prey, stage });
         Some(errand)
@@ -149,25 +175,53 @@ impl Game {
             .map(|(_, id, ..)| id)
     }
 
-    /// Runs at somebody and bites them.
+    /// Runs at somebody and bites them, and leaps on the way if it `leaps`.
     pub(super) fn bite_like_a_fox(
         &mut self,
         fox: &mut Fox,
         animal: &mut Animal,
         (foe, body): (Foe, FoeBody),
+        leaps: bool,
     ) -> Errand {
         let bites = fox.bites_in;
         let errand = self.fight(
             &mut fox.bites_in,
             animal,
             (foe, body, DAMAGE),
-            (Some(Doing::Follows), true),
+            (Some(Doing::Follows), leaps),
         );
         if fox.bites_in > bites {
             let voice = (animal.kind, animal.voice_type, false);
             self.play_voice(animal.position, voice, "bite");
         }
         errand
+    }
+}
+
+impl Hunt {
+    /// The hunt of a fox that runs from somebody for a tick. One that stalked crouches
+    /// from then on, wherever its prey is, and pounces when it has stopped.
+    pub fn put_off(self) -> Self {
+        let stage = match self.stage {
+            Stage::Stalks => Stage::Crouches(CROUCHES),
+            Stage::Crouches(left) => Stage::Crouches(left.saturating_sub(1)),
+            stage => stage,
+        };
+        Self { stage, ..self }
+    }
+
+    /// Whether it runs at its prey.
+    pub fn is_on(&self) -> bool {
+        self.stage == Stage::Bites
+    }
+}
+
+/// Ticks until a fox that `runs` at its prey, or not, may set off, one tick later.
+pub(super) fn sets_off_in(left: u32, runs: bool) -> u32 {
+    match left {
+        0 if runs => 0,
+        0 => SETS_OFF_EVERY - 1,
+        left => left - 1,
     }
 }
 

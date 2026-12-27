@@ -98,6 +98,9 @@ waterfalls that press down.
 
 - A blow halves the speed and adds 0.4 away from the attacker and up to 0.4 upwards. The
   highest point of the flight is 0.965 blocks up.
+- One in the air is only pushed aside: 35 rabbits that were struck in a hop flew no higher than
+  a hop, 1.07 blocks.
+- The last blow throws a mob as well. It falls until it vanishes 20 ticks later.
 - The ground still holds a mob in the tick in which a blow throws it: it moves 0.4 blocks, keeps
   0.546 of that for the next tick, and 0.91 after each further one in the air.
 - Viewers get `Damage Event`. `Hurt Animation` is only for players: none came for 659 blows at
@@ -221,8 +224,27 @@ if it is below 4 %:
 | Rabbit | 22 of 22 | 25 of 25 | 22 of 22 | |
 | Phantom | 19 of 19 | | | 24 of 24 |
 
+Those that hunt animals, and those that die from a blow, were compared in the same way:
+
+| | Goes for prey 5 to 11 blocks away | Is killed |
+| --- | --- | --- |
+| Cat | 17 of 19 | 22 of 22 |
+| Ocelot | 22 of 22 | 22 of 22 |
+| Fox | 24 of 25, 22 of 22 and 21 of 22 | 17 of 19 |
+| Fox near a stranger | 37 of 37 | |
+| Wolf | 31 of 31 | 21 of 22 |
+| Goat | | 22 of 22 |
+| Rabbit | | 14 of 22 |
+| Chicken | | 19 of 19 |
+
+What differs among the hunts is the prey: a rabbit that was just summoned turns its body to one
+side for its first ticks on the official server, and there 7 of 48 made their first hop after about
+5 ticks and the others after about 12, while on RustMC 24 of 48 made it after 5. The killed rabbits were in another part of
+their hop for the same reason. The other values of the killed are in which tick a place is told.
+
 One official fox flew higher after its blow than all others. The ocelots that run were 48, since
-two of 19 values differed by chance with 16. The two values of the wolf are how long and how
+two of 19 values differed by chance with 16; of 48 foxes that run 21 of 22 values agree, and they turn
+their heads a little more. The two values of the wolf are how long and how
 often it walks without a stop while its foe steps aside: official ones bounce off a player faster
 ([hunts](#hunts)). Other kinds still differ more, armadillos in how they turn their heads and
 spiders in how they stay with a player.

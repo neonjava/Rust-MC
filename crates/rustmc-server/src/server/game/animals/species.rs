@@ -18,6 +18,7 @@ use super::armadillos::Armadillo;
 use super::cats::Cat;
 use super::foxes::Fox;
 use super::goats::Goat;
+use super::pounce;
 use super::rabbits::Rabbit;
 use super::wolves::{self, Wolf};
 use crate::server::ProtocolIds;
@@ -582,6 +583,9 @@ pub(in crate::server::game) struct Animal {
     pub(super) armadillo: Option<Armadillo>,
     pub mind: Mind,
     pub meta_dirty: bool,
+    /// Whether it goes at a foe, and whether it ever did.
+    pub charges: bool,
+    pub charged: bool,
     pub grew_up: bool,
     /// The tags it was read with; RustMC's own values replace theirs.
     pub other: BTreeMap<String, Tag>,
@@ -600,8 +604,13 @@ impl Animal {
 
     /// It on its way somewhere at `speed`.
     pub(super) fn traveller(&self, speed: f64, aim: Aim) -> Traveller {
-        /// How far animals look for a way.
+        /// How far animals look for a way, and foxes, which see prey from so far.
         const RANGE: f64 = 16.0;
+        let range = if self.kind == AnimalKind::Fox {
+            pounce::SEES
+        } else {
+            RANGE
+        };
         let (half_width, height) = self.bounds();
         Traveller {
             position: self.position,
@@ -617,7 +626,7 @@ impl Animal {
                 },
             },
             aim,
-            range: RANGE,
+            range,
             speed,
             climbs: false,
         }
@@ -729,6 +738,8 @@ impl Animal {
             armadillo: Armadillo::read(kind, &BTreeMap::new()),
             mind: Mind::default(),
             meta_dirty: false,
+            charges: false,
+            charged: false,
             grew_up: false,
             other: BTreeMap::new(),
             saved_in: None,

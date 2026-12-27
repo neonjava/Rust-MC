@@ -72,8 +72,18 @@ the pounce, and with `/data get`, `/attribute`, `/fillbiome`, roofs and berry bu
 
 ## The pounce
 
-- They hunt rabbits and chickens. Up to 6 blocks away they run at them, leap a little and
-  bite, as wolves do. Those further away they run up to, crouch for 26 ticks, and pounce.
+- They hunt rabbits and chickens, which they see from 32 blocks: 11 of 12 foxes went for a
+  chicken 30 blocks away, and none of 12 for one 34 blocks away.
+- Those up to 6 blocks away they run at and bite. They set off once in 20 ticks: 14 of 16 did so 21
+  ticks after they appeared. Before that they may leap, as wolves do, at prey 2 to 4 blocks away: 15 of
+  16 foxes 4 blocks from a chicken did, and none of 16 that ran up to a rabbit from 5.7 blocks.
+- Those further away they run up to, crouch for 26 ticks, and pounce. None of 80 broke that off,
+  wherever the prey went. For about 3 ticks after they land they stay there.
+- One that gets scared by a player while it runs up to prey crouches at that moment: 17 of 17 that
+  were 7 to 18 blocks from their prey.
+- One that crouches goes on while it runs from a player, and pounces when it stops. With a
+  stranger 9 blocks and a rabbit 5 blocks away 16 of 16 foxes did, 2 to 5 times in 20 seconds.
+- While they run at prey they carry the flag 4 of entity data 15, as wolves and monsters do.
 
 | | Official | RustMC |
 | --- | --- | --- |

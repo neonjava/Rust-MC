@@ -307,7 +307,7 @@ impl Game {
             mob.turn_from_animals();
         }
         if mob.protection.is_over() {
-            mob.velocity = knocked(mob.velocity, from, pos, force);
+            mob.velocity = knocked(mob.velocity, from, (pos, mob.on_ground), force);
         }
         self.note_blow(attacker, entity_id);
         let source = Source::Creature { id: attacker, from };
@@ -479,6 +479,7 @@ impl Game {
                     continue;
                 }
                 mob.dying_ticks = Some(left - 1);
+                self.throw_dead_monster(&mut mob);
                 self.monsters.insert(eid, mob);
                 continue;
             }
@@ -834,6 +835,16 @@ impl Game {
                 let packet = explode_packet(center, radius, block_count as i32, push, explode_ids);
                 player.handle.send(Outgoing::Packet(packet));
             }
+        }
+    }
+
+    /// Lets a monster that died fly on from the last blow, and fall.
+    fn throw_dead_monster(&mut self, mob: &mut Monster) {
+        let before = mob.position;
+        mob.protection.tick();
+        self.step_monster_physics(mob, [0.0; 2]);
+        if !self.store.is_loaded(mob.chunk()) {
+            mob.position = before;
         }
     }
 

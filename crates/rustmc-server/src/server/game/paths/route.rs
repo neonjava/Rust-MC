@@ -172,22 +172,20 @@ impl Route {
 }
 
 /// The ground below a goal in the air: who jumps comes down again.
-fn grounded(goal: [f64; 3], blocks: &mut impl Blocks) -> [f64; 3] {
+pub(super) fn grounded(goal: [f64; 3], blocks: &mut impl Blocks) -> [f64; 3] {
     let [x, y, z] = goal.map(|place| place.floor() as i32);
     let mut has_floor = |cell: Cell| {
         let mut any = false;
         blocks.each_box(cell, &mut |_| any = true);
         any
     };
+    // On a slab or the like it is as high as it should be.
+    if has_floor([x, y, z]) {
+        return goal;
+    }
     (0..GOAL_ABOVE_GROUND)
         .find(|down| has_floor([x, y - down - 1, z]))
-        .map_or(goal, |down| {
-            if down == 0 {
-                goal
-            } else {
-                [goal[0], f64::from(y - down), goal[2]]
-            }
-        })
+        .map_or(goal, |down| [goal[0], f64::from(y - down), goal[2]])
 }
 
 impl Game {

@@ -194,7 +194,7 @@ fn only_stray_cats_hunt_rabbits() {
     let mut animal = game.animals.remove(&id.expect("one")).expect("a cat");
     game.animals.insert(rabbit.entity_id, rabbit);
     let mut cat = animal.cat.take().expect("a cat");
-    let mut hunts = |cat: &mut _| (0..500).any(|_| game.hunt_of(cat, &animal).is_some());
+    let mut hunts = |cat: &mut _| (0..500).any(|_| game.hunt_of(cat, &mut animal).is_some());
     assert!(hunts(&mut cat));
     cat.pet.owner = Some([7; 16]);
     assert!(!hunts(&mut cat));

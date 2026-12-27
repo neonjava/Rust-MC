@@ -2,9 +2,11 @@
 //!
 //! Sources: docs/provenance/foxes.md.
 
+use super::super::pounce::SEES;
 use super::*;
 use crate::server::game::animals::cats::tests::{FEET, end, person, with_one};
 use crate::server::game::mobs::Gaze;
+use crate::server::game::paths::Aim;
 
 const HERE: [f64; 3] = [24.5, FEET, 24.5];
 const FRIEND: [u8; 16] = [9; 16];
@@ -309,5 +311,141 @@ fn one_that_runs_into_a_wall_looks_for_another_way() {
     fox(&mut animal).flees_to = Some([30.5, 24.5]);
     game.step_animal_physics(&mut animal, [0.3, 0.0]);
     assert_eq!(fox(&mut animal).flees_to, None);
+    end(game, dir);
+}
+
+/// A fox `away` from a hen that does not move, with its hunt at `stage`.
+fn with_prey(away: f64, stage: Option<Stage>) -> (Game, std::path::PathBuf, Animal, i32) {
+    let (mut game, dir, mut animal) = with_fox();
+    let at = [HERE[0] + away, HERE[1], HERE[2]];
+    let hen = game.spawn_animal(AnimalKind::Chicken, at, false, None);
+    let hen = hen.expect("a hen");
+    animal.on_ground = true;
+    fox(&mut animal).hunt = stage.map(|stage| {
+        let mut hunt = Hunt::ready(hen);
+        hunt.stage = stage;
+        hunt
+    });
+    (game, dir, animal, hen)
+}
+
+#[test]
+fn it_sets_off_at_near_prey_once_a_second() {
+    let (mut game, dir, mut animal, _) = with_prey(5.5, None);
+    let nobody = Feared::default();
+    let mut set_off = Vec::new();
+    for _ in 0..60 {
+        fox(&mut animal).hunt = None;
+        fox(&mut animal).sets_off_in = 0;
+        // The first tick may see the hen at once.
+        let after = (0..200).find(|_| {
+            game.fox_errand(&mut animal, &[], &nobody);
+            fox(&mut animal).hunt.is_some_and(|hunt| hunt.is_on())
+        });
+        set_off.push(after.expect("it sets off"));
+        assert!(animal.charges);
+    }
+    assert!(set_off.iter().all(|after| after % 20 == 0), "{set_off:?}");
+    assert!(set_off.iter().any(|after| *after > 0));
+    end(game, dir);
+}
+
+#[test]
+fn it_leaps_at_near_prey_only_before_it_sets_off() {
+    for (stage, leaps) in [(Stage::Eyes, true), (Stage::Bites, false)] {
+        let (mut game, dir, mut animal, _) = with_prey(3.0, Some(stage));
+        let leapt = (0..200).any(|_| {
+            fox(&mut animal).sets_off_in = 2;
+            game.fox_errand(&mut animal, &[], &Feared::default());
+            animal.mind.leaps
+        });
+        assert_eq!(leapt, leaps, "{stage:?}");
+        end(game, dir);
+    }
+}
+
+#[test]
+fn it_crouches_on_while_it_runs_from_a_stranger_and_then_leaps() {
+    let (mut game, dir, mut animal, _) = with_prey(5.0, Some(Stage::Crouches(10)));
+    let nobody = Feared::default();
+    let stranger = person(HERE[0] + 5.0, false);
+    fox(&mut animal).flees_to = Some([HERE[0] - 9.0, HERE[2]]);
+    for _ in 0..30 {
+        game.fox_errand(&mut animal, std::slice::from_ref(&stranger), &nobody);
+    }
+    assert_eq!(fox(&mut animal).flags(), FLAG_CROUCHES | FLAG_AIMS);
+    // Its prey is far away by now.
+    animal.position[0] -= 30.0;
+    fox(&mut animal).flees_to = None;
+    game.fox_errand(&mut animal, &[], &nobody);
+    assert_eq!(fox(&mut animal).flags(), FLAG_CROUCHES | FLAG_LEAPS);
+    assert!(animal.velocity[1] > 0.8 && animal.velocity[0] > 0.0);
+    end(game, dir);
+}
+
+#[test]
+fn it_stays_where_it_landed_for_three_ticks() {
+    let (mut game, dir, mut animal, _) = with_prey(4.0, Some(Stage::Leaps(20)));
+    let nobody = Feared::default();
+    let marks = [(); 5].map(|()| {
+        game.fox_errand(&mut animal, &[], &nobody);
+        fox(&mut animal).flags() & FLAG_LEAPS != 0
+    });
+    assert_eq!(marks, [true, true, true, false, false]);
+    end(game, dir);
+}
+
+#[test]
+fn it_sees_prey_from_32_blocks_and_goes_all_the_way() {
+    for (away, sees) in [(31.0, true), (33.0, false)] {
+        let (mut game, dir, mut animal, _) = with_prey(away, None);
+        let nobody = Feared::default();
+        let went = (0..200).any(|_| {
+            game.fox_errand(&mut animal, &[], &nobody)
+                .is_some_and(|errand| errand.parts().0.is_some())
+        });
+        assert_eq!(went, sees, "{away}");
+        assert_eq!(animal.traveller(0.2, Aim::STROLL).range, SEES);
+        end(game, dir);
+    }
+}
+
+#[test]
+fn the_last_blow_throws_it_as_far_as_any_other() {
+    let (mut game, dir, mut animal) = with_fox();
+    // Two ticks on the floor give it the speed of those that stand.
+    for _ in 0..2 {
+        game.step_animal_physics(&mut animal, [0.0; 2]);
+    }
+    assert!(animal.on_ground);
+    let id = animal.entity_id;
+    game.animals.insert(id, animal);
+    let from = [HERE[0] - 2.0, HERE[1], HERE[2]];
+    assert!(game.strike_animal(id, 100.0, (1, from), 0.4, false));
+    let mut dead = game.animals.remove(&id).expect("the fox");
+    assert!(!dead.is_alive());
+    let mut highest = 0.0_f64;
+    for _ in 0..19 {
+        game.throw_dead_animal(&mut dead);
+        highest = highest.max(dead.position[1] - FEET);
+    }
+    assert!((0.9..1.0).contains(&highest), "{highest}");
+    let far = dead.position[0] - HERE[0];
+    assert!(dead.on_ground && (1.8..2.2).contains(&far), "{far}");
+    end(game, dir);
+}
+
+#[test]
+fn one_that_is_scared_while_it_stalks_crouches_there() {
+    let (mut game, dir, mut animal, _) = with_prey(12.0, None);
+    let nobody = Feared::default();
+    let stalks = (0..200).any(|_| game.fox_errand(&mut animal, &[], &nobody).is_some());
+    assert!(stalks && fox(&mut animal).flags() & FLAG_CROUCHES == 0);
+    let stranger = person(HERE[0] + 14.0, false);
+    let scared = (0..100).any(|_| {
+        game.fox_errand(&mut animal, std::slice::from_ref(&stranger), &nobody);
+        fox(&mut animal).flees_to.is_some()
+    });
+    assert!(scared && fox(&mut animal).flags() & FLAG_CROUCHES != 0);
     end(game, dir);
 }

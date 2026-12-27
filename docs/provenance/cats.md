@@ -64,6 +64,14 @@ They were summoned on a plateau of stone and followed by their packets, with `/d
 - Ocelots hunt chickens, and cats hunt rabbits, not the other way round.
 - An ocelot creeps up from 14 blocks at 0.07 blocks a tick, rushes from 4 blocks on, and bites
   every 20 ticks.
+- On the ground, 2 to 4 blocks away, both leap in one of five ticks: 0.3 blocks a tick upwards,
+  0.65 to 0.70 blocks high. They bite when they are down again.
+
+| 16 of each | Official | RustMC |
+| --- | --- | --- |
+| Cats that leapt on their way to a rabbit | 12 | 9 |
+| Ocelots that leapt on their way to a chicken | 10 | 15 |
+| Cats and ocelots that went for prey 14 blocks away, of 20 | 20 | 20 |
 
 ## Who fears them
 

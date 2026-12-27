@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use super::route::{Aim, Traveller};
+use super::route::{Aim, Traveller, grounded};
 use super::*;
 use crate::server::game::explosion::shapes::{Cuboid, cuboids};
 use crate::server::game::fluids::FluidKind;
@@ -419,4 +419,16 @@ fn a_place_that_was_dug_away_or_flooded_is_noticed() {
     let feet = [8, 0, 5];
     assert!(!still(ZOMBIE, feet, feet, "minecraft:lava[level=0]"));
     assert!(!still(ZOMBIE, feet, feet, "minecraft:stone"));
+}
+
+#[test]
+fn somebody_in_the_air_is_looked_for_on_the_ground() {
+    let slab = "minecraft:stone_slab[type=bottom,waterlogged=false]";
+    let mut course = Course::of(&[([3, 0, 3], [3, 0, 3], slab)]);
+    // On the ground, just below the next block, in it, and much higher.
+    for up in [0.0, 0.4, 0.997, 1.25, 3.0] {
+        assert_eq!(grounded([1.5, up, 1.5], &mut course), [1.5, 0.0, 1.5]);
+    }
+    assert_eq!(grounded([3.5, 0.5, 3.5], &mut course), [3.5, 0.5, 3.5]);
+    assert_eq!(grounded([1.5, 9.0, 1.5], &mut course), [1.5, 9.0, 1.5]);
 }

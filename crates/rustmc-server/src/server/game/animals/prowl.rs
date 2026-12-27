@@ -1,7 +1,7 @@
 //! Ocelots that hunt chickens, and stray cats that hunt rabbits.
 //!
 //! Why: a hen house in the jungle needs a fence.
-//! Done: finding prey in sight, creeping up to it, the rush and the bites.
+//! Done: finding prey in sight, creeping up to it, the rush, the leap and the bites.
 //! TODO: young turtles.
 //!
 //! Sources: ocelots 4, 9 and 14 blocks from a chicken, and cats beside a rabbit, on the
@@ -12,6 +12,7 @@ use super::pets::Errand;
 use super::species::Doing;
 use super::{Animal, AnimalKind};
 use crate::server::game::Game;
+use crate::server::game::mobs::LEAP_UP_OF_CATS;
 
 /// In one of how many ticks it looks for prey, and how far.
 const LOOKS_SELDOM: u32 = 10;
@@ -28,7 +29,7 @@ const BITES_EVERY: u32 = 20;
 
 impl Game {
     /// What an ocelot does about a chicken, or a stray cat about a rabbit.
-    pub(super) fn hunt_of(&mut self, cat: &mut Cat, animal: &Animal) -> Option<Errand> {
+    pub(super) fn hunt_of(&mut self, cat: &mut Cat, animal: &mut Animal) -> Option<Errand> {
         cat.bites_in = cat.bites_in.saturating_sub(1);
         let hunted = match animal.kind {
             AnimalKind::Ocelot => AnimalKind::Chicken,
@@ -55,13 +56,15 @@ impl Game {
         cat.prey = Some(id);
         cat.creeps = away > RUSHES_WITHIN;
         if away <= BITES_WITHIN {
-            if cat.bites_in == 0 {
+            // One that leapt bites once it is down again.
+            if cat.bites_in == 0 && !animal.mind.leaps {
                 cat.bites_in = BITES_EVERY;
                 let ocelot = (animal.entity_id, animal.position);
                 self.strike_animal(id, DAMAGE, ocelot, PUSH, false);
             }
             return Some(Errand::to(feet, None));
         }
+        self.may_leap(animal, feet, LEAP_UP_OF_CATS);
         let does = if cat.creeps {
             Doing::Creeps
         } else {

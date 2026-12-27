@@ -15,7 +15,7 @@ use super::kinds::Family;
 use super::{Monster, MonsterKind, PROVOKED_TICKS};
 use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
-use crate::server::game::mobs::{Foe, Pursuit, leap_towards, speed};
+use crate::server::game::mobs::{Foe, LEAP_UP, Pursuit, leap_towards, speed};
 use crate::server::game::reach::EYE_HEIGHT;
 use crate::vanilla::random::RandomSource;
 
@@ -259,7 +259,8 @@ impl Monster {
         if !is_spider || !self.on_ground {
             return false;
         }
-        let Some(leap) = leap_towards(self.position, self.velocity, prey.feet, random) else {
+        let Some(leap) = leap_towards(self.position, self.velocity, (prey.feet, LEAP_UP), random)
+        else {
             return false;
         };
         self.velocity = leap;

@@ -16,7 +16,7 @@ use super::wolves::Wolf;
 use super::{Animal, AnimalKind};
 use crate::server::game::Game;
 use crate::server::game::combat::Difficulty;
-use crate::server::game::mobs::{Feared, Foe, FoeBody, Gaze, Manner, Turn, leap_towards};
+use crate::server::game::mobs::{Feared, Foe, FoeBody, Gaze, LEAP_UP, Manner, Turn, leap_towards};
 use crate::server::game::monsters::MonsterKind;
 
 /// How far a wolf calls the others of its pack: to the sides, and up and down.
@@ -180,12 +180,17 @@ impl Game {
     /// What a wolf does now that other animals do not; none if nothing.
     pub(super) fn wolf_errand(&mut self, animal: &mut Animal, people: &[Person]) -> Option<Errand> {
         let mut wolf = animal.wolf.take()?;
-        let before = (wolf.begs, wolf.angry_until);
+        let before = (
+            wolf.begs,
+            wolf.angry_until,
+            std::mem::take(&mut animal.charges),
+        );
         wolf.bites_in = wolf.bites_in.saturating_sub(1);
         self.shake_off(&mut wolf, animal);
         self.beg(&mut wolf, animal, people);
         let errand = self.pack_errand(&mut wolf, animal, people);
-        animal.meta_dirty |= (wolf.begs, wolf.angry_until) != before;
+        animal.meta_dirty |= (wolf.begs, wolf.angry_until, animal.charges) != before;
+        animal.charged |= animal.charges;
         wolf.was_angry |= wolf.angry_until.is_some();
         wolf.begged |= wolf.begs;
         animal.wolf = Some(wolf);
@@ -300,6 +305,7 @@ impl Game {
         (foe, body, damage): (Foe, FoeBody, f32),
         (does, leaps): (Option<Doing>, bool),
     ) -> Errand {
+        animal.charges = does.is_some();
         let (half_width, height) = animal.bounds();
         let gap = half_width + body.half_width + REACH;
         let [dx, dy, dz] = [0, 1, 2].map(|axis| body.feet[axis] - animal.position[axis]);
@@ -318,20 +324,23 @@ impl Game {
                 self.bite(foe, damage, who);
             }
         }
-        if leaps
-            && animal.on_ground
-            && let Some(leap) = leap_towards(
-                animal.position,
-                animal.velocity,
-                body.feet,
-                &mut self.random,
-            )
-        {
+        if leaps {
+            self.may_leap(animal, body.feet, LEAP_UP);
+        }
+        Errand::at(body.feet, face, does).until_the_way_ends()
+    }
+
+    /// Lets an animal on the ground leap at somebody at `feet`, now and then.
+    pub(super) fn may_leap(&mut self, animal: &mut Animal, feet: [f64; 3], up: f64) {
+        if !animal.on_ground {
+            return;
+        }
+        let (at, velocity) = (animal.position, animal.velocity);
+        if let Some(leap) = leap_towards(at, velocity, (feet, up), &mut self.random) {
             animal.velocity = leap;
             animal.mind.jolted = true;
             animal.mind.leaps = true;
         }
-        Errand::at(body.feet, face, does).until_the_way_ends()
     }
 
     /// The nearest sheep, rabbit, fox or skeleton in sight, once in a while. Tame wolves only

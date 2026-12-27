@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use super::pack::Blow;
 use super::pets::{Errand, Person, nearest, put_slot, slot_of, uuid_of, uuid_tag};
-use super::pounce::{Hunt, Stage};
+use super::pounce::{Hunt, Stage, sets_off_in};
 use super::species::Doing;
 use super::{Animal, AnimalKind};
 use crate::item::ItemStack;
@@ -165,6 +165,8 @@ pub(super) struct Fox {
     /// Who struck a friend, and ticks until it can bite.
     pub foe: Option<Foe>,
     pub bites_in: u32,
+    /// Ticks until it may set off at prey that is near.
+    pub sets_off_in: u32,
     pub hunt: Option<Hunt>,
     item: Option<i32>,
     bush: Option<Bush>,
@@ -284,7 +286,7 @@ impl Fox {
         };
         rest | match self.hunt.map(|hunt| hunt.stage) {
             Some(Stage::Crouches(_)) => FLAG_CROUCHES | FLAG_AIMS,
-            Some(Stage::Leaps { .. }) => FLAG_CROUCHES | FLAG_LEAPS,
+            Some(Stage::Leaps(_) | Stage::Lands(_)) => FLAG_CROUCHES | FLAG_LEAPS,
             _ => 0,
         }
     }
@@ -426,11 +428,15 @@ impl Game {
         wolves: &Feared,
     ) -> Option<Errand> {
         let mut fox = animal.fox.take()?;
-        let before = fox.flags();
+        let before = (fox.flags(), std::mem::take(&mut animal.charges));
         fox.bites_in = fox.bites_in.saturating_sub(1);
+        let runs = fox.hunt.is_some_and(|hunt| hunt.is_on());
+        let sets_off_in = sets_off_in(fox.sets_off_in, runs);
         self.chew(&mut fox, animal);
         let errand = self.errand_of_fox(&mut fox, animal, people, wolves);
-        animal.meta_dirty |= fox.flags() != before;
+        fox.sets_off_in = sets_off_in;
+        animal.meta_dirty |= (fox.flags(), animal.charges) != before;
+        animal.charged |= animal.charges;
         fox.was_flagged |= fox.flags() != 0;
         animal.fox = Some(fox);
         errand
@@ -450,7 +456,10 @@ impl Game {
             return Some(errand);
         }
         if let Some(flight) = self.flee_from_people(fox, animal, people, wolves) {
+            // It goes on with its hunt afterwards.
+            let hunt = fox.hunt.map(Hunt::put_off);
             fox.startle();
+            fox.hunt = hunt;
             return Some(flight);
         }
         let minds = (self.tick.wrapping_add(animal.entity_id as u64)).is_multiple_of(MINDS_EVERY);
@@ -487,7 +496,7 @@ impl Game {
             fox.foe = None;
             return None;
         };
-        Some(self.bite_like_a_fox(fox, animal, (foe, body)))
+        Some(self.bite_like_a_fox(fox, animal, (foe, body), true))
     }
 
     /// Runs from players who do not sneak and from wolves, until it is where it wanted to

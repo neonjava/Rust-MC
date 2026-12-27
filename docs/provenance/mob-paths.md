@@ -95,6 +95,7 @@ The way is searched with A* among the places a body of that size really fits int
 the shapes in [explosions.md](explosions.md). One search looks at no more than 8 places
 for each block of range, all mobs together at about 1,500 in one tick, and a mob waits
 at least half a second between two searches. Before it goes to the next place it looks
-whether that is still safe, since players dig and pour lava. The tests in
+whether that is still safe, since players dig and pour lava. The way to somebody in the air
+leads to the ground below them. The tests in
 `crates/rustmc-server/src/server/game/paths/tests.rs` walk through the same kinds of
 rooms.

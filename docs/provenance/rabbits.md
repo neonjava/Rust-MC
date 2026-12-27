@@ -75,6 +75,8 @@ back: coat, age, health, name and attributes were kept, as was one more from Rus
 
 ## Not done
 
+- The first second of a rabbit that was just summoned: which way its body turns, and that it mostly
+  waits 12 ticks before its first hop ([compared](mob-behaviour.md)).
 - Rabbits do not appear by themselves.
 - The killer rabbit (`RabbitType` 99), which only commands make, keeps its look and hunts
   nobody. On the official server it has 8 armor and bites for 8 health every 20 ticks.

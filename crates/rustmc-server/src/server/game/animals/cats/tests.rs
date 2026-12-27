@@ -231,3 +231,46 @@ fn an_ocelot_creeps_up_to_a_chicken_and_bites() {
     assert_eq!(hunt(&mut ocelot, 32.6), (None, Some(1.0)));
     end(game, dir);
 }
+
+#[test]
+fn cats_and_ocelots_leap_at_prey_and_bite_when_they_are_down() {
+    for (kind, prey) in [
+        (AnimalKind::Ocelot, AnimalKind::Chicken),
+        (AnimalKind::Cat, AnimalKind::Rabbit),
+    ] {
+        let (mut game, dir, mut cat) = with_one(kind);
+        let prey = game.spawn_animal(prey, [33.5, FEET, 24.5], false, None);
+        let prey = prey.expect("one");
+        let mut hunts = |cat: &mut Animal, away: f64| {
+            cat.position[0] = 33.5 - away;
+            cat.velocity = [0.0; 3];
+            cat.mind.leaps = false;
+            (0..300).any(|_| {
+                game.cat_errand(cat, &[]);
+                cat.mind.leaps
+            })
+        };
+        cat.on_ground = true;
+        assert!(!hunts(&mut cat, 5.0) && !hunts(&mut cat, 1.5));
+        assert!(hunts(&mut cat, 3.0));
+        assert_eq!(cat.velocity[1], 0.3);
+        cat.on_ground = false;
+        assert!(!hunts(&mut cat, 3.0), "it is in the air");
+        // Above its prey it does not bite before it is down.
+        cat.position[0] = 33.5;
+        cat.mind.leaps = true;
+        let health = game.animals[&prey].health;
+        for leaps in [true, false] {
+            cat.mind.leaps = leaps;
+            for _ in 0..30 {
+                game.cat_errand(&mut cat, &[]);
+            }
+            let is_bitten = game
+                .animals
+                .get(&prey)
+                .is_none_or(|prey| prey.health < health);
+            assert_eq!(is_bitten, !leaps);
+        }
+        end(game, dir);
+    }
+}
