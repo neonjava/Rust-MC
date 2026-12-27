@@ -472,6 +472,16 @@ impl Game {
         }
     }
 
+    /// Shows how a player uses an item on a mob: to the others, and to themselves
+    /// if their client leaves it to the server what the click did.
+    pub(super) fn show_mob_use(&self, id: ConnectionId, hand: Hand, to_self: bool) {
+        if let Some(packet) = self.use_swing(id, hand).pop()
+            && let Some(player) = self.players.get(&id)
+        {
+            self.send_about(id, player.entity_id, &packet, to_self);
+        }
+    }
+
     fn use_swing(&self, id: ConnectionId, hand: Hand) -> Vec<Arc<Packet>> {
         let Some(player) = self.players.get(&id) else {
             return Vec::new();

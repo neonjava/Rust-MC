@@ -99,3 +99,41 @@ Measured live on the official Java 26.3 server alongside `reports/registries.jso
   5 XP from level 0: `3f36db6e 00 05` (`5.0 / 7.0`, level `0`, total `5`).
 - **Sounds.** `minecraft:entity.experience_orb.pickup` (`622`) and
   `minecraft:entity.player.levelup` (`1321`) verified from `reports/registries.json`.
+
+## How orbs move and are taken (28 December 2026)
+
+Orbs of a chosen value were summoned on the official 26.3 server beside a player who stood
+still, and everything two players were told of them was recorded. An orb tells its place
+every 20 ticks; the rules below give every recorded place to a thousandth of a block.
+
+| | |
+| --- | --- |
+| Each tick | the speed changes, the orb moves, then the speed shrinks to 0.98, on ordinary ground sideways to 0.98 × 0.6 |
+| Falling | 0.03 more each tick |
+| Landing | it bounces with 0.4 of its speed |
+| In water, up to its eyes | 0.0005 more upward each tick, at most 0.06; sideways 0.99 |
+| Towards a player | 0.1 × (1 − distance / 8)² more each tick, towards half the height of their eyes |
+| Which player | the nearest within 8 blocks, until they are farther away than that; a nearer one who comes later does not matter |
+
+| Start | After 20 ticks | After 40 ticks |
+| --- | --- | --- |
+| 4, 5, 6 and 7 blocks from the player | 2.665, 4.286, 5.703, 6.933 | taken, 3.043, 5.269, 6.849 |
+| 3, 4, 8, 12, 16 and 20 blocks high | 0.315, 0.335, 2.431, 6.431, 10.431, 14.431 | 0, 0, 0, 1.041, 0.91, 0.741 |
+| Thrown with 0.2 sideways and 0.4 up | 3.324 far, 1.079 high | 4.519 far |
+| In water, at the ground | 0.093 high | 0.321 high |
+
+- **New orbs** appear at the feet of who died, with up to 0.2 to each side and 0 to 0.4 up.
+  They are shown at once, before they move. Two animals that have young leave a single orb
+  worth 1 to 7, whatever the value; other experience is split.
+- **Taking.** A player takes one orb every 2 ticks, 45 orbs in 90 ticks. An orb is touched
+  from 1 block to the side and half a block above and below. Everybody who sees it gets
+  `take_item_entity`; the client makes the sound.
+- **Merging.** Of 60 orbs of the same value in one place 40 were left a second later: orbs
+  merge if they are of one value and their ids differ by a multiple of 40. Each looks for
+  others every 20 ticks. A merged orb is taken as often as it had orbs.
+- **Level up.** `entity.player.levelup` is heard at the player, at every fifth level, with
+  a volume of `min(level / 30, 1) × 0.75`. An orb worth 2,000 points, which passes several,
+  is heard once, with the volume of level 5.
+- **Progress.** `Set Experience` after one orb of 7, 60, 200 and 2,000 points carries
+  `00000000`, `3e969695`, `3ee58461` and `3f3229ad` at the levels 1, 5, 11 and 34. That is
+  what adding shares of a level gives; the sum of the points divided by the level does not.

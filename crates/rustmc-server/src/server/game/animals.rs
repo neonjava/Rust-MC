@@ -29,7 +29,9 @@
 //! `data/minecraft/loot_table/entities/{cow,pig,sheep,chicken}.json`;
 //! minecraft.wiki `Cow`, `Pig`, `Sheep`, `Chicken`.
 
+mod appetite;
 mod armadillos;
+mod care;
 mod cats;
 mod family;
 mod foxes;
@@ -53,11 +55,12 @@ use super::game_rules::GameRule;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use appetite::Appetite;
 use foxes::Fox;
 use goats::Goat;
 pub(super) use pack::Blow;
 pub(super) use packets::decode_attack;
-use packets::{animal_metadata_packet, animal_spawn_packets, decode_interact, remove_entity};
+use packets::{animal_metadata_packet, animal_spawn_packets, remove_entity};
 pub(super) use physics::is_passable_block;
 pub(super) use species::{Animal, AnimalTypeIds};
 pub use species::{AnimalKind, dye_color_of, wool_item_of};
@@ -103,10 +106,8 @@ const EGG_LAY_RANGE_TICKS: u32 = 6_000;
 
 /// Distance within which an animal follows a player holding its food.
 pub const TEMPT_RANGE: f64 = 10.0;
-const TEMPT_STOP_RANGE: f64 = 2.5;
 /// Distance within which an animal in love seeks a same-species mate.
 pub const BREED_SEARCH_RANGE: f64 = 12.0;
-const BREED_MATE_RANGE: f64 = 1.8;
 /// How near the two have to be when their time is over.
 const BREED_DONE_RANGE: f64 = 3.0;
 /// Maximum eye-to-animal distance for `INTERACT`.
@@ -206,6 +207,7 @@ impl Game {
             on_ground: mob.placed.on_ground,
             health: mob.health,
             age: 0,
+            glad_ticks: 0,
             in_love_ticks: 0,
             breed_cooldown: 0,
             mate_ticks: 0,
@@ -214,6 +216,7 @@ impl Game {
             shown: exposure,
             panic_ticks: 0,
             halts: 0,
+            appetite: Appetite::default(),
             dying_ticks: None,
             wander_target: None,
             route: None,
@@ -263,136 +266,6 @@ impl Game {
         }
     }
 
-    /// Handles `serverbound::INTERACT` on passive animals: feeding/breeding,
-    /// cow bucket milking, sheep shearing, and sheep dyeing.
-    pub(super) fn interact_entity(
-        &mut self,
-        id: ConnectionId,
-        body: &[u8],
-    ) -> Result<(), &'static str> {
-        let packet = decode_interact(body).ok_or(super::blocks::MALFORMED)?;
-        let Some(player) = self.players.get(&id) else {
-            return Ok(());
-        };
-        if player.health.dead || player.game_mode == GameMode::Spectator {
-            return Ok(());
-        }
-        let eye = super::reach::eye_position(player.position, player.sneaking);
-        let slot = if packet.hand == 0 {
-            player.inventory.held_slot()
-        } else {
-            OFF_HAND_SLOT
-        };
-        let held_item = player.inventory.get_slot(slot).map(|s| s.item().to_owned());
-        let survival = player.game_mode == GameMode::Survival;
-        let feeder = Some(player.profile.uuid);
-        let feet = player.position;
-
-        let Some(animal) = self.animals.get(&packet.entity_id) else {
-            self.use_on_monster(id, slot, packet.entity_id);
-            return Ok(());
-        };
-        if !animal.is_alive() || animal.distance_sq_to_eye(eye) > INTERACT_REACH * INTERACT_REACH {
-            return Ok(());
-        }
-        let kind = animal.kind;
-        let pos = animal.position;
-        let is_baby = animal.is_baby();
-        let is_rolled_up = animal.is_rolled_up();
-        let voice = animal.voice_type;
-        let sheared = animal.sheared;
-        let wool_color = animal.wool_color;
-        let can_breed = !is_baby && animal.breed_cooldown == 0 && animal.in_love_ticks == 0;
-
-        let click = (slot, held_item.as_deref());
-        if self.use_on_cat(id, click, packet.entity_id)
-            || self.use_on_wolf(id, click, packet.entity_id)
-            || self.brush_armadillo(id, click, packet.entity_id)
-        {
-            return Ok(());
-        }
-        let Some(item) = held_item.as_deref() else {
-            return Ok(());
-        };
-
-        if kind.is_food(item) {
-            if is_rolled_up {
-                return Ok(());
-            }
-            // Goats are heard twice, as on the official server.
-            let times = match kind {
-                AnimalKind::Cat | AnimalKind::Armadillo => 1,
-                AnimalKind::Goat => 2,
-                _ => 0,
-            };
-            for _ in (0..times).filter(|_| can_breed || is_baby) {
-                self.play_voice(pos, (kind, voice, is_baby), "eat");
-            }
-            if can_breed {
-                if let Some(a) = self.animals.get_mut(&packet.entity_id) {
-                    a.in_love_ticks = LOVE_DURATION_TICKS;
-                    if let Some(fox) = &mut a.fox {
-                        fox.fed_by = feeder;
-                    }
-                }
-                self.broadcast_animal_event(packet.entity_id, ENTITY_EVENT_LOVE_HEARTS);
-                if survival {
-                    self.consume_player_slot(id, slot);
-                }
-            } else if is_baby {
-                if let Some(a) = self.animals.get_mut(&packet.entity_id) {
-                    let boost = ((-a.age) / 10).max(20);
-                    a.age = (a.age + boost).min(0);
-                    if !a.is_baby() {
-                        a.grew_up = true;
-                        a.meta_dirty = true;
-                    }
-                }
-                self.broadcast_animal_event(packet.entity_id, ENTITY_EVENT_LOVE_HEARTS);
-                if survival {
-                    self.consume_player_slot(id, slot);
-                }
-            }
-        } else if matches!(kind, AnimalKind::Cow | AnimalKind::Goat)
-            && item == "minecraft:bucket"
-            && !is_baby
-        {
-            let sound = match (kind, voice) {
-                (AnimalKind::Cow, _) => "minecraft:entity.cow.milk",
-                (_, VoiceType::Screaming) => "minecraft:entity.goat.screaming.milk",
-                _ => "minecraft:entity.goat.milk",
-            };
-            // The client of who milks plays it itself.
-            self.play_sound_to_others(SoundSource::Players, feet, sound, [1.0; 2], Some(id));
-            self.give_milk_bucket(id, slot, survival);
-        } else if kind == AnimalKind::Sheep && item == "minecraft:shears" && !is_baby && !sheared {
-            if let Some(a) = self.animals.get_mut(&packet.entity_id) {
-                a.sheared = true;
-                a.meta_dirty = true;
-            }
-            self.play_animal_sound(pos, "minecraft:entity.sheep.shear", 1.0, 1.0);
-            let wool_count = 1 + (self.random.next_int() % 3) as u16;
-            let wool_name = wool_item_of(wool_color);
-            self.drop_item_stack(&wool_name, wool_count, [pos[0], pos[1] + 0.8, pos[2]]);
-        } else if kind == AnimalKind::Sheep
-            && let Some(new_color) = dye_color_of(item)
-            && !sheared
-            && new_color != wool_color
-        {
-            if let Some(a) = self.animals.get_mut(&packet.entity_id) {
-                a.wool_color = new_color;
-                a.meta_dirty = true;
-            }
-            if survival {
-                self.consume_player_slot(id, slot);
-            }
-        }
-        if let Some(animal) = self.animals.get(&packet.entity_id) {
-            self.entity_work.note(packet.entity_id, animal.chunk());
-        }
-        Ok(())
-    }
-
     /// Hurts an animal by a blow of `striker`, which pushes it with `force`.
     /// Returns whether it hurt; a death by a player leaves experience.
     pub(super) fn strike_animal(
@@ -428,7 +301,7 @@ impl Game {
         let killed = self.hurt_animal(entity_id, damage, source) == Some(true);
         if killed && grown && by_player && self.game_rules.is_on(GameRule::MobDrops) {
             let xp = 1 + (self.random.next_int() % 3);
-            self.spawn_xp_orbs([pos[0], pos[1] + 0.5, pos[2]], xp);
+            self.spawn_xp_orbs(pos, xp);
             let is_rabbit = self
                 .animals
                 .get(&entity_id)
@@ -599,7 +472,7 @@ impl Game {
         let in_love: Vec<(i32, AnimalKind, [f64; 3])> = self
             .animals
             .values()
-            .filter(|a| a.is_alive() && !a.is_baby() && a.in_love_ticks > 0)
+            .filter(|a| a.is_alive() && a.seeks_mate())
             .map(|a| (a.entity_id, a.kind, a.position))
             .collect();
 
@@ -647,6 +520,7 @@ impl Game {
                     animal.meta_dirty = true;
                 }
             }
+            self.show_gladness(&mut animal);
             animal.protection.tick();
             animal.breed_cooldown = animal.breed_cooldown.saturating_sub(1);
             animal.panic_ticks = animal.panic_ticks.saturating_sub(1);
@@ -743,43 +617,45 @@ impl Game {
             {
                 (goal, watches, aim) = errand.parts();
                 animal.wander_target = None;
-            } else if let Some((mate_id, mate_pos)) = (!animal.is_baby()
-                && animal.in_love_ticks > 0)
+            } else if let Some((mate_id, mate_pos)) = animal
+                .seeks_mate()
                 .then(|| closest_mate(eid, animal.kind, animal.position, &in_love))
                 .flatten()
             {
                 let dx = mate_pos[0] - animal.position[0];
                 let dz = mate_pos[2] - animal.position[2];
                 watches = Some([mate_pos[0], mate_pos[1] + animal.eye_height(), mate_pos[2]]);
-                if dx.hypot(dz) > BREED_MATE_RANGE {
-                    goal = Some((mate_pos, Doing::Walks));
+                goal = Some((mate_pos, Doing::Walks));
+                // Mobs look for something to do every second tick, so one is the first.
+                if animal.mate_ticks > 0 || self.is_thinking(eid) {
+                    animal.mate_ticks += 1;
                 }
-                animal.mate_ticks += 1;
                 if animal.mate_ticks >= MATE_COMPLETE_TICKS {
                     animal.mate_ticks = 0;
-                    if dx.hypot(dz) < BREED_DONE_RANGE && eid < mate_id {
+                    if dx.hypot(dz) < BREED_DONE_RANGE {
                         breeds.push((
                             eid,
                             mate_id,
                             animal.kind,
-                            [
-                                (animal.position[0] + mate_pos[0]) * 0.5,
-                                animal.position[1].max(mate_pos[1]),
-                                (animal.position[2] + mate_pos[2]) * 0.5,
-                            ],
+                            animal.position,
                             animal.wool_color,
                         ));
                     }
                 }
-            } else if let Some(holder) =
-                closest_food_holder(animal.kind, animal.position, &holders, TEMPT_RANGE)
-            {
-                let dx = holder[0] - animal.position[0];
-                let dz = holder[2] - animal.position[2];
+            } else if let Some((holder, comes)) = {
+                let who = (eid, animal.kind, animal.position);
+                let food = closest_food_holder(who.1, who.2, &holders, TEMPT_RANGE);
+                let tick = self.tick;
+                animal.appetite.minds(who, food, tick, &mut self.random)
+            } {
                 watches = Some([holder[0], holder[1] + EYE_HEIGHT, holder[2]]);
                 animal.wander_target = None;
-                if dx.hypot(dz) > TEMPT_STOP_RANGE {
+                if comes {
                     goal = Some((holder, Doing::Follows));
+                    aim = animal.kind.follows();
+                } else {
+                    // It looks for a new way when it sets off again.
+                    animal.route = None;
                 }
             } else if let Some(grown) = animal
                 .is_baby()
@@ -903,7 +779,7 @@ impl Game {
         self.harm_mobs(&stepped);
 
         // Complete same-species breeding pairs.
-        for (a, b, kind, mid, color) in breeds {
+        for (a, b, kind, place, color) in breeds {
             let both_ready = self.animals.get(&a).is_some_and(|c| c.in_love_ticks > 0)
                 && self.animals.get(&b).is_some_and(|c| c.in_love_ticks > 0);
             if !both_ready {
@@ -917,7 +793,7 @@ impl Game {
                 }
             }
             self.broadcast_animal_event(a, ENTITY_EVENT_LOVE_HEARTS);
-            if let Some(young) = self.spawn_animal(kind, mid, true, Some(color)) {
+            if let Some(young) = self.spawn_animal(kind, place, true, Some(color)) {
                 self.inherit(young, [a, b]);
                 self.inherit_from_wolves(young, [a, b]);
                 self.inherit_from_rabbits(young, [a, b]);
@@ -925,7 +801,7 @@ impl Game {
                 self.inherit_from_goats(young, [a, b]);
             }
             let xp = 1 + (self.random.next_int() % 7);
-            self.spawn_xp_orbs([mid[0], mid[1] + 0.5, mid[2]], xp);
+            self.spawn_orb(place, xp);
         }
 
         for pos in eggs {
@@ -1082,38 +958,37 @@ impl Game {
         pos: [f64; 3],
     ) {
         let meat = |raw, cooked| if burning { cooked } else { raw };
-        let drop_pos = [pos[0], pos[1] + 0.5, pos[2]];
         match kind {
             AnimalKind::Cow => {
                 let leather = (self.random.next_int() % 3) as u16;
                 let beef = 1 + (self.random.next_int() % 3) as u16;
-                self.drop_item_stack("minecraft:leather", leather, drop_pos);
+                self.drop_item_stack("minecraft:leather", leather, pos);
                 let item = meat("minecraft:beef", "minecraft:cooked_beef");
-                self.drop_item_stack(item, beef, drop_pos);
+                self.drop_item_stack(item, beef, pos);
             }
             AnimalKind::Pig => {
                 let pork = 1 + (self.random.next_int() % 3) as u16;
                 let item = meat("minecraft:porkchop", "minecraft:cooked_porkchop");
-                self.drop_item_stack(item, pork, drop_pos);
+                self.drop_item_stack(item, pork, pos);
             }
             AnimalKind::Sheep => {
                 let mutton = 1 + (self.random.next_int() % 2) as u16;
                 let item = meat("minecraft:mutton", "minecraft:cooked_mutton");
-                self.drop_item_stack(item, mutton, drop_pos);
+                self.drop_item_stack(item, mutton, pos);
                 if !sheared {
                     let wool = wool_item_of(wool_color);
-                    self.drop_item_stack(&wool, 1, drop_pos);
+                    self.drop_item_stack(&wool, 1, pos);
                 }
             }
             AnimalKind::Cat => {
                 let string = (self.random.next_int() % 3) as u16;
-                self.drop_item_stack("minecraft:string", string, drop_pos);
+                self.drop_item_stack("minecraft:string", string, pos);
             }
             AnimalKind::Rabbit => {
                 let hide = (self.random.next_int() % 2) as u16;
-                self.drop_item_stack("minecraft:rabbit_hide", hide, drop_pos);
+                self.drop_item_stack("minecraft:rabbit_hide", hide, pos);
                 let item = meat("minecraft:rabbit", "minecraft:cooked_rabbit");
-                self.drop_item_stack(item, 1, drop_pos);
+                self.drop_item_stack(item, 1, pos);
             }
             AnimalKind::Ocelot
             | AnimalKind::Wolf
@@ -1122,9 +997,9 @@ impl Game {
             | AnimalKind::Armadillo => {}
             AnimalKind::Chicken => {
                 let feather = (self.random.next_int() % 3) as u16;
-                self.drop_item_stack("minecraft:feather", feather, drop_pos);
+                self.drop_item_stack("minecraft:feather", feather, pos);
                 let item = meat("minecraft:chicken", "minecraft:cooked_chicken");
-                self.drop_item_stack(item, 1, drop_pos);
+                self.drop_item_stack(item, 1, pos);
             }
         }
     }
@@ -1228,6 +1103,12 @@ impl Game {
         }
     }
 
+    /// Whether this is one of the ticks in which a mob looks for something to do.
+    fn is_thinking(&self, entity_id: i32) -> bool {
+        const EVERY: i64 = 2;
+        (self.tick as i64 + i64::from(entity_id)).rem_euclid(EVERY) == 0
+    }
+
     fn broadcast_animal_event(&self, entity_id: i32, status: u8) {
         let mut body = Vec::with_capacity(5);
         body.extend(entity_id.to_be_bytes());
@@ -1245,7 +1126,13 @@ impl Game {
 
     /// Lets a voice be heard. Young animals and voice types without a sound of
     /// their own for `what` have the one of their kind.
-    fn play_voice(&mut self, pos: [f64; 3], (kind, voice, young): Speaker, what: &str) {
+    fn play_voice(&mut self, pos: [f64; 3], speaker: Speaker, what: &str) {
+        let (sound, volume, pitch) = self.voice_for(speaker, what);
+        self.play_animal_sound(pos, &sound, volume, pitch);
+    }
+
+    /// The sound of a voice, how loud and how high it is.
+    fn voice_for(&mut self, (kind, voice, young): Speaker, what: &str) -> (String, f32, f32) {
         let name = kind.entity_id_name();
         let short = |full: &'static str| full.trim_start_matches("minecraft:");
         let (kind_name, type_name) = (short(name), short(voice.name()));
@@ -1267,7 +1154,7 @@ impl Game {
             "purr" => (nap::PURR + self.random.next_float() * nap::PURR_MORE, 1.0),
             _ => (kind.volume(), pitch(young, &mut self.random)),
         };
-        self.play_animal_sound(pos, &sound, volume, high);
+        (sound, volume, high)
     }
 
     /// The voice of an animal that comes into the world.

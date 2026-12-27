@@ -263,6 +263,16 @@ pub fn set_time(
     })
 }
 
+/// Set Time with the world's age alone: the clocks go on as they did.
+pub fn age(world_age: u64) -> Packet {
+    let mut body = (world_age as i64).to_be_bytes().to_vec();
+    put_varint(0, &mut body); // no clock
+    Packet {
+        id: clientbound::SET_TIME,
+        body,
+    }
+}
+
 /// Set Center Chunk.
 pub fn chunk_cache_center(chunk_x: i32, chunk_z: i32) -> Packet {
     let mut body = Vec::new();

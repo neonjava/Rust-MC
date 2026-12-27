@@ -87,7 +87,7 @@ use super::access::SharedAccess;
 use super::config::ServerConfig;
 use super::connection::{ConnectionHandle, ConnectionId, Event, Outgoing};
 use super::items::ItemTable;
-use super::join::GameMode;
+use super::join::{self, GameMode};
 use super::join::{Spawn, ability, join_packets};
 use super::log;
 use super::ops::Ops;
@@ -119,10 +119,10 @@ use monsters::spawning::lists::SpawnLists;
 
 /// Length of one game tick at 20 ticks per second.
 pub const TICK: Duration = Duration::from_millis(50);
-/// Ticks between keep-alive challenges. The client gives up after 20 s
-/// without one and the server kicks after 15 s without an answer (wiki
-/// `Keep Alive`), so a challenge every 5 s leaves room for both.
-pub const KEEPALIVE_INTERVAL_TICKS: u64 = 100;
+/// Ticks between keep-alive challenges, and between two packets with the age of the world, as
+/// on the official 26.3 server (docs/provenance/world-packets.md).
+pub const KEEPALIVE_INTERVAL_TICKS: u64 = 300;
+const TIME_INTERVAL_TICKS: u64 = 20;
 /// Ticks in a Minecraft day.
 pub const TICKS_PER_DAY: u64 = 24_000;
 /// Ticks between unloads of unedited columns no player views.
@@ -226,6 +226,7 @@ struct Player {
     lies_until: Option<u64>,
     feet: mobs::Voice,
     xp: xp::PlayerXp,
+    orbs: xp::Taking,
     chat_spam: chat::SpamCount,
     command_spam: chat::SpamCount,
     /// Creative-mode drop spam counter (decreases by 1 per tick).
@@ -699,6 +700,7 @@ impl Game {
                 chat_spam: chat::SpamCount::default(),
                 command_spam: chat::SpamCount::default(),
                 creative_drop_spam: 0,
+                orbs: xp::Taking::default(),
                 digging: None,
                 in_use: None,
                 cooldowns: BTreeMap::new(),
@@ -860,6 +862,9 @@ impl Game {
         }
         for (id, text) in dropped {
             self.remove_player(id, text);
+        }
+        if tick.is_multiple_of(TIME_INTERVAL_TICKS) {
+            self.broadcast(join::age(tick));
         }
         self.tick_pace();
         // Changes go to those who already see a player before new viewers

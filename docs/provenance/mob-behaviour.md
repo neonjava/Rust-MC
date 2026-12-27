@@ -122,13 +122,50 @@ waterfalls that press down.
 
 ## Food and young animals
 
-- Animals stop 2.5 blocks from a player with their food.
+Animals of eight kinds, 16 of each, saw food given to a player 6 or 7 blocks away, stood at that
+player, and followed when the player walked past at 0.212 blocks a tick (27 December 2026).
+
+- Cows, sheep, pigs, chickens and rabbits set off at once. They think of the food in every second
+  tick and stop 2.5 blocks away, so they get a tick farther in every second case.
+- They look for a new way whenever the player enters another block.
+- Goats and armadillos notice food after 4 to 23 ticks. While they are on their way the player may go
+  on 3 blocks (goats) or 2.5 (armadillos) from the middle of the block their way leads to before they
+  look for a new one.
+- Goats set off when the player is 2.6 blocks away and see the player one tick late. Armadillos stop
+  two steps before the block of the player, and at 2 blocks on the way.
 - A young animal runs to a grown one of its kind within 8 blocks and stops within 3.
 
 - A sheep that stands on grass begins to eat in 1 of 1,000 ticks and a young one in 1 of
   50 (minecraft.wiki `Sheep`, revision 3940290; 14 meals of grown sheep in 13,900 ticks
   fit that). `Entity Event` 10 lowers its head. In all 72 meals the grass block became
   dirt 35 ticks later, with the effect of a broken block (`World Event` 2001).
+
+## What players do for animals
+
+Each click was made on both servers with a second player 5 blocks away, 28 December 2026.
+
+| Click | Seen as a swing by | Heard | Happens |
+| --- | --- | --- | --- |
+| Food at a grown animal | everybody, also who clicks | pigs, cats, foxes and armadillos eat; goats twice, from the goat itself | hearts, `entity_event` 18 |
+| Food at a young animal | the others | the same | it grows, and shows one `happy_villager` spark every 4 ticks for 40 ticks |
+| A bone at a wild wolf | everybody | | `entity_event` 6 or 7 |
+| Fish at a wild cat or an ocelot | the others | the cat eats | `entity_event` 6 or 7, for ocelots 40 or 41 |
+| An empty hand or dye at one's own cat or wolf | the others | | it sits or stands up, or its collar changes |
+| Shears at a sheep | everybody | `entity.sheep.shear`, from the sheep | 1 to 3 single wool items 1 block above its feet |
+| Dye at a sheep | the others | `item.dye.use`, from the sheep | |
+| A bucket at a cow or goat | the others | `entity.cow.milk` at the player, not for who milks | |
+| A brush at an armadillo | the others | `entity.armadillo.brush` | |
+| Shears at a bogged | the others | `entity.bogged.shear`, from the bogged | 2 mushrooms at its head |
+
+- **Growth.** A fed young one gains a tenth of the time it has left, in whole seconds: from
+  23,988 ticks to 21,608, from 1,978 to 1,798, from 378 to 358. With 88 left it gains nothing.
+- **Wild wolves** take meat and show hearts, but have no young. A cat takes fish also from
+  a stranger.
+- **The same colour twice** makes a cat sit or stand up, and does nothing to a wolf.
+- **Cats and ocelots** that see a fish beside them for the first time wait for it. They only
+  run if the player then moves or turns.
+- **Young** appear 60 ticks after the second one was fed, at the feet of the parent that was
+  ready first. The parents walk towards each other until they touch.
 
 ## Hunts
 
@@ -323,8 +360,6 @@ What the others are:
 - Those that are killed: in which tick a place is told, which also changes the highest one.
 - Skeletons, strays, bogged and parched that are struck turn their heads a little more.
 - Arrows: in the official recording skeletons of another scene shot nearby.
-- Animals that follow food go around the corner on another side, so they stop up to 0.4 blocks
-  from where official ones do.
 - Endermen that stood near endermites attacked them on the official server; RustMC's do not yet.
 
 In the older table, the number of values differs where other mobs appeared nearby and were heard; those count

@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use super::care::Used;
 use super::pets::{Errand, Person, number};
 use super::{Animal, AnimalKind};
 use crate::server::connection::ConnectionId;
@@ -342,13 +343,11 @@ impl Game {
         id: ConnectionId,
         (slot, item): (u8, Option<&str>),
         entity_id: i32,
-    ) -> bool {
+    ) -> Option<Used> {
         let animal = self.animals.get(&entity_id);
-        let Some(animal) = animal.filter(|one| one.armadillo.is_some() && !one.is_baby()) else {
-            return false;
-        };
+        let animal = animal.filter(|one| one.armadillo.is_some() && !one.is_baby())?;
         if item != Some(BRUSH) {
-            return false;
+            return None;
         }
         let at = animal.position;
         self.drop_item_stack(SCUTE, 1, at);
@@ -357,7 +356,7 @@ impl Game {
         if player.is_some_and(|player| player.game_mode != GameMode::Creative) {
             self.wear_item(id, slot, BRUSH_WEAR);
         }
-        true
+        Some(Used::SeenByOthers)
     }
 
     fn play_shell_sound(&mut self, at: [f64; 3], what: &str) {

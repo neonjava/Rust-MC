@@ -427,6 +427,11 @@ impl<T: Terrain> Search<'_, T> {
         walked
     }
 
+    /// Whether a body can stand in `cell` about as high as `height`.
+    fn is_level(&mut self, cell: Cell, height: f64) -> bool {
+        matches!(self.place(cell), Place::Stand(stand) if (stand.floor - height).abs() < LEVEL)
+    }
+
     fn run(&mut self, start: [f64; 3], goal: [f64; 3], reach: Reach) -> Found {
         let Reach {
             range,
@@ -435,6 +440,9 @@ impl<T: Terrain> Search<'_, T> {
         } = reach;
         let first = self.cell_at(start);
         let last = self.cell_at(goal);
+        // How far it still is counts to the middle of the block that the goal is in.
+        let [middle_x, _, middle_z] = self.middle(last, goal[1]);
+        let goal = [middle_x, goal[1], middle_z];
         let mut reached = HashMap::from([(
             first,
             Reached {
@@ -511,6 +519,13 @@ impl<T: Terrain> Search<'_, T> {
         {
             places.push(self.middle(cell, *floor));
             cell = *from;
+        }
+        // One that stands at the edge of its own block goes for the middle of that first, unless
+        // it is behind it.
+        let middle = self.middle(first, start[1]);
+        let is_off = |axis: usize| (start[axis] - middle[axis]).abs() > self.walker.slack();
+        if !places.is_empty() && (is_off(0) || is_off(2)) && self.is_level(first, start[1]) {
+            places.push(middle);
         }
         places.reverse();
         Found {

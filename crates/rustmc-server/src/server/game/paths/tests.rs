@@ -218,6 +218,28 @@ fn a_mob_walks_around_walls_out_of_a_trap_and_through_a_maze() {
 }
 
 #[test]
+fn a_mob_at_the_edge_of_its_block_goes_for_the_middle_first() {
+    let mut course = Course::of(&[]);
+    let mut first =
+        |start: [f64; 3], goal: [f64; 3]| find(start, goal, COW, reach(400), &mut course).places[0];
+    let goal = [8.5, 0.0, 5.5];
+    assert_eq!(first([5.03, 0.0, 5.5], goal), [5.5, 0.0, 5.5]);
+    // Not from near the middle.
+    assert_eq!(first([5.1, 0.0, 5.5], goal), [6.5, 0.0, 5.5]);
+}
+
+#[test]
+fn a_way_leads_to_the_middle_of_the_block_of_its_goal() {
+    let mut course = Course::of(&[]);
+    // Three blocks on and one aside, it goes straight first, wherever in the last block the
+    // goal is.
+    for x in [8.05, 8.5, 8.95] {
+        let found = find([5.5, 0.0, 6.5], [x, 0.0, 5.5], COW, reach(400), &mut course);
+        assert_eq!(found.places[0], [6.5, 0.0, 6.5], "{x}");
+    }
+}
+
+#[test]
 fn a_mob_climbs_steps_to_a_platform_and_jumps_down_again() {
     const STONE: &str = "minecraft:stone";
     let steps = [

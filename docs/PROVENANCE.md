@@ -62,6 +62,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Slimes](provenance/slimes.md) | Hops, sizes, hits, splitting, swamps by the moon and slime chunks |
 | [Endermen](provenance/endermen.md) | Gazes, teleports, and the blocks they carry |
 | [Witches](provenance/witches.md) | What they throw and drink, and what a splash does |
+| [What a player hears without doing anything](provenance/world-packets.md) | The time, keep-alive and the locator bar |
 | [Silverfish and endermites](provenance/silverfish.md) | Infested blocks, hiding, calling others, and the life of endermites |
 | [Wolves](provenance/wolves.md) | Coats, packs, taming, fights, armor, and who fears them or bites back |
 | [Rabbits](provenance/rabbits.md) | Hops, coats, whom they run from, and stolen carrots |

@@ -13,6 +13,7 @@
 
 use std::collections::BTreeMap;
 
+use super::care::Used;
 use super::nap::Rest;
 use super::pets::{Errand, Person, Pet, distance, nearest, number};
 use super::species::Doing;
@@ -143,11 +144,11 @@ impl Cat {
             self.trusted = Some((person.feet, person.look));
             return true;
         }
-        let is_calm = self.trusted.is_some_and(|(feet, look)| {
-            let turns = |axis: usize| (person.look[axis] - look[axis]).abs() % 360.0;
-            let turned = |turn: f32| turn.min(360.0 - turn) > TURN;
-            distance(feet, person.feet) <= STEP && !turned(turns(0)) && !turned(turns(1))
-        });
+        // Who is near when it first looks has not moved yet.
+        let (feet, look) = *self.trusted.get_or_insert((person.feet, person.look));
+        let turns = |axis: usize| (person.look[axis] - look[axis]).abs() % 360.0;
+        let turned = |turn: f32| turn.min(360.0 - turn) > TURN;
+        let is_calm = distance(feet, person.feet) <= STEP && !turned(turns(0)) && !turned(turns(1));
         if !is_calm {
             (self.frightened, self.trusted) = (FRIGHTENED, None);
         }
@@ -232,6 +233,7 @@ impl Game {
             let does = (away > CREEPS_TO).then_some(Doing::Creeps);
             return Some(Errand::to(person.feet, does));
         }
+        cat.trusted = None;
         if let Some(owner) = cat.pet.owner {
             let Some(owner) = people.iter().find(|person| person.uuid == owner) else {
                 return self.nap(cat, animal);
@@ -281,20 +283,14 @@ impl Game {
         id: ConnectionId,
         (slot, item): (u8, Option<&str>),
         entity_id: i32,
-    ) -> bool {
-        let Some(player) = self.players.get(&id) else {
-            return false;
-        };
+    ) -> Option<Used> {
+        let player = self.players.get(&id)?;
         let (uuid, survival) = (player.profile.uuid, player.game_mode == GameMode::Survival);
-        let Some(animal) = self.animals.get_mut(&entity_id) else {
-            return false;
-        };
+        let animal = self.animals.get_mut(&entity_id)?;
         let (kind, chunk, position) = (animal.kind, animal.chunk(), animal.position);
         let is_hurt = animal.health < kind.max_health();
         let (young, voice) = (animal.is_baby(), animal.voice_type);
-        let Some(cat) = &mut animal.cat else {
-            return false;
-        };
+        let cat = animal.cat.as_mut()?;
         let is_fish = item.is_some_and(|item| kind.is_food(item));
         let is_owner = cat.pet.owner == Some(uuid);
         // What they see of it, if it eats.
@@ -302,7 +298,7 @@ impl Game {
         let mut eats = false;
         if kind == AnimalKind::Ocelot {
             if cat.trusts || !is_fish || !cat.creeps {
-                return false;
+                return None;
             }
             eats = true;
             cat.trusts = self.random.next_int_bounded(TAMED_SELDOM) == 0;
@@ -313,7 +309,7 @@ impl Game {
             });
         } else if cat.pet.owner.is_none() {
             if !is_fish {
-                return false;
+                return None;
             }
             eats = true;
             if self.random.next_int_bounded(TAMED_SELDOM) == 0 {
@@ -322,10 +318,10 @@ impl Game {
             } else {
                 event = Some(EVENT_NOT_TAMED);
             }
-        } else if is_owner && let Some(color) = item.and_then(dye_color_of) {
-            if cat.pet.collar == color {
-                return true;
-            }
+        } else if is_owner
+            && let Some(color) = item.and_then(dye_color_of)
+            && cat.pet.collar != color
+        {
             cat.pet.collar = color;
             if survival {
                 self.consume_player_slot(id, slot);
@@ -337,14 +333,14 @@ impl Game {
             animal.health = (animal.health + more).min(kind.max_health());
         } else if is_fish || !is_owner {
             // It may fall in love.
-            return false;
+            return None;
         } else if slot != OFF_HAND_SLOT {
             cat.pet.sits = !cat.pet.sits;
             cat.pet.follows = false;
             animal.wander_target = None;
             animal.route = None;
         } else {
-            return true;
+            return Some(Used::Nothing);
         }
         if let Some(animal) = self.animals.get_mut(&entity_id) {
             animal.meta_dirty = true;
@@ -362,7 +358,7 @@ impl Game {
         if let Some(event) = event {
             self.broadcast_animal_event(entity_id, event);
         }
-        true
+        Some(Used::SeenByOthers)
     }
 
     /// The coat, collar and owner of a kitten: each from one of its parents.

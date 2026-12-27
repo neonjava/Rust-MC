@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 
+use super::care::Used;
 use super::pets::{Pet, put_slot, slot_of};
 use super::{Animal, AnimalKind, dye_color_of};
 use crate::item::ItemStack;
@@ -328,30 +329,28 @@ impl Game {
         id: ConnectionId,
         (slot, item): (u8, Option<&str>),
         entity_id: i32,
-    ) -> bool {
-        let Some(player) = self.players.get(&id) else {
-            return false;
-        };
+    ) -> Option<Used> {
+        let player = self.players.get(&id)?;
         let (uuid, survival) = (player.profile.uuid, player.game_mode == GameMode::Survival);
         let held = player.inventory.get_slot(slot).cloned();
-        let Some(animal) = self.animals.get_mut(&entity_id) else {
-            return false;
-        };
+        let animal = self.animals.get_mut(&entity_id)?;
         let (chunk, position, health) = (animal.chunk(), animal.position, animal.health);
         let is_grown = !animal.is_baby();
-        let Some(wolf) = &mut animal.wolf else {
-            return false;
-        };
+        let wolf = animal.wolf.as_mut()?;
+        let mut used = Used::SeenByOthers;
         let is_food = item.is_some_and(|item| AnimalKind::Wolf.is_food(item));
         let mut event = None;
         let mut sound = None;
         let mut takes = false;
         if !wolf.is_tame() {
-            if item != Some(BONE) || wolf.foe.is_some() || wolf.angry_until.is_some() {
-                // Wild wolves take no food.
-                return true;
+            if is_food {
+                // It falls in love, but only tame ones have young.
+                return None;
             }
-            takes = true;
+            if item != Some(BONE) || wolf.foe.is_some() || wolf.angry_until.is_some() {
+                return Some(Used::Nothing);
+            }
+            (takes, used) = (true, Used::SeenByAll);
             event = Some(EVENT_NOT_TAMED);
             if self.random.next_int_bounded(TAMED_SELDOM) == 0 {
                 wolf.tame(uuid);
@@ -367,9 +366,12 @@ impl Game {
             animal.health = (health + more).min(wolf.max_health());
         } else if is_food || wolf.pet.owner != Some(uuid) {
             // It may fall in love.
-            return !is_food;
+            return (!is_food).then_some(Used::Nothing);
         } else if let Some(color) = item.and_then(dye_color_of) {
-            takes = wolf.pet.collar != color;
+            if wolf.pet.collar == color {
+                return Some(Used::Nothing);
+            }
+            takes = true;
             wolf.pet.collar = color;
         } else if item == Some(ARMOR) && wolf.armor.is_none() && !wolf.wears_unknown && is_grown {
             takes = true;
@@ -400,7 +402,7 @@ impl Game {
             wolf.calm_down();
             (animal.route, animal.wander_target) = (None, None);
         } else {
-            return true;
+            return Some(Used::Nothing);
         }
         if let Some(animal) = self.animals.get_mut(&entity_id) {
             animal.meta_dirty = true;
@@ -415,7 +417,7 @@ impl Game {
         if let Some(event) = event {
             self.broadcast_animal_event(entity_id, event);
         }
-        true
+        Some(used)
     }
 
     /// Lets the armor of a wolf take a blow of `damage`. Returns whether it did.

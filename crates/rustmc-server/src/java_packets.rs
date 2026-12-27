@@ -171,6 +171,7 @@ pub mod play {
         pub const SET_HEALTH: u32 = 106;
         pub const SET_HELD_SLOT: u32 = 107;
         pub const SET_TIME: u32 = 115;
+        pub const SOUND_ENTITY: u32 = 118;
         pub const SOUND: u32 = 119;
         pub const SWING_ANIMATION: u32 = 123;
         pub const SYSTEM_CHAT: u32 = 124;

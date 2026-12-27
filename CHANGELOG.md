@@ -37,6 +37,16 @@
   - Wolves that you struck come back after 1.3 seconds, or as soon as they land from a leap, and mostly follow you at once when you walk away.
   - Skeletons draw their bow as soon as they notice you; before, they waited up to half a second. They and witches stop a block before you.
   - Harm from a splash potion pushes mobs away, also the witch who threw it.
+- Animals that see food in your hand notice and follow it as on the official server. Goats and armadillos take a moment, and all of them take the same corners when you walk past.
+- Mobs that set off from the edge of a block step to its middle first, and take slanted steps in the same order as there. A rabbit that just appeared rests before its first hop.
+- Farms look and sound as on the official server:
+  - Others see your arm move when you feed, milk, shear, dye, tame or brush an animal, and pigs, goats and foxes are heard when they eat.
+  - Fed young animals grow by a tenth of the time they have left and show green sparks instead of hearts.
+  - A sheep drops one to three single pieces of wool, and shears wear.
+  - Cats and ocelots no longer run from a player who stands still beside them with a fish, and wild wolves take meat.
+  - Two animals that have young walk up to each other first, and leave one orb of experience.
+- Experience orbs fly, bounce, float in water and stop at walls as on the official server. You take them one after the other, orbs that lie together merge, and the level-up sound is quieter at low levels. Drops and orbs of dead mobs appear at their feet and are shown at once.
+- The server tells everyone the age of the world once a second, so mods and proxies that measure its speed work, and checks every 15 seconds instead of 5 whether a player is still there.
 - Blocks sound as on the official server when others place them, walk or fall on them, over 1,200 of them. Creepers, cats, foxes and other soft walkers are heard on what they walk on. Falls raise dust, and whoever mines a block is seen and heard by others.
 - Mobs in water: zombies and skeletons sink and walk on the ground, other mobs paddle at the surface and climb out over a low bank, all swim as slowly as on the official server, and streams carry them away, so farms that wash mobs along work. Lava is thicker than water.
 - Lightning strikes in thunderstorms, as often as on the official server. It hurts whoever is near, lights fires, charges creepers, whose explosion is then twice as strong, and cleans copper. Lightning rods within 128 blocks draw it, and players, animals and monsters in the open do too. `/summon lightning_bolt` works.

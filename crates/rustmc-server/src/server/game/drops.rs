@@ -30,7 +30,7 @@ use super::Game;
 use super::entity_files::{ChunkPos, Kept};
 use super::health::is_in_void;
 use super::tracking::LYING;
-use crate::chunk_adapter::StateKind;
+use crate::chunk_adapter::{RegistryTables, StateKind};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
@@ -44,6 +44,7 @@ use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::slot::encode_slot;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
+use crate::server::world::store::ChunkStore;
 use crate::server::world::view::chunk_of;
 use crate::storage::entities::GroundItem;
 use crate::storage::nbt::Tag;
@@ -151,6 +152,54 @@ impl Kept for Dropped {
     }
 }
 
+/// Moves a small thing by its speed, each axis until a solid block is in the
+/// way of its middle or, sideways, of its edge. Returns whether it landed.
+pub(super) fn slide(
+    position: &mut [f64; 3],
+    velocity: &mut [f64; 3],
+    half_width: f64,
+    solid: impl Fn(f64, f64, f64) -> bool,
+) -> bool {
+    let [x, y, z] = *position;
+    let [vx, vy, vz] = *velocity;
+    let mut on_ground = false;
+    let mut next = [x, y + vy, z];
+    if solid(x, next[1], z) {
+        // Falling, it lands on top of the block; rising, it stays below.
+        next[1] = if vy <= 0.0 { next[1].floor() + 1.0 } else { y };
+        on_ground = vy <= 0.0;
+        velocity[1] = 0.0;
+    }
+    for (axis, step) in [(0, vx), (2, vz)] {
+        let mut tried = next;
+        tried[axis] += step;
+        let edge = tried[axis] + half_width.copysign(step);
+        let [ahead_x, ahead_z] = if axis == 0 {
+            [edge, next[2]]
+        } else {
+            [next[0], edge]
+        };
+        if solid(ahead_x, next[1], ahead_z) {
+            velocity[axis] = 0.0;
+        } else {
+            next = tried;
+        }
+    }
+    *position = next;
+    on_ground
+}
+
+/// Whether small things cannot be in the block at a place. Air and fluids let
+/// them through, and so does the space above and below the world; an unloaded
+/// column holds them where they are.
+pub(super) fn holds_up(store: &ChunkStore, tables: &RegistryTables, at: [f64; 3]) -> bool {
+    let [x, y, z] = at.map(|part| part.floor() as i32);
+    match store.block(x, y, z) {
+        Some(state) => !matches!(tables.kind(state), Some(StateKind::Air | StateKind::Fluid)),
+        None => !store.is_loaded((x.div_euclid(16), z.div_euclid(16))),
+    }
+}
+
 impl Dropped {
     /// Moves the item for one tick: gravity, then each axis until a solid
     /// block is in the way, then drag and friction.
@@ -163,31 +212,12 @@ impl Dropped {
         }
         self.resting = false;
         self.item.velocity[1] -= GRAVITY;
-        let [vx, vy, vz] = self.item.velocity;
-        let mut on_ground = false;
-        let mut next = [x, y + vy, z];
-        if solid(x, next[1], z) {
-            // Falling, it lands on top of the block; rising, it stays below.
-            next[1] = if vy <= 0.0 { next[1].floor() + 1.0 } else { y };
-            on_ground = vy <= 0.0;
-            self.item.velocity[1] = 0.0;
-        }
-        for (axis, step) in [(0, vx), (2, vz)] {
-            let mut tried = next;
-            tried[axis] += step;
-            let edge = tried[axis] + ITEM_HALF_SIZE.copysign(step);
-            let [ahead_x, ahead_z] = if axis == 0 {
-                [edge, next[2]]
-            } else {
-                [next[0], edge]
-            };
-            if solid(ahead_x, next[1], ahead_z) {
-                self.item.velocity[axis] = 0.0;
-            } else {
-                next = tried;
-            }
-        }
-        self.item.position = next;
+        let on_ground = slide(
+            &mut self.item.position,
+            &mut self.item.velocity,
+            ITEM_HALF_SIZE,
+            solid,
+        );
         let sideways = if on_ground {
             DRAG * GROUND_FRICTION
         } else {
@@ -400,6 +430,8 @@ impl Game {
         );
         let chunk = chunk_of(position[0], position[2]);
         self.entity_work.note(entity_id, chunk);
+        // Seen where it appears, before it flies.
+        self.track_drops(Some(entity_id));
     }
 
     pub(super) fn take_entity_id(&mut self) -> i32 {
@@ -442,17 +474,7 @@ impl Game {
                 gone.push((item.entity_id, None));
                 continue;
             }
-            // Air and fluids let an item through, and so does the space above
-            // and below the world; an unloaded column holds it where it is.
-            let solid = |x: f64, y: f64, z: f64| {
-                let [x, y, z] = [x, y, z].map(|at| at.floor() as i32);
-                match self.store.block(x, y, z) {
-                    Some(state) => {
-                        !matches!(tables.kind(state), Some(StateKind::Air | StateKind::Fluid))
-                    }
-                    None => !self.store.is_loaded((x.div_euclid(16), z.div_euclid(16))),
-                }
-            };
+            let solid = |x: f64, y: f64, z: f64| holds_up(&self.store, &tables, [x, y, z]);
             let was_resting = item.resting;
             item.advance(solid);
             if item.resting != was_resting || item.chunk() != chunk {
@@ -469,7 +491,7 @@ impl Game {
             for (id, player) in &self.players {
                 if player.game_mode != GameMode::Spectator
                     && !player.health.dead
-                    && in_pickup_box(player.position, item.item.position)
+                    && in_pickup_box(player.position, item.item.position, ITEM_HALF_SIZE)
                 {
                     gone.push((*entity_id, Some(*id)));
                 }
@@ -481,7 +503,7 @@ impl Game {
                 None => self.remove_drop(entity_id),
             }
         }
-        self.track_drops();
+        self.track_drops(None);
     }
 
     /// Moves as much of an item as fits into a player's inventory.
@@ -590,12 +612,17 @@ impl Game {
         }
     }
 
-    /// Spawns, moves and removes item entities on each viewer's client.
-    fn track_drops(&mut self) {
+    /// Spawns, moves and removes item entities on each viewer's client: all, or
+    /// `only` one.
+    fn track_drops(&mut self, only: Option<i32>) {
         let Some(entity_type) = self.item_entity_type.and_then(|t| i32::try_from(t).ok()) else {
             return;
         };
-        for item in self.drops.values_mut() {
+        let (one, all) = match only {
+            Some(id) => (self.drops.get_mut(&id), None),
+            None => (None, Some(self.drops.values_mut())),
+        };
+        for item in one.into_iter().chain(all.into_iter().flatten()) {
             let at = item.position();
             let spawn = spawn_packets(item, entity_type, &self.ids, &self.dynamic_ids);
             let movement = item.moved.then(|| Arc::new(position_packet(item)));
@@ -624,11 +651,11 @@ impl Game {
     }
 }
 
-/// Whether an item's box touches a player's pickup box.
-fn in_pickup_box(player: [f64; 3], item: [f64; 3]) -> bool {
-    let half_width = super::blocks::PLAYER_WIDTH / 2.0 + PICKUP_REACH_HORIZONTAL + ITEM_HALF_SIZE;
-    let bottom = player[1] - PICKUP_REACH_VERTICAL - ITEM_HALF_SIZE;
-    let top = player[1] + super::blocks::PLAYER_HEIGHT + PICKUP_REACH_VERTICAL + ITEM_HALF_SIZE;
+/// Whether the box of an item or orb of that size touches a player's pickup box.
+pub(super) fn in_pickup_box(player: [f64; 3], item: [f64; 3], half_size: f64) -> bool {
+    let half_width = super::blocks::PLAYER_WIDTH / 2.0 + PICKUP_REACH_HORIZONTAL + half_size;
+    let bottom = player[1] - PICKUP_REACH_VERTICAL - 2.0 * half_size;
+    let top = player[1] + super::blocks::PLAYER_HEIGHT + PICKUP_REACH_VERTICAL;
     (item[0] - player[0]).abs() <= half_width
         && (item[2] - player[2]).abs() <= half_width
         && (bottom..=top).contains(&item[1])
@@ -717,11 +744,11 @@ mod tests {
     #[test]
     fn the_pickup_box_reaches_a_block_around_the_player() {
         let feet = [0.5, 64.0, 0.5];
-        assert!(in_pickup_box(feet, [1.8, 64.1, 0.5]));
-        assert!(!in_pickup_box(feet, [2.5, 64.1, 0.5]));
-        assert!(in_pickup_box(feet, [0.5, 63.5, 0.5]));
-        assert!(!in_pickup_box(feet, [0.5, 62.9, 0.5]));
-        assert!(in_pickup_box(feet, [0.5, 66.3, 0.5]));
+        assert!(in_pickup_box(feet, [1.8, 64.1, 0.5], ITEM_HALF_SIZE));
+        assert!(!in_pickup_box(feet, [2.5, 64.1, 0.5], ITEM_HALF_SIZE));
+        assert!(in_pickup_box(feet, [0.5, 63.5, 0.5], ITEM_HALF_SIZE));
+        assert!(!in_pickup_box(feet, [0.5, 62.9, 0.5], ITEM_HALF_SIZE));
+        assert!(in_pickup_box(feet, [0.5, 66.3, 0.5], ITEM_HALF_SIZE));
     }
 
     #[test]

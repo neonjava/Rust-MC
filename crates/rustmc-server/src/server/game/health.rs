@@ -348,7 +348,7 @@ impl Game {
         player.handle.send(Outgoing::Packet(player.xp.packet()));
         self.send_inventory(id);
         if drop_xp > 0 {
-            self.spawn_xp_orbs([at[0], at[1] + 0.5, at[2]], drop_xp);
+            self.spawn_xp_orbs(at, drop_xp);
         }
         for stack in carried {
             self.spawn_item(

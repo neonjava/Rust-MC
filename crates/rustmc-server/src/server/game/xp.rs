@@ -1,28 +1,27 @@
 //! Experience orbs (`minecraft:experience_orb`) and player experience leveling.
 //!
-//! Why: breeding animals, killing mobs, and dying all produce XP orbs that
-//! float toward nearby players, fill the XP bar, increment player level, and
-//! persist in `player.dat`.
-//! Done: vanilla `xp_needed_for_level` formula; `PlayerXp` progression, death
-//! drop calculation, and `Set Experience` (packet 105) encoding; `XpOrb`
-//! spawning with vanilla chunk splitting, gravity, player attraction within 8
-//! blocks, pickup within 1.5 blocks with pickup/level-up sounds, 5-minute
-//! despawn, and chunk-scoped viewer tracking.
-//! TODO: merging nearby orbs of the same value, `/xp` / `/experience` commands,
-//! enchanting/anvil XP spending, and ore-mining XP drops.
+//! Why: breeding animals, killing mobs, and dying all leave experience orbs that
+//! fly to a player, fill the bar, raise the level, and are kept in `player.dat`.
+//! Done: the points of each level; what a player loses by dying; orbs that split,
+//! merge, fall, bounce, slide, float in water, follow the player who came near
+//! first, and are taken one after the other with the level-up sound; the packets
+//! that show them; despawn after five minutes.
+//! TODO: `/experience`, spending levels, experience from ores and furnaces, orbs
+//! in lava and in the saved world.
 //!
-//! Sources: `minecraft:experience_orb` entity type ID (`50`), `Set Entity Data`
-//! index `8` (VarInt value, `08 01 <val> ff`), `Set Experience` (packet `105`,
-//! verified `5` XP -> `3f36db6e0005`), and `entity.experience_orb.pickup` /
-//! `entity.player.levelup` sound IDs measured live on Official Java 26.3
-//! (`docs/PROVENANCE.md`); minecraft.wiki `Experience`.
+//! Sources: tracks of orbs on the official 26.3 server at eight distances from a
+//! player, falling from six heights, thrown, in water, beside a wall and in heaps
+//! (docs/provenance/hunger-and-experience.md); minecraft.wiki `Experience`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::Game;
+use super::combat::{SoundSource, entity_motion_packet};
+use super::drops::{DRAG, GROUND_FRICTION, holds_up, in_pickup_box, slide};
 use super::health::is_in_void;
+use super::reach::eye_height;
 use super::tracking::LYING;
-use crate::chunk_adapter::StateKind;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::crypto::random_bytes;
@@ -53,16 +52,34 @@ const ORB_HEALTH: f32 = 5.0;
 const ORB_MAX_AGE_TICKS: u32 = 6_000;
 /// Range within which an orb accelerates toward a player.
 const ORB_ATTRACT_RANGE: f64 = 8.0;
-/// Range within which a player collects an orb.
-const ORB_PICKUP_RANGE: f64 = 1.5;
-/// Gravity applied to falling XP orbs per tick.
+/// How much faster an orb gets in a tick beside the player it follows.
+const ORB_PULL: f64 = 0.1;
+/// Gravity applied to falling orbs per tick.
 const ORB_GRAVITY: f64 = 0.03;
-/// Air drag factor per tick.
-const ORB_DRAG: f64 = 0.98;
-/// Vanilla `SoundSource.PLAYERS` ordinal (7).
-const SOUND_SOURCE_PLAYERS: u32 = 7;
-const SOUND_COORD_SCALE: i32 = 8;
-const SOUND_BASE_RANGE: f64 = 16.0;
+/// Share of its speed with which an orb bounces off the ground.
+const ORB_BOUNCE: f64 = 0.4;
+/// How orbs rise in water: more in each tick, the most, and how much they keep of
+/// their speed to the sides.
+const ORB_RISES: f64 = 5.0e-4;
+const ORB_RISES_MOST: f64 = 0.06;
+const ORB_IN_WATER: f64 = 0.99;
+/// The most speed of a new orb to each side, and upward.
+const ORB_THROWN: [f64; 2] = [0.2, 0.4];
+/// Ticks between two updates of a moving orb; clients move it themselves meanwhile.
+const ORB_UPDATE_TICKS: u32 = 20;
+/// Ticks until a player takes the next orb.
+const TAKES_AFTER: u8 = 2;
+/// Ticks between two looks for orbs to merge with, how near they are, and of how
+/// many successive ids only one may merge with another.
+const ORB_MERGE_TICKS: u32 = 20;
+const ORB_MERGE_WITHIN: f64 = 0.5;
+const ORB_KINDS: i32 = 40;
+/// The level-up sound comes every so many levels, not twice within so many ticks,
+/// and is as loud as it gets from so high a level on.
+const CHIME_LEVELS: u32 = 5;
+const CHIME_REST: u64 = 100;
+const CHIME_VOLUME: f32 = 0.75;
+const CHIME_FULL_LEVEL: f32 = 30.0;
 
 /// Vanilla XP orb value split thresholds (descending).
 const ORB_SPLITS: &[u32] = &[2477, 1237, 617, 307, 149, 73, 37, 17, 7, 3, 1];
@@ -110,28 +127,21 @@ impl PlayerXp {
         }
     }
 
-    /// Adds `points` experience, advancing levels as needed. Returns `true`
-    /// when the player reached a multiple-of-5 level (triggers level-up chime).
-    pub fn add(&mut self, points: u32) -> bool {
-        if points == 0 {
-            return false;
-        }
+    /// Adds `points`, and returns the first level it reaches that is heard.
+    pub fn add(&mut self, points: u32) -> Option<u32> {
+        let needed = |level| xp_needed_for_level(level) as f32;
         self.total = self.total.saturating_add(points);
-        let mut rem = self.progress * xp_needed_for_level(self.level) as f32 + points as f32;
-        let mut chime = false;
-        loop {
-            let need = xp_needed_for_level(self.level) as f32;
-            if rem < need {
-                self.progress = (rem / need).clamp(0.0, 0.99999);
-                break;
-            }
-            rem -= need;
+        self.progress += points as f32 / needed(self.level);
+        let mut heard = None;
+        while self.progress >= 1.0 {
+            self.progress = (self.progress - 1.0) * needed(self.level);
             self.level = self.level.saturating_add(1);
-            if self.level.is_multiple_of(5) {
-                chime = true;
+            self.progress /= needed(self.level);
+            if self.level.is_multiple_of(CHIME_LEVELS) {
+                heard = heard.or(Some(self.level));
             }
         }
-        chime
+        heard
     }
 
     /// Vanilla XP dropped when a player dies (`min(level * 7, 100)`).
@@ -159,6 +169,14 @@ impl PlayerXp {
     }
 }
 
+/// What limits how a player takes orbs.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Taking {
+    wait: u8,
+    /// When their last level-up was heard.
+    chimed: Option<u64>,
+}
+
 /// One live experience orb entity in the world.
 #[derive(Debug, Clone)]
 pub(super) struct XpOrb {
@@ -167,9 +185,57 @@ pub(super) struct XpOrb {
     pub position: [f64; 3],
     pub velocity: [f64; 3],
     pub value: u32,
-    pub age: u32,
-    pub health: f32,
-    pub moved: bool,
+    /// How many orbs of that value it is.
+    count: u32,
+    age: u32,
+    health: f32,
+    /// How it is turned, as clients read it.
+    yaw: u8,
+    follows: Option<ConnectionId>,
+    on_ground: bool,
+    /// Where viewers were told that it is.
+    told: [f64; 3],
+    /// An explosion pushed it.
+    pushed: bool,
+}
+
+impl XpOrb {
+    /// Moves it for one tick: `to` the middle of the player it follows, `wet` if
+    /// its eyes are in water.
+    fn advance(&mut self, to: Option<[f64; 3]>, wet: bool, solid: impl Fn(f64, f64, f64) -> bool) {
+        let velocity = &mut self.velocity;
+        if wet {
+            velocity[0] *= ORB_IN_WATER;
+            velocity[1] = (velocity[1] + ORB_RISES).min(ORB_RISES_MOST);
+            velocity[2] *= ORB_IN_WATER;
+        } else {
+            velocity[1] -= ORB_GRAVITY;
+        }
+        if let Some(to) = to {
+            let way: [f64; 3] = std::array::from_fn(|axis| to[axis] - self.position[axis]);
+            let away = way.iter().map(|part| part * part).sum::<f64>().sqrt();
+            if away < ORB_ATTRACT_RANGE && away > 0.0 {
+                let pull = (1.0 - away / ORB_ATTRACT_RANGE).powi(2) * ORB_PULL;
+                for (speed, part) in velocity.iter_mut().zip(way) {
+                    *speed += part / away * pull;
+                }
+            }
+        }
+        let fell = velocity[1];
+        self.on_ground = slide(&mut self.position, velocity, ORB_SIZE / 2.0, solid);
+        let sideways = if self.on_ground {
+            DRAG * GROUND_FRICTION
+        } else {
+            DRAG
+        };
+        velocity[0] *= sideways;
+        velocity[2] *= sideways;
+        velocity[1] = if self.on_ground {
+            -fell * ORB_BOUNCE
+        } else {
+            velocity[1] * DRAG
+        };
+    }
 }
 
 fn orb_metadata_packet(entity_id: i32, value: u32) -> Packet {
@@ -192,7 +258,7 @@ fn orb_spawn_packets(orb: &XpOrb, entity_type: i32) -> Option<[Packet; 2]> {
         entity_type,
         position: orb.position,
         pitch: 0,
-        yaw: 0,
+        yaw: orb.yaw,
         head_yaw: 0,
         data: 0,
     })
@@ -218,7 +284,7 @@ fn orb_position_packet(orb: &XpOrb) -> Packet {
     }
     body.extend(0.0f32.to_be_bytes());
     body.extend(0.0f32.to_be_bytes());
-    body.push(0);
+    body.push(u8::from(orb.on_ground));
     Packet {
         id: clientbound::ENTITY_POSITION_SYNC,
         body,
@@ -244,33 +310,39 @@ impl Game {
 
     /// Spawns one or more experience orbs totaling `total_xp` at `pos`.
     pub(super) fn spawn_xp_orbs(&mut self, pos: [f64; 3], total_xp: u32) {
-        if total_xp == 0 || self.xp_orb_entity_type.is_none() {
+        for value in split_xp_values(total_xp) {
+            self.spawn_orb(pos, value);
+        }
+    }
+
+    /// Spawns one orb worth `value` at `pos`.
+    pub(super) fn spawn_orb(&mut self, pos: [f64; 3], value: u32) {
+        let mut uuid = [0u8; 16];
+        if self.xp_orb_entity_type.is_none() || random_bytes(&mut uuid).is_err() {
             return;
         }
-        for value in split_xp_values(total_xp) {
-            let entity_id = self.next_entity_id;
-            self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
-            let mut uuid = [0u8; 16];
-            if random_bytes(&mut uuid).is_err() {
-                return;
-            }
-            let vx = (self.random.next_double() * 0.2 - 0.1) * 2.0;
-            let vy = 0.2 + self.random.next_double() * 0.15;
-            let vz = (self.random.next_double() * 0.2 - 0.1) * 2.0;
-            self.xp_orbs.insert(
-                entity_id,
-                XpOrb {
-                    entity_id,
-                    uuid,
-                    position: pos,
-                    velocity: [vx, vy, vz],
-                    value,
-                    age: 0,
-                    health: ORB_HEALTH,
-                    moved: true,
-                },
-            );
-        }
+        let entity_id = self.take_entity_id();
+        let [sideways, up] = ORB_THROWN;
+        let mut to_a_side = || (self.random.next_double() * 2.0 - 1.0) * sideways;
+        let [vx, vz] = [to_a_side(), to_a_side()];
+        let orb = XpOrb {
+            entity_id,
+            uuid,
+            position: pos,
+            velocity: [vx, self.random.next_double() * up, vz],
+            value,
+            count: 1,
+            age: 0,
+            health: ORB_HEALTH,
+            yaw: self.random.next_int() as u8,
+            follows: None,
+            on_ground: false,
+            told: pos,
+            pushed: false,
+        };
+        self.xp_orbs.insert(entity_id, orb);
+        // Seen where it appears, before it flies.
+        self.track_orbs(Some(entity_id));
     }
 
     /// Hurts and pushes an orb in an explosion, which may destroy it.
@@ -283,133 +355,137 @@ impl Game {
         for (speed, push) in orb.velocity.iter_mut().zip(push) {
             *speed += push;
         }
-        orb.moved = true;
+        orb.pushed = true;
         if orb.health <= 0.0 {
             self.remove_orb(entity_id);
         }
     }
 
-    /// Ticks XP orb gravity, player attraction, pickup, despawn, and viewer sync.
+    /// One tick of all orbs: players take them, they move, and merge.
     pub(super) fn tick_xp_orbs(&mut self) {
-        let Some(entity_type) = self.xp_orb_entity_type.and_then(|t| i32::try_from(t).ok()) else {
-            return;
-        };
+        for player in self.players.values_mut() {
+            player.orbs.wait = player.orbs.wait.saturating_sub(1);
+        }
         if self.xp_orbs.is_empty() {
             return;
         }
-
-        let targets: Vec<(ConnectionId, [f64; 3])> = self
-            .players
-            .iter()
-            .filter(|(_, p)| !p.health.dead && p.game_mode != GameMode::Spectator)
-            .map(|(id, p)| (*id, [p.position[0], p.position[1] + 0.9, p.position[2]]))
-            .collect();
-
-        let ids: Vec<i32> = self.xp_orbs.keys().copied().collect();
-        let mut to_remove = Vec::new();
-        let mut pickups: Vec<(ConnectionId, u32, [f64; 3])> = Vec::new();
-
-        for eid in ids {
-            let Some(mut orb) = self.xp_orbs.remove(&eid) else {
-                continue;
-            };
+        self.take_orbs();
+        let mut gone = Vec::new();
+        let tables = Arc::clone(&self.source.tables);
+        let mut orbs = std::mem::take(&mut self.xp_orbs);
+        for (entity_id, orb) in &mut orbs {
             orb.age = orb.age.saturating_add(1);
             if orb.age >= ORB_MAX_AGE_TICKS || is_in_void(orb.position[1]) {
-                to_remove.push(eid);
+                gone.push(*entity_id);
                 continue;
             }
-
-            // Find nearest living player within attraction/pickup range.
-            let mut nearest: Option<(ConnectionId, [f64; 3], f64)> = None;
-            for &(pid, ppos) in &targets {
-                let d2 = (ppos[0] - orb.position[0]).powi(2)
-                    + (ppos[1] - orb.position[1]).powi(2)
-                    + (ppos[2] - orb.position[2]).powi(2);
-                if d2 <= ORB_ATTRACT_RANGE * ORB_ATTRACT_RANGE
-                    && nearest.is_none_or(|(_, _, best)| d2 < best)
-                {
-                    nearest = Some((pid, ppos, d2));
-                }
-            }
-
-            if let Some((pid, ppos, d2)) = nearest {
-                if d2 <= ORB_PICKUP_RANGE * ORB_PICKUP_RANGE {
-                    pickups.push((pid, orb.value, orb.position));
-                    to_remove.push(eid);
-                    continue;
-                }
-                let dist = d2.sqrt().max(0.01);
-                let strength = (1.0 - dist / ORB_ATTRACT_RANGE).powi(2) * 0.12;
-                orb.velocity[0] += (ppos[0] - orb.position[0]) / dist * strength;
-                orb.velocity[1] += (ppos[1] - orb.position[1]) / dist * strength;
-                orb.velocity[2] += (ppos[2] - orb.position[2]) / dist * strength;
-            } else {
-                orb.velocity[1] = (orb.velocity[1] - ORB_GRAVITY).max(-0.5);
-            }
-
-            let prev = orb.position;
-            orb.position[0] += orb.velocity[0];
-            orb.position[1] += orb.velocity[1];
-            orb.position[2] += orb.velocity[2];
-
-            let bx = orb.position[0].floor() as i32;
-            let by = (orb.position[1] - 0.05).floor() as i32;
-            let bz = orb.position[2].floor() as i32;
-            let on_solid = self
-                .store
-                .block(bx, by, bz)
-                .and_then(|s| self.source.tables.kind(s))
-                .is_some_and(|k| !matches!(k, StateKind::Air | StateKind::Fluid));
-            if on_solid && orb.velocity[1] < 0.0 {
-                orb.position[1] = f64::from(by + 1);
-                orb.velocity[1] = 0.0;
-                orb.velocity[0] *= 0.8;
-                orb.velocity[2] *= 0.8;
-            } else {
-                orb.velocity[0] *= ORB_DRAG;
-                orb.velocity[1] *= ORB_DRAG;
-                orb.velocity[2] *= ORB_DRAG;
-            }
-
-            let moved_sq = (orb.position[0] - prev[0]).powi(2)
-                + (orb.position[1] - prev[1]).powi(2)
-                + (orb.position[2] - prev[2]).powi(2);
-            if moved_sq > 1e-6 {
-                orb.moved = true;
-            }
-            self.xp_orbs.insert(eid, orb);
+            let [x, y, z] = orb.position;
+            let wet = self.is_wet_at([x, y + ORB_EYE_HEIGHT, z]);
+            let to = self.followed_by(orb);
+            let solid = |x: f64, y: f64, z: f64| holds_up(&self.store, &tables, [x, y, z]);
+            orb.advance(to, wet, solid);
         }
+        gone.extend(merge(&mut orbs));
+        self.xp_orbs = orbs;
+        for entity_id in gone {
+            self.remove_orb(entity_id);
+        }
+        self.track_orbs(None);
+    }
 
-        for (pid, value, pos) in pickups {
-            let chime = if let Some(player) = self.players.get_mut(&pid) {
-                let chime = player.xp.add(value);
-                player.handle.send(Outgoing::Packet(player.xp.packet()));
-                chime
-            } else {
-                false
+    /// The middle of the player whom an orb follows: the nearest one when it began,
+    /// until they are too far away.
+    fn followed_by(&self, orb: &mut XpOrb) -> Option<[f64; 3]> {
+        let attracts = |id: &ConnectionId| {
+            let player = self.players.get(id)?;
+            let away: f64 = (0..3)
+                .map(|axis| (player.position[axis] - orb.position[axis]).powi(2))
+                .sum();
+            let is_there = !player.health.dead && player.game_mode != GameMode::Spectator;
+            (is_there && away <= ORB_ATTRACT_RANGE.powi(2)).then_some(away)
+        };
+        if orb.follows.is_none_or(|id| attracts(&id).is_none()) {
+            let near = self
+                .players
+                .keys()
+                .filter_map(|id| attracts(id).map(|away| (*id, away)));
+            orb.follows = near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| id);
+        }
+        let player = self.players.get(&orb.follows?)?;
+        let [x, y, z] = player.position;
+        Some([x, y + eye_height(player.sneaking) / 2.0, z])
+    }
+
+    /// Gives each player an orb that they touch, if they can take one now.
+    fn take_orbs(&mut self) {
+        let mut taken = Vec::new();
+        let tick = self.tick;
+        for (id, player) in &mut self.players {
+            if player.orbs.wait > 0 || player.health.dead || player.game_mode == GameMode::Spectator
+            {
+                continue;
+            }
+            let touched = self.xp_orbs.values_mut().find(|orb| {
+                orb.count > 0 && in_pickup_box(player.position, orb.position, ORB_SIZE / 2.0)
+            });
+            let Some(orb) = touched else {
+                continue;
             };
-            let pitch = 0.55 + (self.random.next_double() as f32) * 0.7;
-            self.play_xp_sound(pos, "minecraft:entity.experience_orb.pickup", 0.1, pitch);
-            if chime {
-                self.play_xp_sound(pos, "minecraft:entity.player.levelup", 0.75, 1.0);
+            orb.count -= 1;
+            player.orbs.wait = TAKES_AFTER;
+            let heard = player.xp.add(orb.value).filter(|_| {
+                let last = player.orbs.chimed;
+                last.is_none_or(|last| tick - last > CHIME_REST)
+            });
+            if heard.is_some() {
+                player.orbs.chimed = Some(tick);
+            }
+            taken.push((*id, orb.entity_id, orb.count == 0, heard));
+        }
+        for (id, orb, is_last, heard) in taken {
+            let Some(player) = self.players.get(&id) else {
+                continue;
+            };
+            let (entity_id, at) = (player.entity_id, player.position);
+            // Its client plays the sound of taking it.
+            self.show_taken(orb, entity_id, 1);
+            if let Some(level) = heard {
+                let volume = (level as f32 / CHIME_FULL_LEVEL).min(1.0) * CHIME_VOLUME;
+                let sound = "minecraft:entity.player.levelup";
+                self.play_sound(SoundSource::Players, at, sound, volume, 1.0);
+            }
+            self.send_experience(id);
+            if is_last {
+                self.remove_orb(orb);
             }
         }
+    }
 
-        for eid in to_remove {
-            self.remove_orb(eid);
-        }
-
-        for orb in self.xp_orbs.values_mut() {
-            let spawn = orb_spawn_packets(orb, entity_type);
-            let moved = orb.moved.then(|| Arc::new(orb_position_packet(orb)));
-            orb.moved = false;
+    /// Shows orbs to who came near, moves them, and hides them: all, or `only` one.
+    fn track_orbs(&mut self, only: Option<i32>) {
+        let Some(entity_type) = self.xp_orb_entity_type.and_then(|t| i32::try_from(t).ok()) else {
+            return;
+        };
+        let (one, all) = match only {
+            Some(id) => (self.xp_orbs.get_mut(&id), None),
+            None => (None, Some(self.xp_orbs.values_mut())),
+        };
+        for orb in one.into_iter().chain(all.into_iter().flatten()) {
+            let is_due = orb.age > 0 && orb.age.is_multiple_of(ORB_UPDATE_TICKS);
+            let moved = orb.pushed || is_due && orb.position != orb.told;
+            let moves = moved.then(|| {
+                let motion = entity_motion_packet(orb.entity_id, orb.velocity);
+                [motion, orb_position_packet(orb)].map(Arc::new)
+            });
+            if moved {
+                (orb.pushed, orb.told) = (false, orb.position);
+            }
             for viewer in self.players.values_mut() {
                 let visible = viewer.is_shown(orb.position, LYING);
                 let known = viewer.seen.contains(&orb.entity_id);
                 if visible && !known {
-                    if let Some([add, data]) = &spawn {
-                        viewer.handle.send(Outgoing::Packet(add.clone()));
-                        viewer.handle.send(Outgoing::Packet(data.clone()));
+                    for packet in orb_spawn_packets(orb, entity_type).into_iter().flatten() {
+                        viewer.handle.send(Outgoing::Packet(packet));
                     }
                     viewer.seen.insert(orb.entity_id);
                 } else if !visible && known {
@@ -417,8 +493,10 @@ impl Game {
                     viewer
                         .handle
                         .send(Outgoing::Packet(remove_orb_packet(orb.entity_id)));
-                } else if visible && let Some(pkt) = &moved {
-                    viewer.handle.send(Outgoing::Shared(Arc::clone(pkt)));
+                } else if visible && let Some(moves) = &moves {
+                    for packet in moves {
+                        viewer.handle.send(Outgoing::Shared(Arc::clone(packet)));
+                    }
                 }
             }
         }
@@ -434,35 +512,47 @@ impl Game {
             }
         }
     }
+}
 
-    fn play_xp_sound(&mut self, pos: [f64; 3], sound: &str, volume: f32, pitch: f32) {
-        let Some(sound_id) = self.ids.sound_event_id(sound) else {
-            return;
-        };
-        let seed = self.random.next_long();
-        let mut body = Vec::new();
-        put_varint(sound_id + 1, &mut body);
-        put_varint(SOUND_SOURCE_PLAYERS, &mut body);
-        body.extend(((pos[0] * f64::from(SOUND_COORD_SCALE)) as i32).to_be_bytes());
-        body.extend(((pos[1] * f64::from(SOUND_COORD_SCALE)) as i32).to_be_bytes());
-        body.extend(((pos[2] * f64::from(SOUND_COORD_SCALE)) as i32).to_be_bytes());
-        body.extend(volume.to_be_bytes());
-        body.extend(pitch.to_be_bytes());
-        body.extend(seed.to_be_bytes());
-        let pkt = Arc::new(Packet {
-            id: clientbound::SOUND,
-            body,
-        });
-        let max_sq = SOUND_BASE_RANGE * SOUND_BASE_RANGE;
-        for viewer in self.players.values() {
-            let dx = viewer.position[0] - pos[0];
-            let dy = viewer.position[1] - pos[1];
-            let dz = viewer.position[2] - pos[2];
-            if dx * dx + dy * dy + dz * dz <= max_sq {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&pkt)));
+/// Merges orbs that lie together, and returns which are gone. Big heaps of them, as
+/// below a mob farm, become a few.
+fn merge(orbs: &mut HashMap<i32, XpOrb>) -> Vec<i32> {
+    let looks = |orb: &XpOrb| orb.age % ORB_MERGE_TICKS == 1 % ORB_MERGE_TICKS;
+    if !orbs.values().any(looks) {
+        return Vec::new();
+    }
+    let kind_of = |orb: &XpOrb| (orb.value, orb.entity_id.rem_euclid(ORB_KINDS));
+    let mut heaps: HashMap<_, Vec<i32>> = HashMap::new();
+    for orb in orbs.values() {
+        heaps.entry(kind_of(orb)).or_default().push(orb.entity_id);
+    }
+    let mut gone = Vec::new();
+    for heap in heaps.values_mut().filter(|heap| heap.len() > 1) {
+        heap.sort_unstable();
+        for (at, id) in heap.iter().enumerate() {
+            let Some(orb) = orbs.get(id).filter(|orb| looks(orb) && orb.count > 0) else {
+                continue;
+            };
+            let here = orb.position;
+            for other in heap.iter().enumerate().filter(|(i, _)| *i != at) {
+                let Some(other) = orbs.get_mut(other.1).filter(|other| other.count > 0) else {
+                    continue;
+                };
+                let reach = ORB_SIZE + ORB_MERGE_WITHIN;
+                if (0..3).any(|axis| (other.position[axis] - here[axis]).abs() >= reach) {
+                    continue;
+                }
+                let (count, age) = (other.count, other.age);
+                other.count = 0;
+                gone.push(other.entity_id);
+                if let Some(orb) = orbs.get_mut(id) {
+                    orb.count = orb.count.saturating_add(count);
+                    orb.age = orb.age.min(age);
+                }
             }
         }
     }
+    gone
 }
 
 #[cfg(test)]
@@ -479,17 +569,121 @@ mod tests {
 
         // Verified live on Official 26.3: 5 XP -> progress = 5/7 (3f36db6e), level = 0, total = 5.
         let mut xp = PlayerXp::default();
-        assert!(!xp.add(5));
+        assert_eq!(xp.add(5), None);
         assert_eq!(xp.level, 0);
         assert_eq!(xp.total, 5);
         assert_eq!(xp.packet().body, vec![0x3f, 0x36, 0xdb, 0x6e, 0x00, 0x05]);
 
-        // 2 more XP reaches level 1; reaching level 5 triggers levelup chime.
-        assert!(!xp.add(2));
+        // 2 more XP reaches level 1; reaching level 5 is heard.
+        assert_eq!(xp.add(2), None);
         assert_eq!(xp.level, 1);
-        assert!(xp.add(48)); // total 55 XP = level 5 exact (7+9+11+13+15=55)
+        assert_eq!(xp.add(48), Some(5)); // total 55 XP = level 5 exact (7+9+11+13+15=55)
         assert_eq!(xp.level, 5);
         assert_eq!(xp.death_drop_xp(), 35);
+    }
+
+    #[test]
+    fn a_heavy_orb_fills_the_bar_as_on_the_official_server() {
+        for (points, level, bar, heard) in [
+            (7, 1, 0x0000_0000, None),
+            (60, 5, 0x3e96_9695, Some(5)),
+            (200, 11, 0x3ee5_8461, Some(5)),
+            (2_000, 34, 0x3f32_29ad, Some(5)),
+        ] {
+            let mut xp = PlayerXp::default();
+            assert_eq!(xp.add(points), heard, "{points}");
+            assert_eq!((xp.level, xp.progress.to_bits()), (level, bar), "{points}");
+        }
+    }
+
+    fn orb(entity_id: i32, position: [f64; 3], velocity: [f64; 3]) -> XpOrb {
+        XpOrb {
+            entity_id,
+            uuid: [0; 16],
+            position,
+            velocity,
+            value: 1,
+            count: 1,
+            age: 0,
+            health: ORB_HEALTH,
+            yaw: 0,
+            follows: None,
+            on_ground: false,
+            told: position,
+            pushed: false,
+        }
+    }
+
+    /// Where an orb over flat ground is after 20 and 40 ticks.
+    fn track(position: [f64; 3], velocity: [f64; 3], to: Option<[f64; 3]>, wet: bool) -> [f64; 4] {
+        let mut orb = orb(1, position, velocity);
+        let mut told = Vec::new();
+        for _ in 0..2 {
+            for _ in 0..ORB_UPDATE_TICKS {
+                orb.advance(to, wet, |_, y, _| y < 0.0);
+            }
+            told.extend([orb.position[0], orb.position[1]]);
+        }
+        std::array::from_fn(|at| (told[at] * 1_000.0).round() / 1_000.0)
+    }
+
+    #[test]
+    fn orbs_fly_to_a_player_fall_and_float_as_on_the_official_server() {
+        let still = [0.0; 3];
+        // The middle of a player at 0 0 0.
+        let player = Some([0.0, 0.81, 0.0]);
+        for (away, soon, later) in [
+            (5.0, 4.286, 3.043),
+            (6.0, 5.703, 5.269),
+            (7.0, 6.933, 6.849),
+        ] {
+            let [x, _, x_later, _] = track([away, 0.0, 0.0], still, player, false);
+            assert_eq!([x, x_later], [soon, later], "from {away}");
+        }
+        for (height, soon, later) in [
+            (3.0, 0.315, 0.0),
+            (4.0, 0.335, 0.0),
+            (8.0, 2.431, 0.0),
+            (12.0, 6.431, 1.041),
+            (16.0, 10.431, 0.91),
+            (20.0, 14.431, 0.741),
+        ] {
+            let [_, y, _, y_later] = track([0.0, height, 0.0], still, None, false);
+            assert_eq!([y, y_later], [soon, later], "from {height}");
+        }
+        let thrown = track([0.0; 3], [0.2, 0.4, 0.0], None, false);
+        assert_eq!(thrown, [3.324, 1.079, 4.519, 0.0]);
+        let floats = track([0.0; 3], still, None, true);
+        assert_eq!(floats, [0.0, 0.093, 0.0, 0.321]);
+    }
+
+    #[test]
+    fn a_wall_stops_an_orb() {
+        let mut orb = orb(1, [4.0, 0.0, 0.0], [0.0; 3]);
+        for _ in 0..ORB_UPDATE_TICKS {
+            orb.advance(Some([0.0, 0.81, 0.0]), false, |x, y, _| y < 0.0 || x < 3.5);
+        }
+        assert!((3.75..3.8).contains(&orb.position[0]), "{:?}", orb.position);
+    }
+
+    #[test]
+    fn sixty_orbs_in_a_heap_become_forty() {
+        let mut orbs: HashMap<i32, XpOrb> = (100..160)
+            .map(|id| (id, orb(id, [0.0; 3], [0.0; 3])))
+            .collect();
+        orbs.insert(500, orb(500, [3.0, 0.0, 0.0], [0.0; 3]));
+        for orb in orbs.values_mut() {
+            orb.age = 1;
+        }
+        let gone = merge(&mut orbs);
+        assert_eq!(gone.len(), 20);
+        orbs.retain(|id, _| !gone.contains(id));
+        assert_eq!(orbs.values().map(|orb| orb.count).sum::<u32>(), 61);
+        assert!(merge(&mut orbs).is_empty());
+        for orb in orbs.values_mut() {
+            orb.age = 2;
+        }
+        assert!(merge(&mut orbs).is_empty(), "they look only every second");
     }
 
     #[test]

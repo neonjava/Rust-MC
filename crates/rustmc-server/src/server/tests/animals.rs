@@ -582,8 +582,9 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
     let pkts = collect_until(&mut client, Duration::from_millis(250), |seen| {
         has_entity_data(seen, sheep_eid) && !added_entities(seen, ITEM_TYPE).is_empty()
     });
+    // It comes from the sheep, wherever it goes.
     let got_shear_sound = pkts.iter().any(|p| {
-        p.id == play::clientbound::SOUND
+        p.id == play::clientbound::SOUND_ENTITY
             && read_varint(&p.body).ok().flatten().map(|(id, _)| id) == Some(1445 + 1)
     });
     assert!(got_shear_sound, "shearing must play entity.sheep.shear");

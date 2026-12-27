@@ -138,6 +138,7 @@ fn files_keep_the_coat() {
         let rabbit = Rabbit {
             coat,
             sated: 12,
+            rests: Some(REST),
             ..Rabbit::default()
         };
         let mut tags = BTreeMap::new();

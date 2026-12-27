@@ -138,6 +138,8 @@ impl Rabbit {
         (kind == AnimalKind::Rabbit).then(|| Self {
             coat: coat.unwrap_or(0),
             sated: sated.unwrap_or(0).min(FULL),
+            // It comes to rest first, whatever it sees.
+            rests: Some(REST),
             ..Self::default()
         })
     }

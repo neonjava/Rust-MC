@@ -14,7 +14,9 @@
 use super::super::Game;
 use super::super::mobs::attribute_of;
 use super::super::movement::room::Blocks;
-use super::{Cell, Found, Reach, Walker, beyond_reach, distance, find, still_stands};
+use super::{
+    Cell, Found, Reach, Walker, beyond_reach, distance, find, steps_between, still_stands,
+};
 
 /// Places that all mobs together may look at in one tick.
 const PER_TICK: usize = 1_500;
@@ -285,9 +287,24 @@ impl Game {
             let over = route.is_over();
             let stands = over && who.aim == Aim::WHOLE_WAY;
             let same = if stands { STILL_THERE } else { SAME_GOAL };
-            let is_new = distance(route.goal, goal) > same;
+            let follows = who.aim == Aim::Closely && route.complete;
+            let blocks = |place: [f64; 3]| place.map(f64::floor);
+            let is_new = match who.aim {
+                Aim::Closely if follows => blocks(route.goal) != blocks(goal),
+                Aim::Loosely { stops, .. } if over => {
+                    let [here, there] = [position, goal].map(|place| walker.first_cell(place));
+                    steps_between(here, there) > stops
+                }
+                Aim::Loosely { leeway, .. } => {
+                    let middle = blocks(route.goal).map(|part| part + 0.5);
+                    (goal[0] - middle[0]).hypot(goal[2] - middle[2]) > leeway
+                }
+                _ => distance(route.goal, goal) > same,
+            };
             // Who got where it wanted to may look for a way to the next place at once.
-            let rested = tick >= route.again || over && route.complete;
+            let rested = tick >= route.again
+                || follows
+                || route.complete && (over || matches!(who.aim, Aim::Loosely { .. }));
             route.is_old || rested && (over && !route.complete || is_new)
         });
         if is_due && can_turn && self.planner.has_time(tick) {
@@ -295,8 +312,8 @@ impl Game {
             let ground = grounded(goal, &mut terrain);
             let limit = (range * PER_BLOCK) as usize;
             let stops = match who.aim {
-                Aim::Stroll { stops } => stops,
-                Aim::Exactly => 0,
+                Aim::Stroll { stops } | Aim::Loosely { stops, .. } => stops,
+                Aim::Exactly | Aim::Closely => 0,
             };
             let reach = Reach {
                 range,
@@ -329,8 +346,8 @@ impl Game {
                     Course::Along(place)
                 }
                 None if route.complete => match who.aim {
-                    Aim::Exactly => Course::Straight,
-                    Aim::Stroll { .. } => Course::There,
+                    Aim::Exactly | Aim::Closely => Course::Straight,
+                    Aim::Stroll { .. } | Aim::Loosely { .. } => Course::There,
                 },
                 None => Course::Stuck,
             },
@@ -339,13 +356,19 @@ impl Game {
 }
 
 /// How exactly somebody wants to get to its goal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::server::game) enum Aim {
     /// To a place it picked by chance, or up to a foe: it is there where its way ends, so
     /// many steps before the place at most, and stands.
     Stroll { stops: u32 },
     /// Up to somebody, or to the very place.
     Exactly,
+    /// The same after somebody whom it follows: it looks for a way anew as soon as they are
+    /// in another block.
+    Closely,
+    /// Up to so many steps before somebody whom it follows at its ease: while it is on its
+    /// way they may go `leeway` blocks before it looks for a way anew.
+    Loosely { stops: u32, leeway: f64 },
 }
 
 impl Aim {

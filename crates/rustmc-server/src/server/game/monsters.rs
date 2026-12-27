@@ -962,12 +962,11 @@ impl Game {
         true
     }
 
-    /// What a monster leaves that died at `pos`.
-    fn drop_monster_loot(&mut self, kind: MonsterKind, reward: u32, death: Death, pos: [f64; 3]) {
+    /// What a monster leaves that died `at` a place.
+    fn drop_monster_loot(&mut self, kind: MonsterKind, reward: u32, death: Death, at: [f64; 3]) {
         if !self.game_rules.is_on(GameRule::MobDrops) {
             return;
         }
-        let at = [pos[0], pos[1] + 0.5, pos[2]];
         if death.by_player {
             self.spawn_xp_orbs(at, reward);
         }

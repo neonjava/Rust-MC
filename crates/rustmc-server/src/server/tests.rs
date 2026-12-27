@@ -539,6 +539,29 @@ fn joined_players_receive_terrain_and_walking_moves_the_view() {
     assert!(saw_center && saw_forget, "moving recentres and forgets");
 }
 
+#[test]
+fn players_are_told_the_time_every_second() {
+    let server = start(false, None);
+    let mut client = Client::connect(server.address);
+    client.handshake(intent::LOGIN);
+    client.hello("Clock");
+    client.finish_login();
+    let mut ages = Vec::new();
+    while ages.len() < 3 {
+        let packet = client.receive();
+        answer_like_a_client(&mut client, &packet);
+        // After joining come the ages without clocks.
+        if packet.id == play::clientbound::SET_TIME
+            && let [age @ .., 0] = &packet.body[..]
+            && let Ok(age) = age.try_into()
+        {
+            ages.push(i64::from_be_bytes(age));
+        }
+    }
+    let steps: Vec<_> = ages.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    assert_eq!(steps, [20, 20], "{ages:?}");
+}
+
 /// Ends a tick of the client, and waits so long that the next move comes in
 /// another tick of the server.
 fn end_tick(client: &mut Client) {

@@ -29,7 +29,7 @@ which has a parent's coat at times.
   tick to a height of 1.07, on a stroll with 0.2832 to 0.635, and takes 10 ticks, or 8.
 - The push of the feet grows with the square of the pace, and each hop adds 0.056 blocks a
   tick to it.
-- On the ground a rabbit rests 3 ticks in flight and 10 otherwise.
+- On the ground a rabbit rests 3 ticks in flight and 10 otherwise, and 10 after it appeared.
 
 | | Official | RustMC |
 | --- | --- | --- |
@@ -75,8 +75,7 @@ back: coat, age, health, name and attributes were kept, as was one more from Rus
 
 ## Not done
 
-- The first second of a rabbit that was just summoned: which way its body turns, and that it mostly
-  waits 12 ticks before its first hop ([compared](mob-behaviour.md)).
+- One of 16 rabbits that were just summoned hopped after 5 ticks instead of 12, also in flight.
 - Rabbits do not appear by themselves.
 - The killer rabbit (`RabbitType` 99), which only commands make, keeps its look and hunts
   nobody. On the official server it has 8 armor and bites for 8 health every 20 ticks.

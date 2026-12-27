@@ -49,6 +49,23 @@ pub(super) fn particles_packet(what: &[u8], puff: &Puff) -> Packet {
 }
 
 impl Game {
+    /// Shows the green sparks of something that grows, one at `at`.
+    pub(super) fn show_growth(&self, at: [f64; 3]) {
+        const SPARKS: &str = "minecraft:happy_villager";
+        let Some(id) = self.ids.particle_type_id(SPARKS) else {
+            return;
+        };
+        let mut what = Vec::new();
+        put_varint(id, &mut what);
+        let puff = Puff {
+            at,
+            spread: [0.0; 3],
+            speed: [0.0; 3],
+            count: 1,
+        };
+        self.show_particles(particles_packet(&what, &puff), at);
+    }
+
     /// Sends particles at `at` to everybody who is near enough.
     pub(super) fn show_particles(&self, packet: Packet, at: [f64; 3]) {
         let packet = Arc::new(packet);

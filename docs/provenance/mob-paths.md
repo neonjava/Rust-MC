@@ -25,6 +25,9 @@ counts the straight distance to the goal one and a half times. That gives the or
 slanted and straight steps: fox 54 of 54, wolf 49 of 49, pig 49 of 53, sheep 39 of 41, zombie
 36 of 41, cat 31 of 37 and cow 26 of 37. The other walks were cut short.
 
+- The distance to the goal is that to the middle of its block, wherever in it the goal is.
+- A mob that sets off from the edge of its block, farther from the middle than where it would turn to
+  the next place, goes for that middle first: 11 of 11 walks. It does not if the middle is behind it.
 - The way is over as soon as at most one step along an axis is left to the goal. Goats and
   armadillos go all the way.
 - A mob turns to the next place when it is within half its width of this one along both axes, or

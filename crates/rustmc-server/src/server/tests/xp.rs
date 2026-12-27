@@ -170,7 +170,7 @@ fn killing_animals_spawns_xp_orbs_collected_and_persisted_across_restart() {
     // to guarantee >= 4..=12 XP and test leveling + persistence.
     let mut total_xp = 0u32;
     let mut saw_orb_entity = false;
-    let mut saw_pickup_sound = false;
+    let mut saw_it_taken = false;
     for _ in 0..4 {
         send_command(&mut client, &format!("summon chicken 1.8 {base_y} 0.5"));
         let pkts = collect_until(&mut client, Duration::from_millis(200), |seen| {
@@ -192,11 +192,11 @@ fn killing_animals_spawns_xp_orbs_collected_and_persisted_across_restart() {
         }) {
             saw_orb_entity = true;
         }
-        if pkts.iter().any(|p| {
-            p.id == play::clientbound::SOUND
-                && read_varint(&p.body).ok().flatten().map(|(id, _)| id) == Some(622 + 1)
-        }) {
-            saw_pickup_sound = true;
+        if pkts
+            .iter()
+            .any(|p| p.id == play::clientbound::TAKE_ITEM_ENTITY)
+        {
+            saw_it_taken = true;
         }
         for p in pkts
             .iter()
@@ -211,8 +211,8 @@ fn killing_animals_spawns_xp_orbs_collected_and_persisted_across_restart() {
         "player must gain XP from killed chickens; total={total_xp}"
     );
     assert!(
-        saw_pickup_sound,
-        "XP orb pickup must play entity.experience_orb.pickup"
+        saw_it_taken,
+        "the client plays the sound of an orb that take_item_entity names"
     );
     let _ = saw_orb_entity; // orb may be picked up on the same tick if spawned right at player's feet
 

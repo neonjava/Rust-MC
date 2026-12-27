@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 
+use super::appetite::Appetite;
 use super::armadillos::Armadillo;
 use super::cats::Cat;
 use super::foxes::Fox;
@@ -553,6 +554,8 @@ pub(in crate::server::game) struct Animal {
     pub health: f32,
     /// Negative while a baby (`-24000..0`), `0` once adult.
     pub age: i32,
+    /// For how many more ticks a young one shows that it was fed.
+    pub glad_ticks: u32,
     pub in_love_ticks: u32,
     pub breed_cooldown: u32,
     pub mate_ticks: u32,
@@ -563,6 +566,7 @@ pub(in crate::server::game) struct Animal {
     pub panic_ticks: u32,
     /// Ticks until it runs on after a leg of its flight, or walks up to who struck it.
     pub halts: u32,
+    pub(super) appetite: Appetite,
     pub dying_ticks: Option<u32>,
     pub wander_target: Option<[f64; 2]>,
     /// The way it is on.
@@ -606,6 +610,16 @@ const GOAT_FALLS: f32 = 10.0;
 impl Animal {
     pub fn is_baby(&self) -> bool {
         self.age < 0
+    }
+
+    /// Whether it looks for one of its kind to have young with: wild cats and wolves
+    /// do not, nor who sits.
+    pub(super) fn seeks_mate(&self) -> bool {
+        let pet = self.cat.as_ref().map(|cat| &cat.pet);
+        let pet = pet.or(self.wolf.as_ref().map(|wolf| &wolf.pet));
+        let is_free = self.kind == AnimalKind::Ocelot
+            || pet.is_none_or(|pet| pet.owner.is_some() && !pet.sits);
+        self.in_love_ticks > 0 && !self.is_baby() && is_free
     }
 
     /// It on its way somewhere at `speed`.
@@ -721,6 +735,7 @@ impl Animal {
             on_ground: true,
             health: kind.max_health(),
             age,
+            glad_ticks: 0,
             in_love_ticks: 0,
             breed_cooldown: 0,
             mate_ticks: 0,
@@ -729,6 +744,7 @@ impl Animal {
             shown: Exposure::of_mob(&BTreeMap::new(), position[1]),
             panic_ticks: 0,
             halts: 0,
+            appetite: Appetite::default(),
             dying_ticks: None,
             wander_target: None,
             route: None,

@@ -360,6 +360,38 @@ impl Game {
         [volume, pitch]: [f32; 2],
         except: Option<ConnectionId>,
     ) {
+        let place: Vec<u8> = pos
+            .iter()
+            .flat_map(|part| ((part * SOUND_PLACES) as i32).to_be_bytes())
+            .collect();
+        let packet = (clientbound::SOUND, &place[..]);
+        self.let_hear(packet, source, pos, sound, [volume, pitch], except);
+    }
+
+    /// Plays a sound that stays with the entity `of`, which is at `pos`.
+    pub(super) fn play_sound_of(
+        &mut self,
+        (of, pos): (i32, [f64; 3]),
+        source: SoundSource,
+        sound: &str,
+        loud: [f32; 2],
+    ) {
+        let mut entity = Vec::new();
+        put_varint(of as u32, &mut entity);
+        let packet = (clientbound::SOUND_ENTITY, &entity[..]);
+        self.let_hear(packet, source, pos, sound, loud, None);
+    }
+
+    /// Sends a sound, which `place` says where to play.
+    fn let_hear(
+        &mut self,
+        (id, place): (u32, &[u8]),
+        source: SoundSource,
+        pos: [f64; 3],
+        sound: &str,
+        [volume, pitch]: [f32; 2],
+        except: Option<ConnectionId>,
+    ) {
         let Some(sound_id) = self.ids.sound_event_id(sound) else {
             return;
         };
@@ -367,16 +399,11 @@ impl Game {
         let mut body = Vec::new();
         put_varint(sound_id + 1, &mut body);
         put_varint(source as u32, &mut body);
-        for part in pos {
-            body.extend(((part * SOUND_PLACES) as i32).to_be_bytes());
-        }
+        body.extend(place);
         body.extend(volume.to_be_bytes());
         body.extend(pitch.to_be_bytes());
         body.extend(seed.to_be_bytes());
-        let pkt = Arc::new(Packet {
-            id: clientbound::SOUND,
-            body,
-        });
+        let pkt = Arc::new(Packet { id, body });
         // Loud ones are heard from farther away, quiet ones no less far.
         let heard_within = SOUND_RANGE * f64::from(volume.max(1.0));
         for (_, viewer) in self.players.iter().filter(|(id, _)| Some(**id) != except) {

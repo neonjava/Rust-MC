@@ -12,8 +12,11 @@ use super::{Monster, MonsterKind};
 use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
 use crate::server::game::animals::INTERACT_REACH;
+use crate::server::game::appearance::Hand;
+use crate::server::game::combat::SoundSource;
 use crate::server::game::entity_files::Kept;
 use crate::server::join::GameMode;
+use crate::world::inventory::OFF_HAND_SLOT;
 
 const SHEARS: &str = "minecraft:shears";
 /// It leaves this many, each of a random kind.
@@ -33,8 +36,16 @@ impl Game {
         let reaches =
             |mob: &Monster| mob.distance_sq_to_eye(eye) <= INTERACT_REACH * INTERACT_REACH;
         let is_near = self.monsters.get(&on).is_some_and(reaches);
-        if holds_shears && is_near && self.shear(on) && !is_creative {
-            self.wear_item(id, slot, 1);
+        if holds_shears && is_near && self.shear(on) {
+            let hand = if slot == OFF_HAND_SLOT {
+                Hand::Off
+            } else {
+                Hand::Main
+            };
+            self.show_mob_use(id, hand, false);
+            if !is_creative {
+                self.wear_item(id, slot, 1);
+            }
         }
     }
 
@@ -52,7 +63,8 @@ impl Game {
         let (at, chunk) = (mob.position, mob.chunk());
         let top = [at[0], at[1] + mob.bounds().1, at[2]];
         self.entity_work.note(on, chunk);
-        self.play_monster_sound(at, "minecraft:entity.bogged.shear", 1.0, 1.0);
+        let sound = "minecraft:entity.bogged.shear";
+        self.play_sound_of((on, at), SoundSource::Players, sound, [1.0; 2]);
         for _ in 0..MUSHROOMS {
             let kind = KINDS[usize::from(self.random.next_bool())];
             self.drop_item_stack(kind, 1, top);
