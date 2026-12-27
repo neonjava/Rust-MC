@@ -222,6 +222,8 @@ struct Player {
     struck_at: u64,
     /// The last tick in which they struck or swung an arm, and how often.
     blows: (u64, u8),
+    /// The tick of the last click on a block, and how many there were in it.
+    touches: (u64, u8),
     /// The speed that hits and mobs gave them, as far as the server knows.
     drift: mobs::Drift,
     /// Whether the others, and maybe they, still have to be told of it.
@@ -687,6 +689,7 @@ impl Game {
                 last_hurt: 0.0,
                 struck_at: self.tick,
                 blows: (self.tick, 0),
+                touches: (self.tick, 0),
                 drift: mobs::Drift::default(),
                 pushed: None,
                 lies_until: None,

@@ -213,6 +213,12 @@ impl Game {
         let Some(face) = Face::from_protocol(action.face) else {
             return Err(MALFORMED);
         };
+        let now = self.tick;
+        let player = self.players.get_mut(&id);
+        if player.is_some_and(|player| !player.may_touch(now)) {
+            self.resolve(id, action.pos, None, action.sequence);
+            return Ok(());
+        }
         if !action.is_near_block() {
             if let Some(player) = self.players.get_mut(&id) {
                 player.acknowledge(action.sequence);

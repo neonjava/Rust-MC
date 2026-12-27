@@ -57,6 +57,9 @@ const STRUCK_MOBS: usize = 1_024;
 /// Blows and swings of one player in one tick that count. Nobody clicks as fast, and
 /// each is told to all around.
 const MOST_BLOWS: u8 = 10;
+/// Clicks on blocks of one player in one tick that count. Three seconds of the fastest building
+/// may arrive at once after a hitch; more is a flood, and each is told to all around.
+const MOST_TOUCHES: u8 = 60;
 /// The action of `Animate` that shows a critical hit.
 const ANIMATE_CRITICAL: u8 = 1;
 
@@ -90,15 +93,25 @@ fn ahead(yaw: f32) -> [f64; 2] {
     [-sin, cos]
 }
 
+/// Counts one more in the tick `now`, unless there were `most` in it already.
+fn one_more((tick, count): &mut (u64, u8), now: u64, most: u8) -> bool {
+    if *tick != now {
+        (*tick, *count) = (now, 0);
+    }
+    let may = *count < most;
+    *count += u8::from(may);
+    may
+}
+
 impl Player {
     /// Whether one more blow or swing in the tick `now` counts.
     pub(in crate::server::game) fn may_strike(&mut self, now: u64) -> bool {
-        if self.blows.0 != now {
-            self.blows = (now, 0);
-        }
-        let may = self.blows.1 < MOST_BLOWS;
-        self.blows.1 += u8::from(may);
-        may
+        one_more(&mut self.blows, now, MOST_BLOWS)
+    }
+
+    /// Whether one more click on a block in the tick `now` counts, to use it or to dig.
+    pub(in crate::server::game) fn may_touch(&mut self, now: u64) -> bool {
+        one_more(&mut self.touches, now, MOST_TOUCHES)
     }
 
     /// How this player would strike now, in the tick `now`. `falls_freely` says that

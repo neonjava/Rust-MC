@@ -465,7 +465,10 @@ impl Game {
             }
             PlayerActionStatus::StartedDigging => {
                 self.cancel_dig(id);
-                let in_reach = self.player_reaches(id, action.pos);
+                let now = self.tick;
+                let player = self.players.get_mut(&id);
+                let counts = player.is_some_and(|player| player.may_touch(now));
+                let in_reach = counts && self.player_reaches(id, action.pos);
                 if in_reach && mode == GameMode::Survival {
                     self.hit_block(action.pos);
                 }

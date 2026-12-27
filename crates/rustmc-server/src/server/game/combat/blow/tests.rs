@@ -269,3 +269,19 @@ fn nobody_strikes_more_often_than_hands_can() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_flood_in_one_tick_counts_only_up_to_its_limit() {
+    let mut counted = (0, 0);
+    let count = |counted: &mut (u64, u8), now| {
+        (0..1_000)
+            .filter(|_| one_more(counted, now, MOST_TOUCHES))
+            .count()
+    };
+    assert_eq!(count(&mut counted, 7), usize::from(MOST_TOUCHES));
+    assert!(
+        !one_more(&mut counted, 7, MOST_TOUCHES),
+        "full in this tick"
+    );
+    assert_eq!(count(&mut counted, 8), usize::from(MOST_TOUCHES));
+}
