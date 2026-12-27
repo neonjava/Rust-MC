@@ -12,7 +12,11 @@ fn sizes(item: &str) -> Option<u16> {
         "minecraft:suspicious_stew" | "minecraft:goat_horn" | "minecraft:iron_chestplate" => {
             Some(1)
         }
-        "minecraft:ominous_bottle" => Some(64),
+        "minecraft:ominous_bottle"
+        | "minecraft:filled_map"
+        | "minecraft:firework_star"
+        | "minecraft:firework_rocket" => Some(64),
+        "minecraft:written_book" => Some(16),
         _ => None,
     }
 }
@@ -153,6 +157,109 @@ fn what_cannot_be_kept_exactly_is_not_read() {
         compound(&[("count", Tag::Int(1))]),
     ];
     for tag in unread {
+        assert_eq!(read_stack(&tag, sizes), Err(Unread), "{tag:?}");
+    }
+}
+
+/// A stored stack of one, with one component.
+fn with(id: &str, component: &str, tag: Tag) -> Tag {
+    stack(id, 1, &[(component, tag)])
+}
+
+#[test]
+fn maps_fireworks_and_signed_books_come_back_as_they_were() {
+    let ints = |values: &[i32]| Tag::List(values.iter().copied().map(Tag::Int).collect());
+    let plain = compound(&[
+        ("shape", string("small_ball")),
+        ("colors", ints(&[11_743_532])),
+    ]);
+    let full = compound(&[
+        ("shape", string("star")),
+        ("colors", ints(&[11_743_532, 2_437_522])),
+        ("fade_colors", ints(&[1_973_019])),
+        ("has_trail", Tag::Byte(1)),
+        ("has_twinkle", Tag::Byte(1)),
+    ]);
+    let rocket = compound(&[
+        ("flight_duration", Tag::Byte(3)),
+        ("explosions", Tag::List(vec![plain.clone(), full.clone()])),
+    ]);
+    let stone = compound(&[("translate", string("block.minecraft.stone"))]);
+    let book = compound(&[
+        (
+            "title",
+            compound(&[("raw", string("A")), ("filtered", string("C"))]),
+        ),
+        ("author", string("B")),
+        ("generation", Tag::Int(2)),
+        ("resolved", Tag::Byte(1)),
+        (
+            "pages",
+            Tag::List(vec![
+                compound(&[("raw", string("x")), ("filtered", string("y"))]),
+                compound(&[("raw", stone)]),
+            ]),
+        ),
+    ]);
+    let short = compound(&[
+        ("title", compound(&[("raw", string("E"))])),
+        ("author", string("B")),
+    ]);
+    for tag in [
+        with("minecraft:filled_map", MAP_ID, Tag::Int(0)),
+        with("minecraft:firework_star", FIREWORK_EXPLOSION, plain),
+        with("minecraft:firework_star", FIREWORK_EXPLOSION, full),
+        with("minecraft:firework_rocket", FIREWORKS, rocket),
+        with("minecraft:firework_rocket", FIREWORKS, compound(&[])),
+        // 200 as a byte with a sign.
+        with(
+            "minecraft:firework_rocket",
+            FIREWORKS,
+            compound(&[("flight_duration", Tag::Byte(-56))]),
+        ),
+        with("minecraft:written_book", WRITTEN_BOOK, book),
+        with("minecraft:written_book", WRITTEN_BOOK, short),
+    ] {
+        let read = read_stack(&tag, sizes).unwrap_or_else(|_| panic!("unread: {tag:?}"));
+        assert_eq!(stack_tag(&read), tag);
+    }
+}
+
+#[test]
+fn fireworks_and_books_that_would_lose_something_are_not_read() {
+    let red = compound(&[("text", string("a")), ("color", string("red"))]);
+    let book = |pages: Vec<Tag>, generation: i32| {
+        compound(&[
+            ("title", compound(&[("raw", string("A"))])),
+            ("author", string("B")),
+            ("generation", Tag::Int(generation)),
+            ("pages", Tag::List(pages)),
+        ])
+    };
+    for (id, component, tag) in [
+        (
+            "minecraft:written_book",
+            WRITTEN_BOOK,
+            book(vec![compound(&[("raw", red)])], 0),
+        ),
+        ("minecraft:written_book", WRITTEN_BOOK, book(vec![], 4)),
+        (
+            "minecraft:firework_star",
+            FIREWORK_EXPLOSION,
+            compound(&[("shape", string("cube"))]),
+        ),
+        (
+            "minecraft:firework_star",
+            FIREWORK_EXPLOSION,
+            compound(&[("shape", string("star")), ("sound", string("bang"))]),
+        ),
+        (
+            "minecraft:firework_rocket",
+            FIREWORKS,
+            compound(&[("flight_duration", Tag::Int(256))]),
+        ),
+    ] {
+        let tag = with(id, component, tag);
         assert_eq!(read_stack(&tag, sizes), Err(Unread), "{tag:?}");
     }
 }

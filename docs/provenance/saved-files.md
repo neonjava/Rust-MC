@@ -39,6 +39,11 @@ world was saved. The player file and the packets the bot received showed:
   `equipment` under `feet`, `legs`, `chest`, `head` and `offhand`.
 - A component equal to the item's default is left out (a goat horn with the
   default instrument has no `components`).
+- Maps, fireworks and signed books (28 December 2026, 14 items read with `data get`):
+  `map_id` is an int. `firework_explosion` has `shape` by name, and `colors` and `fade_colors`
+  as lists of ints. `fireworks` has `flight_duration` as a byte and `explosions`.
+  `written_book_content` has `title` with `raw` and `filtered`, `author`, `generation`, `pages`
+  with `raw` and `filtered` each, and `resolved`. Values that are false, 0 or empty are left out.
 - `Health` and `foodSaturationLevel` are floats, `foodLevel` and
   `SelectedItemSlot` ints, `fall_distance` a double, and `flying` is a byte in
   `abilities`.

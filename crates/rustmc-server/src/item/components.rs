@@ -219,6 +219,18 @@ impl FireworkShape {
         }
     }
 
+    /// The name of the shape, as recipes and saved items have it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::SmallBall => "small_ball",
+            Self::LargeBall => "large_ball",
+            Self::Star => "star",
+            Self::Creeper => "creeper",
+            Self::Burst => "burst",
+        }
+    }
+
     /// Protocol VarInt enum value (`0..=4`).
     #[must_use]
     pub const fn id(self) -> u32 {

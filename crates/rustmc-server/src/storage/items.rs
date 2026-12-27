@@ -2,14 +2,15 @@
 //!
 //! Why: inventories, item entities and containers all store stacks in the
 //! same compound, so one place translates it.
-//! Done: `id`, `count` and the components below.
-//! TODO: maps, fireworks and written books, which `item::ItemComponents` models but
-//! which are not saved yet; other components. A stack that has one is reported as [`Unread`], so
-//! its owner can keep the original tag instead of losing it.
+//! Done: `id`, `count` and the components below; fireworks and signed books in `written`.
+//! TODO: other components. A stack that has one is reported as [`Unread`], so its owner can
+//! keep the original tag instead of losing it.
 //!
 //! Sources: player files written by the official 26.3 server for items with
 //! each of these components (docs/PROVENANCE.md, player files); minecraft.wiki
 //! `Item format` and `Data component format`.
+
+mod written;
 
 use std::collections::BTreeMap;
 
@@ -35,6 +36,10 @@ const STEW_EFFECTS: &str = "minecraft:suspicious_stew_effects";
 const INSTRUMENT: &str = "minecraft:instrument";
 const OMINOUS_AMPLIFIER: &str = "minecraft:ominous_bottle_amplifier";
 const DYED_COLOR: &str = "minecraft:dyed_color";
+const MAP_ID: &str = "minecraft:map_id";
+const FIREWORK_EXPLOSION: &str = "minecraft:firework_explosion";
+const FIREWORKS: &str = "minecraft:fireworks";
+const WRITTEN_BOOK: &str = "minecraft:written_book_content";
 
 fn string(text: &str) -> Tag {
     Tag::String(text.to_owned())
@@ -133,6 +138,15 @@ fn components_tag(components: &ItemComponents) -> BTreeMap<String, Tag> {
             .map(|amplifier| Tag::Int(i32::from(amplifier))),
     );
     put(DYED_COLOR, components.dyed_color().map(Tag::Int));
+    put(MAP_ID, components.map_id().map(Tag::Int));
+    let explosion = components.firework_explosion();
+    put(FIREWORK_EXPLOSION, explosion.map(written::explosion_tag));
+    put(
+        FIREWORKS,
+        components.fireworks().map(written::fireworks_tag),
+    );
+    let book = components.written_book_content();
+    put(WRITTEN_BOOK, book.map(written::book_tag));
     tags
 }
 
@@ -208,6 +222,12 @@ fn read_components(tags: &BTreeMap<String, Tag>) -> Result<ItemComponents, Unrea
                     .map_err(|_| Unread)?;
             }
             DYED_COLOR => components.set_dyed_color(Some(tag.as_i32().ok_or(Unread)?)),
+            MAP_ID => components.set_map_id(Some(tag.as_i32().ok_or(Unread)?)),
+            FIREWORK_EXPLOSION => {
+                components.set_firework_explosion(Some(written::read_explosion(tag)?));
+            }
+            FIREWORKS => components.set_fireworks(Some(written::read_fireworks(tag)?)),
+            WRITTEN_BOOK => components.set_written_book_content(Some(written::read_book(tag)?)),
             _ => return Err(Unread),
         }
     }
