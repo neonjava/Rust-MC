@@ -108,7 +108,7 @@ impl Course {
         (depth > 0.0).then_some(Wet {
             kind: FluidKind::Water,
             depth,
-            stream: [0.0; 2],
+            stream: [0.0; 3],
             paddles: floats && depth > SURFACE / 2.0,
         })
     }

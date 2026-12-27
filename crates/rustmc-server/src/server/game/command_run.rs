@@ -237,6 +237,9 @@ impl Game {
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
+        if player.game_mode != mode {
+            player.leave_mode();
+        }
         player.game_mode = mode;
         let allowed = mode.ability_flags() & ability::ALLOW_FLYING != 0;
         player.flying = mode == GameMode::Spectator || (allowed && player.flying);

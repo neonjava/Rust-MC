@@ -12,7 +12,6 @@
 use super::{Animal, AnimalKind, ENTITY_EVENT_SHEEP_EAT};
 use crate::server::game::Game;
 use crate::server::game::game_rules::GameRule;
-use crate::server::game::harm::EVENT_BLOCK_BREAKS;
 
 /// In one of how many ticks a grown sheep and a young one begin to eat.
 const SELDOM: u32 = 1_000;
@@ -67,7 +66,7 @@ impl Game {
                 && self.set_block(place, left)
                 && let Some(eaten) = eaten
             {
-                self.broadcast_level_event(EVENT_BLOCK_BREAKS, place, eaten as i32, false);
+                self.show_breaking((place, eaten), None);
             }
             sheep.has_eaten();
         }

@@ -79,11 +79,13 @@ use super::animals::{
     BODY_TURN, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, ENTITY_EVENT_SMOKE, PUNCH, is_passable_block,
 };
 use super::arrows::Shot;
+use super::block_sounds::Faller;
 use super::combat::{Difficulty, Push, SoundSource, damage_after_armor};
+use super::dying::{Beast, Cause, How, Who};
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, Striker, drop_dared};
-use super::health::{Cause, takes_damage};
+use super::health::takes_damage;
 use super::mobs::{
     Foe, Gaze, Look, Manner, Mind, Pursuit, STEP_VOLUME, Told, Turn, ahead, knocked, pitch, show,
     turned, yaw_along,
@@ -136,6 +138,25 @@ const YOUNG_CHANCE: f32 = 0.05;
 const SUNLESS: std::ops::Range<u64> = 12_542..23_460;
 /// Spiders leave players alone in more light than this.
 const SPIDER_LIGHT: u8 = 11;
+
+impl Monster {
+    /// How messages name it.
+    pub(super) fn beast(&self) -> Beast {
+        Beast {
+            kind: self.kind.entity_id_name(),
+            uuid: self.uuid,
+        }
+    }
+
+    /// Whose sounds it makes when it falls or swims.
+    pub(super) fn sounds_like(&self) -> Faller {
+        if self.hopper.is_some() {
+            Faller::Slime
+        } else {
+            Faller::Monster
+        }
+    }
+}
 
 impl Game {
     /// Spawns a hostile monster at `position`. Blocked on `Difficulty::Peaceful`.
@@ -445,7 +466,7 @@ impl Game {
         let mut to_remove = Vec::new();
         let mut melee_hits: Vec<(Foe, i32, [f64; 3], MonsterKind, f32)> = Vec::new();
         let mut shots: Vec<Shot> = Vec::new();
-        let mut explosions: Vec<(i32, [f64; 3])> = Vec::new();
+        let mut explosions: Vec<Monster> = Vec::new();
         let mut sounds: Vec<([f64; 3], &'static str, f32, f32)> = Vec::new();
         // Those that moved, and from where.
         let mut stepped = Vec::new();
@@ -546,7 +567,7 @@ impl Game {
             if mob.kind.family() == Family::Creeper && flight.is_none() {
                 if self.swell(&mut mob, prey.as_ref().map(|prey| prey.distance)) {
                     self.entity_work.note_gone(eid, &mut mob);
-                    explosions.push((eid, mob.position));
+                    explosions.push(mob);
                     continue; // creeper consumed by explosion
                 }
                 if mob.swell_changed && mob.swelling {
@@ -741,6 +762,9 @@ impl Game {
         self.harm_mobs(&stepped);
 
         for (victim, eid, pos, kind, damage) in melee_hits {
+            let Some(who) = self.monsters.get(&eid).map(Monster::beast) else {
+                continue;
+            };
             let striker = Striker::mob(eid, pos);
             // Slimes and phantoms have no hand to strike with.
             let is_touch = kind.family() == Family::Slime;
@@ -748,11 +772,11 @@ impl Game {
                 self.show_mob_swing(eid);
             }
             let Foe::Player(player) = victim else {
-                self.strike_foe(victim, damage, (striker, kind.display_name()), PUNCH);
+                self.strike_foe(victim, damage, (striker, who), PUNCH);
                 continue;
             };
             let push = if is_touch { Push::ByTouch } else { Push::ByMob };
-            let cause = Cause::Mob(kind.display_name());
+            let cause = Cause::By(How::Blow, Who::Mob(who));
             let stopped = self.stops_blow(player, pos);
             if let Some(mob) = self.monsters.get_mut(&eid) {
                 mob.is_held_off(stopped);
@@ -772,9 +796,9 @@ impl Game {
                 self.play_monster_sound(from, "minecraft:entity.skeleton.shoot", 1.0, 1.0);
             }
         }
-        for (eid, pos) in explosions {
-            self.remove_monster_for_viewers(eid);
-            self.detonate_creeper(eid, pos);
+        for creeper in explosions {
+            self.remove_monster_for_viewers(creeper.entity_id);
+            self.detonate_creeper(&creeper);
         }
         for (pos, sound, vol, pitch) in sounds {
             self.play_monster_sound(pos, sound, vol, pitch);
@@ -824,7 +848,16 @@ impl Game {
     /// Lets the step be heard that a monster takes on its way from `before`.
     fn let_step(&mut self, mob: &mut Monster, before: [f64; 3]) {
         let [dx, dz] = [0, 2].map(|axis| mob.position[axis] - before[axis]);
-        if !mob.mind.voice.steps(dx.hypot(dz), mob.on_ground) {
+        let dip = std::mem::take(&mut mob.mind.dip);
+        if !mob
+            .mind
+            .voice
+            .steps(dx.hypot(dz), mob.on_ground || dip.is_in)
+        {
+            return;
+        }
+        if !mob.on_ground {
+            self.play_stroke(mob.sounds_like(), mob.position, dip.speed);
             return;
         }
         match mob.kind.step() {
@@ -847,18 +880,19 @@ impl Game {
         }
     }
 
-    fn detonate_creeper(&mut self, creeper_eid: i32, center: [f64; 3]) {
-        let charged = self
-            .monsters
-            .get(&creeper_eid)
-            .is_some_and(|mob| mob.is_charged);
-        let factor = if charged { CHARGED_FACTOR } else { 1.0 };
+    fn detonate_creeper(&mut self, creeper: &Monster) {
+        let center = creeper.position;
+        let factor = if creeper.is_charged {
+            CHARGED_FACTOR
+        } else {
+            1.0
+        };
         let radius = CREEPER_EXPLOSION_RADIUS * factor;
         let (block_count, pushed) = self.explode(&Blast {
             center,
             power: radius,
-            source: creeper_eid,
-            source_name: "Creeper",
+            source: creeper.entity_id,
+            who: creeper.beast(),
         });
         let explode_ids = ExplodeIds {
             emitter: self
@@ -913,9 +947,10 @@ impl Game {
             on_ground: mob.on_ground,
         };
         let knocked = mob.protection.is_knocked() || mob.mind.leaps;
-        if self.stride_in_world(&mut stance, legs, way, knocked)
-            && made_no_way(before, &stance, way)
-        {
+        let (is_blocked, dip) = self.stride_in_world(&mut stance, legs, way, knocked);
+        self.play_splash(mob.sounds_like(), stance.position, &dip);
+        mob.mind.dip = dip;
+        if is_blocked && made_no_way(before, &stance, way) {
             mob.wander_target = None;
             mob.turn_round();
             if let Some(route) = &mut mob.route {

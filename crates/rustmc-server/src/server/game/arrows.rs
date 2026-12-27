@@ -17,16 +17,19 @@ pub(super) mod bow;
 pub(super) mod flight;
 pub(super) mod show;
 
+use super::block_sounds::Faller;
 use super::game_rules::GameRule;
+use super::splashes::Dip;
 use std::collections::BTreeMap;
 
 use super::Game;
 use super::combat::{Push, SoundSource};
+use super::dying::{Beast, Cause, How, Who};
 use super::effects::{Effect, EffectKind};
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::damage_to_player;
 use super::harm::Striker;
-use super::health::{Cause, is_in_void};
+use super::health::is_in_void;
 use super::movement::room::Room;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -54,12 +57,12 @@ const UPDATE_INTERVAL: u32 = 20;
 const HIT_PLAYER_EVENT: u8 = 6;
 
 /// Who shot an arrow.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Shooter {
     pub entity_id: i32,
     pub uuid: [u8; 16],
     /// For the message when somebody dies of it.
-    pub name: String,
+    pub who: Who,
     pub is_player: bool,
 }
 
@@ -429,7 +432,16 @@ impl Game {
             return Fate::Stays;
         }
         arrow.is.placed.position = end;
-        arrow.is.placed.velocity = flight::slowed(speed, self.is_water_at(start));
+        let was_in = self.is_water_at(start);
+        if !was_in && self.is_water_at(end) {
+            let dip = Dip {
+                speed: flight::slowed(speed, false),
+                is_in: true,
+                enters: true,
+            };
+            self.play_splash(Faller::Arrow, end, &dip);
+        }
+        arrow.is.placed.velocity = flight::slowed(speed, was_in);
         arrow.turn();
         arrow.moved = arrow.flown.is_multiple_of(UPDATE_INTERVAL);
         Fate::Stays
@@ -454,8 +466,15 @@ impl Game {
                 } else {
                     damage_to_player(damage, self.difficulty)
                 };
-                let name = shooter.map_or("Arrow", |shooter| shooter.name.as_str());
-                let cause = Cause::Arrow(name.to_owned());
+                // An arrow of nobody is to blame itself.
+                let itself = || {
+                    Who::Mob(Beast {
+                        kind: "minecraft:arrow",
+                        uuid: arrow.is.placed.uuid,
+                    })
+                };
+                let who = shooter.map_or_else(itself, |shooter| shooter.who.clone());
+                let cause = Cause::By(How::Arrow, who);
                 self.damage_player_from_entity(id, damage, striker, Push::ByMob, cause)
             }
             Victim::Animal(id) => self.strike_animal(id, damage, striker, PUSH, by_player),

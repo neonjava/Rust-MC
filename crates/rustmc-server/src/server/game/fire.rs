@@ -145,14 +145,14 @@ impl Game {
 
     /// Tells everyone near `pos` that a fire, if `state` was one, was hit out.
     pub(super) fn hiss_if_fire(&mut self, pos: Pos, state: u32) {
-        let base = self
-            .source
-            .tables
-            .state_name(state)
-            .map(|key| split_state(key).0);
-        if matches!(base, Some(FIRE | SOUL_FIRE)) {
+        if self.is_fire(state) {
             self.broadcast_level_event(EVENT_FIRE_OUT, pos, 0, false);
         }
+    }
+
+    pub(super) fn is_fire(&self, state: u32) -> bool {
+        let key = self.source.tables.state_name(state);
+        matches!(key.map(|key| split_state(key).0), Some(FIRE | SOUL_FIRE))
     }
 
     /// When the fire at `pos` has its next turn.

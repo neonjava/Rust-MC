@@ -45,11 +45,13 @@ pub use mobs::{Frailty, MobBody, Protection, Source, Striker};
 
 use super::Game;
 use super::combat::damage_after_armor;
+use super::digging::entity_event_packet;
+use super::dying::{Beast, Cause, How, Who};
 use super::effects::EffectKind;
 use super::explosion::shapes::cuboids;
 use super::falling::split_state;
 use super::fluids::{FluidKind, fluid_state_of_name};
-use super::health::{Cause, takes_damage};
+use super::health::takes_damage;
 use super::hunger;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
@@ -60,6 +62,8 @@ use crate::server::placement::is_full_block;
 use crate::vanilla::feature::BlockTags;
 
 const FIRE_DAMAGE: f32 = 1.0;
+/// `Entity Event` for the bubbles of someone who drowns.
+const ENTITY_EVENT_DROWNS: u8 = 67;
 const SOUL_FIRE_DAMAGE: f32 = 2.0;
 const CAMPFIRE_DAMAGE: f32 = 1.0;
 const SOUL_CAMPFIRE_DAMAGE: f32 = 2.0;
@@ -206,28 +210,6 @@ impl Hazard {
             _ => self.is_fire().then_some(GameRule::FireDamage),
         }
     }
-
-    /// Vanilla's English death message.
-    pub fn message(self, name: &str) -> String {
-        match self {
-            Self::Fall => format!("{name} fell from a high place"),
-            Self::Stalagmite => format!("{name} was impaled on a stalagmite"),
-            Self::Void => format!("{name} fell out of the world"),
-            Self::Starve => format!("{name} starved to death"),
-            Self::Drown => format!("{name} drowned"),
-            Self::Lava => format!("{name} tried to swim in lava"),
-            Self::Fire | Self::Campfire => format!("{name} went up in flames"),
-            Self::Burning => format!("{name} burned to death"),
-            Self::Wall => format!("{name} suffocated in a wall"),
-            Self::HotFloor => format!("{name} discovered the floor was lava"),
-            Self::Cactus => format!("{name} was pricked to death"),
-            Self::Freeze => format!("{name} froze to death"),
-            Self::Cramming => format!("{name} was squished too much"),
-            Self::Magic | Self::Spell => format!("{name} was killed by magic"),
-            Self::Wither => format!("{name} withered away"),
-            Self::Lightning => format!("{name} was struck by lightning"),
-        }
-    }
 }
 
 /// How much room a player takes up.
@@ -316,7 +298,7 @@ pub(super) fn counted(amount: f32, protected: u32, last: f32) -> Option<f32> {
     (above > 0.0).then_some(above)
 }
 
-fn short(state: &str) -> &str {
+pub(super) fn short(state: &str) -> &str {
     let (base, _) = split_state(state);
     base.strip_prefix("minecraft:").unwrap_or(base)
 }
@@ -545,7 +527,7 @@ impl Game {
                     .then(|| body_that_fits(position, sneaking, &self.block_tags, state_at))
                     .flatten()
             };
-            let tick = self.tick;
+            let (tick, entity_id) = (self.tick, player.entity_id);
             let flicker = 1 + self.random.next_int_bounded(2) as i32;
             let Some(player) = self.players.get_mut(&id) else {
                 continue;
@@ -584,11 +566,20 @@ impl Game {
                 self.play_extinguished(position);
             }
             for (amount, hazard) in harmed.hits {
+                if hazard == Hazard::Drown {
+                    self.show_drowning(entity_id);
+                }
                 if self.hurt_by_world(id, amount, hazard) && hazard == Hazard::Lava {
                     self.play_scorched(position);
                 }
             }
         }
+    }
+
+    /// The bubbles of someone who has no air left.
+    fn show_drowning(&self, entity_id: i32) {
+        let bubbles = entity_event_packet(entity_id, ENTITY_EVENT_DROWNS);
+        self.tell_who_sees(entity_id, bubbles);
     }
 
     /// Water or snow puts out someone who burned.
@@ -614,7 +605,7 @@ impl Game {
             if name.map(short) == Some("powder_snow")
                 && self.set_block((x, y, z), self.source.tables.air_state())
             {
-                self.broadcast_level_event(EVENT_BLOCK_BREAKS, (x, y, z), state as i32, false);
+                self.show_breaking(((x, y, z), state), None);
                 self.after_break((x, y, z), state, None, None);
             }
         }
@@ -674,9 +665,15 @@ impl Game {
             dealt = player.resisted(dealt);
         }
         player.health.add_exhaustion(hazard.exhaustion());
+        let cause = culprit.map_or(Cause::World(hazard), |culprit| {
+            Cause::By(How::Spell, Who::Mob(culprit.who))
+        });
         let entity_id = player.entity_id;
         if fresh {
             player.hurt_ticks = super::combat::PLAYER_HURT_IMMUNITY_TICKS;
+        }
+        self.note_wound(id, &cause);
+        if fresh {
             match culprit {
                 Some(culprit) => self.show_spell(id, hazard, culprit),
                 None => {
@@ -690,7 +687,6 @@ impl Game {
         if hazard.armor_helps() {
             self.wear_armor(id, above);
         }
-        let cause = culprit.map_or(Cause::World(hazard), |culprit| Cause::Spell(culprit.name));
         self.damage(id, dealt, cause);
         if fresh {
             self.play_pain(id, at, hazard.cry());
@@ -772,7 +768,7 @@ impl Game {
 /// Who hurts a player with what.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Culprit {
-    pub name: &'static str,
+    pub who: Beast,
     pub entity_id: i32,
     pub missile_id: i32,
     pub from: [f64; 3],

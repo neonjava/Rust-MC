@@ -21,7 +21,7 @@ use crate::server::connection::ConnectionId;
 use crate::server::game::blocks::{PLAYER_HEIGHT, PLAYER_WIDTH};
 use crate::server::game::combat::Difficulty;
 use crate::server::game::drops::{ITEM_EYE_HEIGHT, ITEM_HALF_SIZE};
-use crate::server::game::health::Cause;
+use crate::server::game::dying::{Beast, Cause, How, Who};
 use crate::server::game::movement::room::Room;
 use crate::server::game::reach::eye_height;
 use crate::server::game::xp::{ORB_EYE_HEIGHT, ORB_SIZE};
@@ -37,9 +37,9 @@ const BLAST_PROOF_ITEM: &str = "minecraft:nether_star";
 pub(in crate::server::game) struct Blast {
     pub center: [f64; 3],
     pub power: f32,
-    /// The entity that exploded, and its name in death messages.
+    /// The entity that exploded, and how messages name it.
     pub source: i32,
-    pub source_name: &'static str,
+    pub who: Beast,
 }
 
 /// The room a body takes up.
@@ -321,7 +321,7 @@ impl Game {
                         damage_to_player(damage, self.difficulty),
                         Striker::explosion(blast.source, blast.center),
                         Push::ByBlast(push),
-                        Cause::Explosion(blast.source_name),
+                        Cause::By(How::Explosion, Who::Mob(blast.who)),
                     );
                 }
                 Target::Animal(id) => self.blast_animal(id, damage, push, blast),

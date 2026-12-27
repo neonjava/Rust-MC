@@ -18,7 +18,7 @@ use super::Monster;
 use super::kinds::MonsterKind;
 use crate::server::game::Game;
 use crate::server::game::game_rules::GameRule;
-use crate::server::game::harm::{EVENT_BLOCK_BREAKS, Hazard, Source};
+use crate::server::game::harm::{Hazard, Source};
 use crate::storage::nbt::Tag;
 
 type Pos = (i32, i32, i32);
@@ -163,7 +163,7 @@ impl Game {
         };
         if self.game_rules.is_on(GameRule::MobGriefing) {
             if self.set_block(at, self.source.tables.air_state()) {
-                self.broadcast_level_event(EVENT_BLOCK_BREAKS, at, state as i32, false);
+                self.show_breaking((at, state), None);
                 self.release_silverfish(at, state, false);
             }
         } else if let Ok(whole) = tables.state(&whole).map(|entry| entry.id) {

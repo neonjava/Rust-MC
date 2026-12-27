@@ -239,7 +239,7 @@ impl Game {
         let velocity = thrown([dx, aim - feet[1], dz], &mut self.random);
         let thrower = Thrower {
             entity_id: mob.entity_id,
-            name: mob.kind.display_name(),
+            who: mob.beast(),
         };
         let hand = [eyes[0], eyes[1] - HAND_BELOW_EYES, eyes[2]];
         self.play_witch_sound(feet, "minecraft:entity.witch.throw");

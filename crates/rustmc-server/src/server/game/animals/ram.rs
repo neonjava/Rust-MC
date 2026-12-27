@@ -292,7 +292,7 @@ impl Game {
         };
         let who = (
             Striker::goat(animal.entity_id, animal.position),
-            animal.kind.display_name(),
+            animal.beast(),
         );
         self.ram_foe(foe, damage, who, towards.map(|part| part * push));
         true

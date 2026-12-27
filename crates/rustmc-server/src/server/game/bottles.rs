@@ -18,6 +18,7 @@ use super::Game;
 use super::arrows::flight::{angles, hits, point_on, wider_by};
 use super::arrows::{Body, Victim};
 use super::combat::entity_motion_packet;
+use super::dying::Beast;
 use super::effects::{Effect, EffectKind};
 use super::entity_files::ChunkPos;
 use super::explosion::blast::damage_to_player;
@@ -73,7 +74,7 @@ const TYPE_ITEM: u8 = 7;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Thrower {
     pub entity_id: i32,
-    pub name: &'static str,
+    pub who: Beast,
 }
 
 /// One bottle in the air.
@@ -292,7 +293,7 @@ impl Game {
                 let player = self.players.get(&id);
                 if player.is_some_and(|player| takes_damage(player.game_mode)) {
                     let culprit = Culprit {
-                        name: bottle.thrower.name,
+                        who: bottle.thrower.who,
                         entity_id: bottle.thrower.entity_id,
                         missile_id: bottle.entity_id,
                         from: bottle.position,

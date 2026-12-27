@@ -42,6 +42,7 @@ use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::log;
 use crate::server::ops::MAX_LEVEL;
 use crate::server::profiles::{Answer, Request};
+use crate::storage::nbt::Tag;
 
 use session::{Refused, Written};
 
@@ -83,6 +84,19 @@ pub fn system_message(text: &str) -> Option<Packet> {
 /// A System Chat Message body for styled text.
 pub fn system_component(content: ChatComponent) -> Option<Packet> {
     packet_of(&SystemChatMessagePacket::chat(content).ok()?)
+}
+
+/// A System Chat Message for a text that is built already.
+pub fn system_text(text: &Tag) -> Packet {
+    /// Whether it stands above the hotbar.
+    const IN_THE_CHAT: u8 = 0;
+    let mut body = Vec::new();
+    super::dying::put_text(text, &mut body);
+    body.push(IN_THE_CHAT);
+    Packet {
+        id: clientbound::SYSTEM_CHAT,
+        body,
+    }
 }
 
 fn packet_of(message: &SystemChatMessagePacket) -> Option<Packet> {

@@ -29,6 +29,7 @@ mod crafting;
 mod crafting_table;
 mod digging;
 mod drops;
+mod dying;
 #[cfg(test)]
 pub(crate) use drops::CREATIVE_DROP_COST;
 mod eating;
@@ -59,6 +60,7 @@ mod recipe_book;
 mod shield;
 mod signs;
 mod sleep;
+mod splashes;
 mod stats;
 mod stride;
 mod ticks;
@@ -88,7 +90,7 @@ use super::config::ServerConfig;
 use super::connection::{ConnectionHandle, ConnectionId, Event, Outgoing};
 use super::items::ItemTable;
 use super::join::{self, GameMode};
-use super::join::{Spawn, ability, join_packets};
+use super::join::{Spawn, SpawnInfo, ability, join_packets};
 use super::log;
 use super::ops::Ops;
 use super::profiles::{Account, Profiles};
@@ -225,6 +227,8 @@ struct Player {
     /// Until when others see them lie dead.
     lies_until: Option<u64>,
     feet: mobs::Voice,
+    sway: splashes::Sway,
+    fight: dying::Fight,
     xp: xp::PlayerXp,
     orbs: xp::Taking,
     chat_spam: chat::SpamCount,
@@ -598,7 +602,13 @@ impl Game {
         };
         let spawn = Spawn {
             entity_id,
-            game_mode: data.game_mode,
+            info: SpawnInfo {
+                seed: self.seed,
+                game_mode: data.game_mode,
+                previous_mode: dying::previous_mode(&data.other),
+                last_death: dying::last_death(&data.other),
+                sea_level: self.store.sea_level(),
+            },
             flying: data.flying,
             position,
             yaw: data.yaw,
@@ -606,7 +616,6 @@ impl Game {
             teleport_id,
             view_distance,
             max_players: self.config.max_players as u32,
-            sea_level: self.store.sea_level(),
             online_mode: self.config.online_mode,
             secure_chat: self.needs_chat_key(),
             clock: self.day_clock(),
@@ -680,6 +689,8 @@ impl Game {
                 pushed: None,
                 lies_until: None,
                 feet: mobs::Voice::default(),
+                sway: splashes::Sway::default(),
+                fight: dying::Fight::default(),
                 xp: xp::PlayerXp::from_data(&data),
                 recorded: persist::Recorded::of(&data.inventory),
                 inventory: data.inventory,
@@ -897,6 +908,8 @@ impl Game {
         self.tick_effects();
         self.tick_health();
         self.tick_harm();
+        self.tick_fights();
+        self.tick_sways();
         self.tick_sleep();
         self.tick_revivals();
         self.tick_attributes();

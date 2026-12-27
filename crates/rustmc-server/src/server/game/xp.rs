@@ -18,8 +18,9 @@ use std::sync::Arc;
 
 use super::Game;
 use super::combat::{SoundSource, entity_motion_packet};
-use super::drops::{DRAG, GROUND_FRICTION, holds_up, in_pickup_box, slide};
+use super::drops::{DRAG, GROUND_FRICTION, glide, in_pickup_box};
 use super::health::is_in_void;
+use super::movement::room::Blocks;
 use super::reach::eye_height;
 use super::tracking::LYING;
 use crate::java_packets::play::clientbound;
@@ -202,7 +203,7 @@ pub(super) struct XpOrb {
 impl XpOrb {
     /// Moves it for one tick: `to` the middle of the player it follows, `wet` if
     /// its eyes are in water.
-    fn advance(&mut self, to: Option<[f64; 3]>, wet: bool, solid: impl Fn(f64, f64, f64) -> bool) {
+    fn advance(&mut self, to: Option<[f64; 3]>, wet: bool, blocks: &mut impl Blocks) {
         let velocity = &mut self.velocity;
         if wet {
             velocity[0] *= ORB_IN_WATER;
@@ -222,7 +223,12 @@ impl XpOrb {
             }
         }
         let fell = velocity[1];
-        self.on_ground = slide(&mut self.position, velocity, ORB_SIZE / 2.0, solid);
+        self.on_ground = glide(
+            &mut self.position,
+            velocity,
+            (ORB_SIZE / 2.0, ORB_SIZE),
+            blocks,
+        );
         let sideways = if self.on_ground {
             DRAG * GROUND_FRICTION
         } else {
@@ -371,7 +377,6 @@ impl Game {
         }
         self.take_orbs();
         let mut gone = Vec::new();
-        let tables = Arc::clone(&self.source.tables);
         let mut orbs = std::mem::take(&mut self.xp_orbs);
         for (entity_id, orb) in &mut orbs {
             orb.age = orb.age.saturating_add(1);
@@ -382,8 +387,7 @@ impl Game {
             let [x, y, z] = orb.position;
             let wet = self.is_wet_at([x, y + ORB_EYE_HEIGHT, z]);
             let to = self.followed_by(orb);
-            let solid = |x: f64, y: f64, z: f64| holds_up(&self.store, &tables, [x, y, z]);
-            orb.advance(to, wet, solid);
+            orb.advance(to, wet, &mut self.walls());
         }
         gone.extend(merge(&mut orbs));
         self.xp_orbs = orbs;
@@ -558,6 +562,7 @@ fn merge(orbs: &mut HashMap<i32, XpOrb>) -> Vec<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::game::explosion::shapes::Cuboid;
 
     #[test]
     fn vanilla_level_thresholds_and_set_experience_match_official_26_3() {
@@ -614,13 +619,24 @@ mod tests {
         }
     }
 
+    /// Whole blocks wherever this says so for an x and a y.
+    struct Rock<F>(F);
+
+    impl<F: Fn(i32, i32) -> bool> Blocks for Rock<F> {
+        fn each_box(&mut self, cell: [i32; 3], take: &mut dyn FnMut(&Cuboid)) {
+            if self.0(cell[0], cell[1]) {
+                take(&Cuboid::WHOLE);
+            }
+        }
+    }
+
     /// Where an orb over flat ground is after 20 and 40 ticks.
     fn track(position: [f64; 3], velocity: [f64; 3], to: Option<[f64; 3]>, wet: bool) -> [f64; 4] {
         let mut orb = orb(1, position, velocity);
         let mut told = Vec::new();
         for _ in 0..2 {
             for _ in 0..ORB_UPDATE_TICKS {
-                orb.advance(to, wet, |_, y, _| y < 0.0);
+                orb.advance(to, wet, &mut Rock(|_, y| y < 0));
             }
             told.extend([orb.position[0], orb.position[1]]);
         }
@@ -661,9 +677,13 @@ mod tests {
     fn a_wall_stops_an_orb() {
         let mut orb = orb(1, [4.0, 0.0, 0.0], [0.0; 3]);
         for _ in 0..ORB_UPDATE_TICKS {
-            orb.advance(Some([0.0, 0.81, 0.0]), false, |x, y, _| y < 0.0 || x < 3.5);
+            orb.advance(
+                Some([0.0, 0.81, 0.0]),
+                false,
+                &mut Rock(|x, y| y < 0 || x < 3),
+            );
         }
-        assert!((3.75..3.8).contains(&orb.position[0]), "{:?}", orb.position);
+        assert!((3.25..3.3).contains(&orb.position[0]), "{:?}", orb.position);
     }
 
     #[test]

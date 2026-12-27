@@ -63,13 +63,15 @@ official 26.3 server:
     and viewers; stopping or finishing clears bit `0` (`0x00` main hand,
     `0x02` offhand).
   - Duration is `round(consume_seconds * 20)` ticks (`32` standard foods, `16`
-    `dried_kelp`, `40` `honey_bottle`). Onlookers hear `consumable.sound`
-    every 4 ticks starting at elapsed tick 8.
+    `dried_kelp`, `40` `honey_bottle`). Others hear `consumable.sound`
+    every 4 ticks once 7/32 of that are over (at ticks 9 to 29, 5 to 13 and
+    13 to 37), and when it ends. Chewing is at volume 0.5 or 1.0 with a pitch
+    of 1 ± 0.2, drinking at 0.5 and 0.9 to 1.0 (28 December 2026).
   - Completion sends `Entity Event 9` (`FinishUsingItem`) to the actor,
     updates `food = min(20, food + nutrition)` and
-    `saturation = min(food, saturation + food.saturation)`, plays
-    `consumable.sound` and (for foods) `minecraft:entity.player.burp` (sound
-    source `7`), clears hand-active metadata, and in Survival/Adventure
+    `saturation = min(food, saturation + food.saturation)`. For foods
+    everybody hears `consumable.sound` (sound source `6`, pitch 1 ± 0.4) and
+    `minecraft:entity.player.burp` (source `7`). It clears hand-active metadata, and in Survival/Adventure
     consumes 1 item while placing `minecraft:use_remainder` (`bowl`,
     `glass_bottle`, `bucket`) in-place when count hits 0 or granting it to
     the inventory when items remain. Creative players may eat at full hunger
@@ -85,7 +87,17 @@ official 26.3 server:
     differences)** on consume eligibility, duration (ticks), resulting
     `(food, saturation)`, and remainder item.
   - The effects of food are compared in [status effects](effects.md). The
-    teleport of `chorus_fruit` and the effects of `potion` are missing.
+    effects of `potion` are missing.
+- **Chorus fruit** (28 December 2026, 15 teleports on the official server).
+  - It looks up to 16 times (minecraft.wiki `Chorus Fruit`) for a place at most
+    8 blocks away along each axis, and goes down from there to the ground. The
+    fraction of the height stays, so the player drops the rest.
+  - `player_position`, Entity Event 46, `item.chorus_fruit.teleport` at the new
+    place and Level Event 2017 at the old block follow. Its data holds the way in
+    whole blocks plus 127, one byte for each axis.
+  - It cannot be eaten again for the 20 ticks of its `use_cooldown`.
+- An ominous bottle is heard from the middle of the block of the player, after
+  `event.mob_effect.bad_omen`.
 
 ## Experience orbs and `Set Experience` (17 December 2026)
 

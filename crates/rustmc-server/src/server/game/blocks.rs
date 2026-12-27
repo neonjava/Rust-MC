@@ -563,6 +563,7 @@ impl Game {
             }
             let left = placement::clear_state_for(at, tables, block_at);
             if self.set_block(at, left) {
+                self.show_breaking((at, state), None);
                 self.drop_loot_of_fallen_block(at, state);
             }
         }
@@ -571,13 +572,20 @@ impl Game {
     /// Changes blocks that hold each other, such as both halves of a door:
     /// none of them falls because another is still to come.
     pub(super) fn put_together(&mut self, changes: &[((i32, i32, i32), String)]) {
+        self.before_supports_fall(|game| {
+            for (pos, key) in changes {
+                game.put(*pos, key);
+            }
+        });
+    }
+
+    /// Does `work`; blocks that lose their hold by it come down only afterwards.
+    pub(super) fn before_supports_fall(&mut self, work: impl FnOnce(&mut Self)) {
         let waits = self.support_checks.is_some();
         if !waits {
             self.support_checks = Some(VecDeque::new());
         }
-        for (pos, key) in changes {
-            self.put(*pos, key);
-        }
+        work(self);
         if !waits {
             self.check_supports();
         }

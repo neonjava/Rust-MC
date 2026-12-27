@@ -29,6 +29,7 @@ use super::super::animals::physics::is_passable_block;
 use super::super::block_sounds::Faller;
 use super::super::falling::split_state;
 use super::super::health::{VOID_DAMAGE, is_in_void};
+use super::super::monsters::Monster;
 use super::exposure::FIRE_BURN_TICKS;
 use super::landing::{SAFE_DISTANCE, mob_fall};
 use super::{Exposure, Hazard, Shape, Surroundings, cells, counted, fluid_in, short, surroundings};
@@ -375,11 +376,8 @@ impl Game {
     }
 
     fn faller_of(&self, id: i32) -> Faller {
-        match self.monsters.get(&id) {
-            Some(monster) if monster.hopper.is_some() => Faller::Slime,
-            Some(_) => Faller::Monster,
-            None => Faller::Animal,
-        }
+        let monster = self.monsters.get(&id);
+        monster.map_or(Faller::Animal, Monster::sounds_like)
     }
 
     /// Hurts the mobs that moved this tick, given with the place each came
@@ -455,6 +453,9 @@ impl Game {
                 self.play_extinguished(position);
             }
             for (amount, hazard) in harmed.hits {
+                if hazard == Hazard::Drown {
+                    self.show_drowning(id);
+                }
                 let source = Source::World(hazard);
                 let hurt = if self.animals.contains_key(&id) {
                     self.hurt_animal(id, amount, source)

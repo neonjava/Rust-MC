@@ -12,8 +12,9 @@ use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
 use crate::server::game::blocks::PLAYER_HEIGHT;
 use crate::server::game::combat::Push;
+use crate::server::game::dying::{Beast, Cause, How, Who};
 use crate::server::game::harm::Striker;
-use crate::server::game::health::{Cause, takes_damage};
+use crate::server::game::health::takes_damage;
 
 /// Half the width of a player.
 pub(in crate::server::game) const PLAYER_HALF_WIDTH: f64 = 0.3;
@@ -124,15 +125,16 @@ impl Game {
         &mut self,
         foe: Foe,
         damage: f32,
-        (goat, name): (Striker, &'static str),
+        (goat, who): (Striker, Beast),
         push: [f64; 2],
     ) {
         if let Foe::Player(id) = foe {
             let thrown = Push::Thrown([push[0], HIGHEST_THROW, push[1]]);
-            self.damage_player_from_entity(id, damage, goat, thrown, Cause::Mob(name));
+            let cause = Cause::By(How::Blow, Who::Mob(who));
+            self.damage_player_from_entity(id, damage, goat, thrown, cause);
             return;
         }
-        if !self.strike_foe(foe, damage, (goat, name), BLOW) {
+        if !self.strike_foe(foe, damage, (goat, who), BLOW) {
             return;
         }
         let body = match foe {
@@ -155,18 +157,19 @@ impl Game {
         }
     }
 
-    /// Hurts a foe by a blow from the mob `striker`, which is called `name` and
+    /// Hurts a foe by a blow from the mob `striker`, which is `who` and
     /// pushes with `force`. A monster may turn on it.
     pub(in crate::server::game) fn strike_foe(
         &mut self,
         foe: Foe,
         damage: f32,
-        (striker, name): (Striker, &'static str),
+        (striker, who): (Striker, Beast),
         force: f64,
     ) -> bool {
         match foe {
             Foe::Player(id) => {
-                self.damage_player_from_entity(id, damage, striker, Push::ByMob, Cause::Mob(name))
+                let cause = Cause::By(How::Blow, Who::Mob(who));
+                self.damage_player_from_entity(id, damage, striker, Push::ByMob, cause)
             }
             Foe::Animal(id) => self.strike_animal(id, damage, striker, force, false),
             Foe::Monster(id) => {

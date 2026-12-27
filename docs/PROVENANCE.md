@@ -56,6 +56,8 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Chat](provenance/chat.md) | How messages are sent, and who gets them |
 | [Visible players](provenance/visible-players.md) | Visible players: sneak, swing, equipment and skin layers |
 | [Whitelist and bans](provenance/whitelist-and-bans.md) | Whitelist; bans of players and addresses |
+| [Deaths](provenance/deaths.md) | Death messages, who is to blame, how long a fight lasts, and what comes after a respawn |
+| [Items on the ground](provenance/items-on-the-ground.md) | How items move, float, burn and merge, and what viewers are told |
 | [Movement checks](provenance/movement-checks.md) | Which moves are undone, and when hovering ends the connection |
 | [Commands](provenance/commands.md) | Teleporting with a direction |
 | [Natural spawning](provenance/natural-spawning.md) | Where, when and how many monsters appear by themselves |

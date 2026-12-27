@@ -25,7 +25,13 @@ fn manifest() -> RegistryManifest {
 fn spawn() -> Spawn {
     Spawn {
         entity_id: 7,
-        game_mode: GameMode::Creative,
+        info: SpawnInfo {
+            seed: 2026,
+            game_mode: GameMode::Creative,
+            previous_mode: None,
+            last_death: None,
+            sea_level: 63,
+        },
         flying: false,
         position: [0.5, 70.0, -15.5],
         yaw: 90.0,
@@ -33,7 +39,6 @@ fn spawn() -> Spawn {
         teleport_id: 1,
         view_distance: 10,
         max_players: 20,
-        sea_level: 63,
         online_mode: true,
         secure_chat: true,
         clock: DayClock {
@@ -63,7 +68,9 @@ fn login_lays_out_every_field_in_order() {
     assert_eq!(rest[6], 1, "dimension type id of the overworld");
     let (dimension, rest) = read_string(&rest[7..], 64).unwrap();
     assert_eq!(dimension, OVERWORLD);
-    assert_eq!(rest[..8], [0; 8], "hashed seed");
+    // As the official server sends it for the seed 2026.
+    let hash = [0x95, 0x67, 0xae, 0x8f, 0x48, 0x25, 0xda, 0xbe];
+    assert_eq!(rest[..8], hash, "hashed seed");
     assert_eq!(
         rest[8..],
         [1, 0, 0, 0, 0, 0, 63, 1, 1],
@@ -123,7 +130,11 @@ fn join_sequence_ends_with_the_first_teleport() {
             clientbound::SET_TIME,
             clientbound::SET_DEFAULT_SPAWN_POSITION,
             clientbound::SET_CHUNK_CACHE_CENTER,
+            clientbound::INITIALIZE_BORDER,
             clientbound::GAME_EVENT,
+            clientbound::TICKING_STATE,
+            clientbound::TICKING_STEP,
+            clientbound::POST_EFFECTS,
             clientbound::PLAYER_POSITION
         ]
     );
@@ -132,7 +143,7 @@ fn join_sequence_ends_with_the_first_teleport() {
         [0, 0xff, 0xff, 0xff, 0xff, 0x0f],
         "chunk (0, -1)"
     );
-    assert_eq!(packets[6].body.len(), 1 + 6 * 8 + 2 * 4 + 4);
+    assert_eq!(packets[10].body.len(), 1 + 6 * 8 + 2 * 4 + 4);
 }
 
 /// The packet the official 26.3 server sent for a world that spawns at 0 118 0.

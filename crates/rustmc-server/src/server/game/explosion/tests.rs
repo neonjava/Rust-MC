@@ -5,6 +5,7 @@
 
 use super::blast::{Body, Hit};
 use super::*;
+use crate::server::game::dying::Beast;
 use crate::vanilla::feature::BlockTags;
 
 /// Explosions of a creeper recorded on the official server.
@@ -151,7 +152,10 @@ fn hit_behind(body: &Body, blocks: &[(BlockPos, &str)]) -> Option<Hit> {
         center: MIDDLE,
         power: CREEPER_POWER,
         source: 0,
-        source_name: "Creeper",
+        who: Beast {
+            kind: "minecraft:creeper",
+            uuid: [0; 16],
+        },
     };
     let shapes: HashMap<BlockPos, _> = blocks
         .iter()

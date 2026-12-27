@@ -295,30 +295,41 @@ impl Game {
         self.teleport(mob, goal)
     }
 
-    /// Puts an enderman on the ground at or below `goal`, if it has room there and
-    /// stays dry. Those who were near hear it, and those who are there.
-    fn teleport(&mut self, mob: &mut Monster, [x, y, z]: [f64; 3]) -> bool {
+    /// Where a body of this half width and height stands that teleports to `goal`: on the
+    /// ground there or below, if there is room and it stays dry.
+    pub(in crate::server::game) fn landing(
+        &mut self,
+        [x, y, z]: [f64; 3],
+        (half_width, height): (f64, f64),
+    ) -> Option<[f64; 3]> {
         let (cell_x, cell_z) = (x.floor() as i32, z.floor() as i32);
-        let top = y.floor().clamp(f64::from(MIN_Y), f64::from(MAX_Y - 1)) as i32;
+        let y = y.clamp(f64::from(MIN_Y), f64::from(MAX_Y - 1));
+        let top = y.floor() as i32;
         let is_ground = |game: &Self, y: i32| {
             let is_wet = game.fluid_at((cell_x, y, cell_z)).is_some();
             is_wet || game.is_monster_solid(cell_x, y, cell_z)
         };
         // From inside a block it goes nowhere.
         let ground = (MIN_Y..top).rev().find(|y| is_ground(self, *y));
-        let Some(ground) = ground.filter(|_| !is_ground(self, top)) else {
-            return false;
-        };
-        let place = [x, f64::from(ground + 1), z];
-        let (half_width, height) = mob.bounds();
+        let ground = ground.filter(|_| !is_ground(self, top))?;
+        let place = [x, f64::from(ground + 1) + y - y.floor(), z];
         let room = Room::of_body(place, half_width, height);
         let is_wet = |y: i32| self.fluid_at((cell_x, y, cell_z)).is_some();
         if !self.store.is_loaded(chunk_of(x, z))
             || (ground..=ground + height.ceil() as i32).any(is_wet)
             || self.has_block_in(&room)
         {
-            return false;
+            return None;
         }
+        Some(place)
+    }
+
+    /// Puts an enderman on the ground at or below `goal`, if it has room there and
+    /// stays dry. Those who were near hear it, and those who are there.
+    fn teleport(&mut self, mob: &mut Monster, goal: [f64; 3]) -> bool {
+        let Some(place) = self.landing(goal, mob.bounds()) else {
+            return false;
+        };
         let from = std::mem::replace(&mut mob.position, place);
         mob.velocity = [0.0; 3];
         mob.on_ground = true;
@@ -326,8 +337,11 @@ impl Game {
         mob.wander_target = None;
         mob.mind.jolted = true;
         mob.exposure.forget_fall();
-        self.entity_work
-            .note_crossing(mob.entity_id, chunk_of(from[0], from[2]), chunk_of(x, z));
+        self.entity_work.note_crossing(
+            mob.entity_id,
+            chunk_of(from[0], from[2]),
+            chunk_of(place[0], place[2]),
+        );
         self.broadcast_monster_event(mob.entity_id, ENTITY_EVENT_TELEPORT);
         for at in [from, place] {
             self.play_monster_sound(at, "minecraft:entity.enderman.teleport", 1.0, 1.0);

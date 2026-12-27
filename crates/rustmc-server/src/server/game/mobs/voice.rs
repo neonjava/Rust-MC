@@ -55,11 +55,11 @@ impl Voice {
         (self.silent, self.ready) = (silence, 0);
     }
 
-    /// Whether a step is heard after a way of `by` blocks. The way through the air counts, but
-    /// only one that is `on_ground` is heard.
-    pub fn steps(&mut self, by: f64, on_ground: bool) -> bool {
+    /// Whether a step or a stroke is heard after a way of `by` blocks. The way through the air
+    /// counts, but only one that is `heard`, on the ground or in water, sounds.
+    pub fn steps(&mut self, by: f64, heard: bool) -> bool {
         self.walked += by;
-        if self.walked < STRIDE || !on_ground {
+        if self.walked < STRIDE || !heard {
             return false;
         }
         self.walked %= STRIDE;

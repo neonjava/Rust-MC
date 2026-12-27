@@ -88,7 +88,7 @@ impl Game {
             && distance(body.feet, animal.position) <= LANDS_WITHIN
         {
             let who = Striker::mob(animal.entity_id, animal.position);
-            if self.bite(foe, DAMAGE, (who, animal.kind.display_name())) {
+            if self.bite(foe, DAMAGE, (who, animal.beast())) {
                 let voice = (animal.kind, animal.voice_type, false);
                 self.play_voice(animal.position, voice, "bite");
             }

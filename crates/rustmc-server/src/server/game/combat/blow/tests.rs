@@ -10,6 +10,7 @@ use crate::java_wire::{put_varint, read_varint};
 use crate::net::framing::Packet;
 use crate::server::connection::Outgoing;
 use crate::server::game::digging::ActiveDig;
+use crate::server::game::dying::Beast;
 use crate::server::game::falling::tests::{add_player, test_game};
 use crate::server::game::fluids::tests::fill_floor;
 use crate::server::items::ItemTable;
@@ -155,7 +156,11 @@ fn a_player_who_is_struck_flies_at_once_and_one_a_mob_struck_a_tick_later() {
     game.tell_pushes(Told::Next);
     let _ = is_told(&game);
     let mob = Striker::mob(77, [8.5, FEET, 7.5]);
-    let cause = Cause::Mob("Zombie");
+    let who = Beast {
+        kind: "minecraft:zombie",
+        uuid: [0; 16],
+    };
+    let cause = Cause::By(How::Blow, Who::Mob(who));
     assert!(game.damage_player_from_entity(STRUCK, 1.0, mob, Push::ByMob, cause));
     assert!(!is_told(&game));
     game.tell_pushes(Told::Next);

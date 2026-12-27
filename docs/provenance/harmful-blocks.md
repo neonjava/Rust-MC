@@ -131,6 +131,9 @@ spider and creeper of 1,000 health each, tick by tick as above.
 | An item thrown at y = -80 | falls on and is gone 3.06 seconds later (RustMC: 3.10), without a hit |
 | Zombie and skeleton at noon | `Fire` becomes 160 again and again, in 1,307 of 32,000 ticks (4.1%), and burns on under a roof |
 
+`Entity Event` 67, the bubbles of somebody who drowns, comes right before every hit under
+water, for players and animals, and to the player who drowns as well.
+
 Damage that comes before the move of a tick (burning, walls, drowning) still
 finds the protection of a hit 10 ticks earlier that came after the move; a hit
 of its own kind 10 ticks earlier does not stop it. That is why nothing hits at

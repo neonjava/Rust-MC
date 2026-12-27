@@ -18,6 +18,7 @@ use crate::server::game::Game;
 use crate::server::game::arrows::{Shooter, Shot};
 use crate::server::game::blocks::PLAYER_HEIGHT;
 use crate::server::game::combat::Difficulty;
+use crate::server::game::dying::Who;
 use crate::server::game::reach::eye_position;
 use crate::storage::arrows::{ARROW, Pickup};
 use crate::vanilla::random::RandomSource;
@@ -138,7 +139,7 @@ impl Game {
             shooter: Shooter {
                 entity_id: mob.entity_id,
                 uuid: mob.uuid,
-                name: mob.kind.display_name().to_owned(),
+                who: Who::Mob(mob.beast()),
                 is_player: false,
             },
             from,

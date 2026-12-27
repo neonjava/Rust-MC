@@ -534,6 +534,12 @@ impl Game {
             }
             self.tell_effect(id, kind, new);
         }
+        if new
+            && kind == EffectKind::BadOmen
+            && let Some(at) = self.players.get(&id).map(|player| player.position)
+        {
+            self.play_combat_sound(at, "minecraft:event.mob_effect.bad_omen", 1.0, 1.0);
+        }
         changed
     }
 

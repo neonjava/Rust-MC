@@ -5,6 +5,7 @@
 //! Sources: docs/provenance/animals-and-monsters.md, minecraft.wiki `Drops`.
 
 use super::super::falling::tests::test_game;
+use super::super::fluids::tests::fill_floor;
 use super::super::harm::Hazard;
 use super::*;
 use crate::loot::LootTables;
@@ -165,4 +166,27 @@ fn a_push_is_told_at_once() {
     assert!(!game.monsters[&other].mind.jolted);
     drop(game);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_charged_creeper_blows_a_larger_hole() {
+    let hole = |charge: bool| {
+        let (mut game, dir) = test_game(&[(0, 0)]);
+        game.monster_types = MonsterTypeIds::all_for_test();
+        fill_floor(&mut game, 69, 0..16, 0..16);
+        let at = [8.5, 70.0, 8.5];
+        let id = game.spawn_monster(MonsterKind::Creeper, at).expect("one");
+        let mut creeper = game.monsters.remove(&id).expect("one");
+        creeper.is_charged = charge;
+        game.detonate_creeper(&creeper);
+        let air = game.source.tables.air_state();
+        let is_gone = |&(x, z): &(i32, i32)| game.store.block(x, 69, z) == Some(air);
+        let floor = (0..16).flat_map(|x| (0..16).map(move |z| (x, z)));
+        let gone = floor.filter(is_gone).count();
+        drop(game);
+        let _ = std::fs::remove_dir_all(dir);
+        gone
+    };
+    let (plain, charged) = (hole(false), hole(true));
+    assert!(plain > 0 && charged > plain * 2, "{plain} {charged}");
 }

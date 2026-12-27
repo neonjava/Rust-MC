@@ -1414,7 +1414,10 @@ fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
     client.send(play::serverbound::MOVE_PLAYER_STATUS_ONLY, &[1]);
     let kill = receive_until(&mut client, play::clientbound::PLAYER_COMBAT_KILL);
     assert!(!kill.body.is_empty(), "the respawn screen");
-    assert_eq!(next_message(&mut client), "Faller fell from a high place");
+    let words = receive_until(&mut client, play::clientbound::SYSTEM_CHAT);
+    let words = String::from_utf8_lossy(&words.body).into_owned();
+    assert!(words.contains("death.fell.accident.generic") || words.contains("death.attack.fall"));
+    assert!(words.contains("Faller"), "{words}");
     let mut respawn = Vec::new();
     put_varint(0, &mut respawn); // perform respawn
     // Long enough for the dropped stone to become collectable.
@@ -1431,22 +1434,16 @@ fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
             break;
         }
     }
-    let health = receive_until(&mut client, play::clientbound::SET_HEALTH);
-    assert_eq!(
-        health.body[..4],
-        20f32.to_be_bytes(),
-        "full health after respawn"
-    );
+    let position = receive_until(&mut client, play::clientbound::PLAYER_POSITION);
+    let (_, n) = read_varint(&position.body).unwrap().unwrap();
+    let y = f64::from_be_bytes(position.body[n + 8..n + 16].try_into().expect("y"));
+    assert_eq!(y, spawn[1], "back at the world spawn");
     let wait = receive_until(&mut client, play::clientbound::GAME_EVENT);
     assert_eq!(
         wait.body[0],
         crate::server::join::GAME_EVENT_START_WAITING_FOR_CHUNKS,
         "the client may leave its loading screen"
     );
-    let position = receive_until(&mut client, play::clientbound::PLAYER_POSITION);
-    let (_, n) = read_varint(&position.body).unwrap().unwrap();
-    let y = f64::from_be_bytes(position.body[n + 8..n + 16].try_into().expect("y"));
-    assert_eq!(y, spawn[1], "back at the world spawn");
     // The client starts with a new player, so it gets its own entity data
     // whole: health, arm and skin layers, and no sneaking (docs/PROVENANCE.md).
     let own = receive_until(&mut client, play::clientbound::SET_ENTITY_DATA);
@@ -1455,5 +1452,11 @@ fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
         [
             0x09, 0x03, 0x41, 0xa0, 0x00, 0x00, 0x0f, 0x2a, 0x00, 0x10, 0x00, 0x35, 0xff
         ]
+    );
+    let health = receive_until(&mut client, play::clientbound::SET_HEALTH);
+    assert_eq!(
+        health.body[..4],
+        20f32.to_be_bytes(),
+        "full health after respawn"
     );
 }

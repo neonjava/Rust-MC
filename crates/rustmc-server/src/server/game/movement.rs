@@ -148,6 +148,8 @@ impl Game {
                 return Err(reason::SLOW);
             }
         }
+        self.note_climb(id, prev_on_ground);
+        self.sway_of_player(id, prev_position, prev_on_ground);
         self.step_of_player(id, prev_position);
         self.after_move(id, prev_position, on_ground);
         self.after_move_hunger(id, prev_position, position, prev_on_ground, on_ground);

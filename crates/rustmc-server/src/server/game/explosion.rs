@@ -230,6 +230,10 @@ impl Game {
         if !self.set_block(pos, self.source.tables.air_state()) {
             return;
         }
+        // The blast itself is all that is seen of the blocks it takes.
+        if let Some(partner) = partner {
+            self.show_breaking(partner, None);
+        }
         self.after_break(pos, state, partner, None);
         self.release_silverfish(pos, state, false);
         for (item, count) in loot {

@@ -17,14 +17,14 @@
 //!   both actor and viewers. Stopping or finishing clears bit 0 (`0x00` main
 //!   hand, `0x02` offhand).
 //! - Duration is `round(consume_seconds * 20)` ticks (`32` standard foods, `16`
-//!   `dried_kelp`, `40` `honey_bottle`). While consuming, viewers within 16
-//!   blocks hear `consumable.sound` every 4 ticks starting after tick 8.
+//!   `dried_kelp`, `40` `honey_bottle`). Others hear `consumable.sound` every 4
+//!   ticks once 7/32 of that are over, and when it ends.
 //! - On completion:
 //!   - Applies `food = min(20, food + nutrition)` and
 //!     `saturation = min(food, saturation + food.saturation)`.
 //!   - Sends `Entity Event 9` (`FinishUsingItem`) to the actor.
-//!   - Plays `consumable.sound` and (for foods) `minecraft:entity.player.burp`
-//!     to the actor and viewers within 16 blocks.
+//!   - For foods, plays `consumable.sound` as a neutral sound and
+//!     `minecraft:entity.player.burp` to everybody near, the actor included.
 //!   - In Survival/Adventure (not Creative), consumes 1 item from the active
 //!     hand slot; if `minecraft:use_remainder` is set, places it in-place when
 //!     the stack hits 0, or grants it into the inventory (dropping if full) when
@@ -39,9 +39,9 @@
 //! `bucket`), Creative non-consumption, and cancellation on item/slot change.
 //!
 //! Effects of food, honey and milk come from the item's `on_consume_effects`;
-//! suspicious stews and ominous bottles have theirs in the stack.
-//! TODO: potions, with brewing; the random teleport of chorus fruit; the sound
-//! of an ominous bottle.
+//! suspicious stews and ominous bottles have theirs in the stack. Chorus fruit
+//! teleports, and cannot be eaten again for a second.
+//! TODO: potions, with brewing.
 //!
 //! Sources: official 26.3 item component reports (`minecraft:food`,
 //! `minecraft:consumable`, `minecraft:use_remainder`); direct measurements on
@@ -49,31 +49,34 @@
 //! `Java Edition protocol/Entity metadata`, `Java Edition protocol/Packets`
 //! (`Set Entity Data`, `Entity Event`, `Sound Effect`).
 
-use std::sync::Arc;
-
 use super::Game;
+use super::combat::SoundSource;
+use super::digging::entity_event_packet;
 use super::effects::{Effect, EffectKind, Look};
+use super::mobs::PLAYER_HALF_WIDTH;
 use super::using::{InUse, Use};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
-use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::items::OnConsume;
-use crate::server::join::GameMode;
+use crate::server::join::{GameMode, Turn};
 use crate::storage::players::FULL_FOOD;
 
 /// Entity Event status `9`: finished using item (eat/drink completion).
 const ENTITY_EVENT_FINISH_USING: u8 = 9;
-/// Sound source `7` (`PLAYERS`), measured on official 26.3 eating/burp packets.
-const SOUND_SOURCE_PLAYERS: u32 = 7;
-/// Coordinates in clientbound Sound packets are fixed-point `pos * 8`.
-const SOUND_COORD_SCALE: f64 = 8.0;
-/// Maximum audible distance in blocks for eating/drinking sounds.
-const CONSUME_SOUND_RANGE_SQ: f64 = 16.0 * 16.0;
-/// Vanilla emits periodic munch/sip sounds to onlookers starting at elapsed >= 8, every 4 ticks.
-const MUNCH_START_TICK: u32 = 8;
-const MUNCH_INTERVAL_TICKS: u32 = 4;
+/// Others hear a bite every so many ticks, once this share of the time is over.
+const BITES_EVERY: u32 = 4;
+const BITES_FROM: f32 = 0.218_75;
+/// How far the pitch of a bite, and of the last one, is off at most.
+const BITE_SPREAD: f32 = 0.2;
+const LAST_SPREAD: f32 = 0.4;
+/// How often a chorus fruit looks for a place, and how somebody vanishes: the `Entity Event`,
+/// the `Level Event` with the way there, and what in it stands for no way.
+const TELEPORT_TRIES: usize = 16;
+const ENTITY_EVENT_VANISHES: u8 = 46;
+const LEVEL_EVENT_VANISHES: i32 = 2017;
+const NO_WAY: i32 = 127;
 const BURP_SOUND: &str = "minecraft:entity.player.burp";
 
 /// Encodes `Entity Event` (packet 34) with status `9` (`FinishUsingItem`).
@@ -83,23 +86,6 @@ pub fn finish_using_packet(entity_id: i32) -> Packet {
     body.push(ENTITY_EVENT_FINISH_USING);
     Packet {
         id: clientbound::ENTITY_EVENT,
-        body,
-    }
-}
-
-/// Encodes clientbound `Sound` (packet 119) at a floating-point player position.
-fn player_sound_packet(sound_id: u32, pos: [f64; 3], volume: f32, pitch: f32, seed: i64) -> Packet {
-    let mut body = Vec::with_capacity(32);
-    put_varint(sound_id.saturating_add(1), &mut body);
-    put_varint(SOUND_SOURCE_PLAYERS, &mut body);
-    for coord in pos {
-        body.extend(((coord * SOUND_COORD_SCALE) as i32).to_be_bytes());
-    }
-    body.extend(volume.to_be_bytes());
-    body.extend(pitch.to_be_bytes());
-    body.extend(seed.to_be_bytes());
-    Packet {
-        id: clientbound::SOUND,
         body,
     }
 }
@@ -138,6 +124,25 @@ fn effects_of_stack(stack: &ItemStack) -> Vec<(EffectKind, Effect)> {
     effects
 }
 
+/// Whether others hear a bite in tick `elapsed` of `total`.
+fn is_bite(elapsed: u32, total: u32) -> bool {
+    let done = elapsed.saturating_sub(1);
+    done.is_multiple_of(BITES_EVERY) && done as f32 > total as f32 * BITES_FROM
+}
+
+fn cell(at: [f64; 3]) -> (i32, i32, i32) {
+    let [x, y, z] = at.map(|part| part.floor() as i32);
+    (x, y, z)
+}
+
+/// The way in whole blocks as `Level Event` tells it: a byte for each axis.
+fn way(from: [f64; 3], to: [f64; 3]) -> i32 {
+    let ((x, y, z), (to_x, to_y, to_z)) = (cell(from), cell(to));
+    [to_x - x, to_y - y, to_z - z]
+        .into_iter()
+        .fold(0, |all, part| all << 8 | (part + NO_WAY).clamp(0, 255))
+}
+
 /// Applies a food item's nutrition and saturation to `(food, saturation)`.
 pub fn apply_food_values(
     food: u32,
@@ -151,38 +156,6 @@ pub fn apply_food_values(
 }
 
 impl Game {
-    /// Plays a player-category sound at `pos` to nearby players (`include_actor`
-    /// controls whether the actor themselves receives the sound).
-    fn play_consume_sound(
-        &mut self,
-        actor_id: ConnectionId,
-        sound_name: &str,
-        pos: [f64; 3],
-        volume: f32,
-        pitch: f32,
-        include_actor: bool,
-    ) {
-        let Some(sound_id) = self.ids.sound_event_id(sound_name) else {
-            return;
-        };
-        let seed = self.random.next_long() as i64;
-        let packet = Arc::new(player_sound_packet(sound_id, pos, volume, pitch, seed));
-        for (&viewer_id, viewer) in &self.players {
-            if !include_actor && viewer_id == actor_id {
-                continue;
-            }
-            let dist_sq: f64 = viewer
-                .position
-                .iter()
-                .zip(pos)
-                .map(|(a, b)| (a - b) * (a - b))
-                .sum();
-            if dist_sq <= CONSUME_SOUND_RANGE_SQ {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
-            }
-        }
-    }
-
     /// Attempts to start eating or drinking `stack` in `hand` (`0` = main, `1` = offhand).
     pub(super) fn try_start_consuming(
         &mut self,
@@ -237,7 +210,8 @@ impl Game {
             return;
         };
         *remaining = remaining.saturating_sub(1);
-        let (remaining, elapsed) = (*remaining, total.saturating_sub(*remaining));
+        let (remaining, total) = (*remaining, *total);
+        let elapsed = total.saturating_sub(remaining);
         if remaining == 0 {
             self.finish_consuming(id, &state);
             return;
@@ -245,19 +219,33 @@ impl Game {
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
-        let pos = player.position;
-        let sound = self
-            .items
-            .consumable(&state.item)
-            .map_or("minecraft:entity.generic.eat", |c| c.sound.as_str())
-            .to_owned();
+        let item = state.item.clone();
+        let is_heard = is_bite(elapsed, total);
         player.in_use = Some(state);
-        if elapsed >= MUNCH_START_TICK
-            && (elapsed - MUNCH_START_TICK).is_multiple_of(MUNCH_INTERVAL_TICKS)
-        {
-            let pitch = 0.8 + self.random.next_float() * 0.4;
-            self.play_consume_sound(id, &sound, pos, 0.5, pitch, false);
+        if is_heard {
+            self.play_bite(id, &item);
         }
+    }
+
+    /// Lets the others hear how somebody chews or drinks.
+    fn play_bite(&mut self, id: ConnectionId, item: &str) {
+        let Some((sound, drinks)) = self.items.consumable(item).map(|consumable| {
+            let drinks = consumable.animation == "drink";
+            (consumable.sound.clone(), drinks)
+        }) else {
+            return;
+        };
+        let Some(at) = self.players.get(&id).map(|player| player.position) else {
+            return;
+        };
+        let how = if drinks {
+            [0.5, 0.9 + self.random.next_float() * 0.1]
+        } else {
+            let volume = 0.5 + 0.5 * self.random.next_int_bounded(2) as f32;
+            let off = self.random.next_float() - self.random.next_float();
+            [volume, 1.0 + off * BITE_SPREAD]
+        };
+        self.play_sound_to_others(SoundSource::Players, at, &sound, how, Some(id));
     }
 
     /// Completes consumption: restores food/saturation, sends Entity Event 9
@@ -339,12 +327,14 @@ impl Game {
             self.throw(id, rem);
         }
 
-        // 4. Broadcast finish sounds and clear hand-active metadata.
-        let eat_pitch = 0.8 + self.random.next_float() * 0.4;
-        self.play_consume_sound(id, &sound_name, pos, 1.0, eat_pitch, true);
+        // 4. The last bite, for the others, and how a meal ends, for all.
+        self.play_bite(id, &state.item);
         if food_info.is_some() {
-            let burp_pitch = 0.9 + self.random.next_float() * 0.1;
-            self.play_consume_sound(id, BURP_SOUND, pos, 0.5, burp_pitch, true);
+            let off = self.random.next_float() - self.random.next_float();
+            let how = [1.0, 1.0 + off * LAST_SPREAD];
+            self.play_sound_to_others(SoundSource::Neutral, pos, &sound_name, how, None);
+            let how = [0.5, 0.9 + self.random.next_float() * 0.1];
+            self.play_sound_to_others(SoundSource::Players, pos, BURP_SOUND, how, None);
         }
         self.show_hand(id, entity_id, state.hand, false);
         self.after_consuming(id, state, &own_effects);
@@ -372,16 +362,57 @@ impl Game {
                 OnConsume::TakeAll => {
                     self.take_all_effects(id);
                 }
+                OnConsume::Teleport(reach) => {
+                    self.teleport_randomly(id, reach);
+                }
+                OnConsume::Play(sound) => {
+                    // It is heard from the middle of the block they stand in.
+                    if let Some(at) = self.players.get(&id).map(|player| player.position) {
+                        let middle = at.map(|part| part.floor() + 0.5);
+                        self.play_combat_sound(middle, &sound, 1.0, 1.0);
+                    }
+                }
             }
         }
         for &(kind, effect) in own {
             self.give_effect(id, kind, effect);
         }
+        let ticks = self.items.use_cooldown(&state.item);
+        if ticks > 0
+            && let Some(player) = self.players.get_mut(&id)
+        {
+            player.wait_for(state.item.clone(), self.tick, ticks);
+        }
+    }
+
+    /// Teleports a player to some ground at most `reach` blocks away, if one of a few tries
+    /// finds room there.
+    fn teleport_randomly(&mut self, id: ConnectionId, reach: f64) {
+        let Some(player) = self.players.get(&id) else {
+            return;
+        };
+        let (from, height) = (player.position, player.health.body.height());
+        let entity_id = player.entity_id;
+        let place = (0..TELEPORT_TRIES).find_map(|_| {
+            let goal = from.map(|part| part + (self.random.next_double() - 0.5) * 2.0 * reach);
+            self.landing(goal, (PLAYER_HALF_WIDTH, height))
+        });
+        let Some(place) = place else {
+            return;
+        };
+        self.teleport_player(id, place, [Turn::By(0.0); 2]);
+        self.broadcast_level_event(LEVEL_EVENT_VANISHES, cell(from), way(from, place), false);
+        let event = entity_event_packet(entity_id, ENTITY_EVENT_VANISHES);
+        self.tell_who_sees(entity_id, event);
+        let sound = "minecraft:item.chorus_fruit.teleport";
+        self.play_combat_sound(place, sound, 1.0, 1.0);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::falling::tests::{add_player, test_game};
+    use super::super::fluids::tests::fill_floor;
     use super::*;
 
     #[test]
@@ -391,6 +422,46 @@ mod tests {
             finish_using_packet(5083).body,
             vec![0x00, 0x00, 0x13, 0xdb, 0x09]
         );
+    }
+
+    #[test]
+    fn bites_are_heard_at_the_ticks_of_the_official_server() {
+        let heard = |total| -> Vec<u32> { (1..total).filter(|t| is_bite(*t, total)).collect() };
+        assert_eq!(heard(32), [9, 13, 17, 21, 25, 29]);
+        assert_eq!(heard(40), [13, 17, 21, 25, 29, 33, 37]);
+        assert_eq!(heard(16), [5, 9, 13]);
+    }
+
+    #[test]
+    fn the_way_of_a_teleport_has_a_byte_for_each_axis() {
+        let from = [-63.5, -60.0, -63.5];
+        assert_eq!(way(from, [-69.32, -59.33, -69.6]), 0x0079_7f79);
+        assert_eq!(way(from, [-56.2, -61.0, -58.4]), 0x0086_7e84);
+    }
+
+    #[test]
+    fn a_chorus_fruit_takes_a_player_to_ground_nearby_and_never_into_blocks() {
+        let (mut game, dir) = test_game(&[(0, 0), (1, 0), (0, 1), (1, 1)]);
+        fill_floor(&mut game, 69, 0..32, 0..32);
+        // A ceiling that leaves no room for a player.
+        fill_floor(&mut game, 71, 0..32, 0..32);
+        let from = [16.5, 72.0, 16.5];
+        let id = 1;
+        let _outbox = add_player(&mut game, id, from);
+        for _ in 0..50 {
+            if let Some(player) = game.players.get_mut(&id) {
+                player.position = from;
+            }
+            game.teleport_randomly(id, 8.0);
+            let at = game.players[&id].position;
+            assert!((72.0..73.0).contains(&at[1]), "{at:?}");
+            for axis in [0, 2] {
+                assert!((at[axis] - from[axis]).abs() <= 8.0, "{at:?}");
+            }
+        }
+        assert_ne!(game.players[&id].position, from);
+        drop(game);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

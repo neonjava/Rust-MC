@@ -51,6 +51,26 @@ for a minute. No move on the course was undone. One was undone after a teleport
 to a place that was not generated yet: the client falls for one tick there, and
 was put back where it should be.
 
+## What others are told of
+
+Measured on 27 December 2026 with two players: one moved, the other noted every packet.
+
+- A jump is told with a speed of 0.42 upward, and 0.2 forward if the player sprints.
+- Who enters water is heard with a volume of 0.2 × the root of 0.2 × (x² + z²) + y² of the
+  speed at which the server thinks they fall, at most 1. Falls gave:
+
+  | Blocks | 1 | 2 | 4 | 5 | 13 | 25 |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | Volume | 0.016 | 0.031 | 0.061 | 0.075 | 0.181 | 0.311 |
+
+  From 0.25 on it is `entity.player.splash.high_speed`.
+- Swimming is heard every 5/3 blocks, by the same rule with 0.35 instead of 0.2: 0.028 in
+  falling water and 0.009 in still water.
+- Mobs and arrows splash and swim by the same rule, with the sounds of animals, of monsters
+  or of their own.
+- Who slides down honey is heard, and seen with Entity Event 53, in one of five ticks each,
+  and does not fall.
+
 ## Not the same
 
 - Only blocks whose shape is known exactly stop a player: whole blocks, stairs,

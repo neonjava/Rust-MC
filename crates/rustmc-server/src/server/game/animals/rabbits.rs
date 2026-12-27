@@ -17,7 +17,6 @@ use super::species::Doing;
 use super::{Animal, AnimalKind};
 use crate::server::game::Game;
 use crate::server::game::game_rules::GameRule;
-use crate::server::game::harm::EVENT_BLOCK_BREAKS;
 use crate::server::game::mobs::{Feared, PACE, away_from};
 use crate::server::game::stride::{GLIDE, GRIP};
 use crate::storage::nbt::Tag;
@@ -305,7 +304,7 @@ impl Game {
         rabbit.carrot = None;
         rabbit.sated = FULL;
         if self.set_block(at, bitten) {
-            self.broadcast_level_event(EVENT_BLOCK_BREAKS, at, state as i32, false);
+            self.show_breaking((at, state), None);
         }
         None
     }

@@ -86,6 +86,7 @@ block.deepslate_bricks 1 1 chiseled_deepslate cracked_deepslate_bricks deepslate
 block.deepslate_bricks 1 1 deepslate_brick_stairs deepslate_brick_wall deepslate_bricks
 block.deepslate_tiles 1 1 cracked_deepslate_tiles deepslate_tile_slab deepslate_tile_stairs
 block.deepslate_tiles 1 1 deepslate_tile_wall deepslate_tiles
+block.dried_ghast 1 1 dried_ghast
 block.dripstone_block 1 1 dripstone_block
 block.flowering_azalea 1 1 flowering_azalea
 block.froglight 1 1 ochre_froglight pearlescent_froglight verdant_froglight

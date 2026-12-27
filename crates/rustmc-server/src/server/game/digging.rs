@@ -56,9 +56,7 @@ use std::sync::Arc;
 
 use super::Game;
 use super::effects::{EffectKind, Effects};
-use super::fluids::level_event_packet;
 use super::reach::eye_height;
-use super::use_block::block_centre;
 use crate::chunk_adapter::StateKind;
 use crate::discovery_java::actions::{PlayerAction, PlayerActionStatus};
 use crate::item::ItemStack;
@@ -68,7 +66,7 @@ use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::items::ItemTable;
 use crate::server::join::GameMode;
-use crate::server::placement;
+use crate::server::placement::{self, BlockPos};
 use crate::server::world::view::chunk_of;
 use crate::vanilla::feature::BlockTags;
 use crate::world::inventory::{CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT, OFF_HAND_SLOT};
@@ -94,8 +92,6 @@ const DESTROY_STAGE_RANGE: f64 = 32.0;
 const EVENT_BLOCK_HIT: i32 = 2019;
 const EVENT_BLOCK_HIT_HEARD: i32 = 2020;
 const HEARD_EVERY: u64 = 4;
-/// How far away blows at a block are seen.
-const HIT_RANGE: f64 = 64.0;
 /// Destroy stage byte sent in `Block Destruction` to clear cracks (`-1` as i8).
 const CLEAR_DESTROY_STAGE: u8 = 255;
 /// `Entity Event` status code for main-hand item break (sound + particles).
@@ -122,6 +118,12 @@ pub fn base_block_name(state_key: &str) -> &str {
     state_key
         .split_once('[')
         .map_or(state_key, |(base, _)| base)
+}
+
+/// Whether the half `key` of a door, bed or tall plant is the one that falls when the other,
+/// which would drop the item, is gone.
+fn leans_on_partner(key: &str) -> bool {
+    key.contains("half=upper") || key.contains("part=foot")
 }
 
 /// Whether `held` can harvest drops from `block`.
@@ -349,14 +351,7 @@ impl Game {
         } else {
             EVENT_BLOCK_HIT
         };
-        let packet = Arc::new(level_event_packet(event, dig.pos, dig.face.into(), false));
-        let middle = block_centre(dig.pos);
-        for viewer in self.players.values() {
-            let away = (0..3).map(|axis| (viewer.position[axis] - middle[axis]).powi(2));
-            if away.sum::<f64>() < HIT_RANGE.powi(2) {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
-            }
-        }
+        self.broadcast_level_event(event, dig.pos, dig.face.into(), false);
     }
 
     /// Advances active Survival digs every game tick to keep onlookers' block
@@ -488,11 +483,14 @@ impl Game {
                         .then_some(current)
                         .flatten()
                         .and_then(|state| self.break_partner_of(action.pos, state));
-                    let broken =
-                        self.resolve(id, action.pos, allowed.then_some(air), action.sequence);
-                    if broken && let Some(state) = current {
-                        self.after_break(action.pos, state, partner, None);
-                    }
+                    self.before_supports_fall(|game| {
+                        let change = allowed.then_some(air);
+                        let broken = game.resolve(id, action.pos, change, action.sequence);
+                        if broken && let Some(state) = current {
+                            game.show_mined(id, (action.pos, state), partner, true);
+                            game.after_break(action.pos, state, partner, None);
+                        }
+                    });
                     return;
                 }
 
@@ -644,13 +642,43 @@ impl Game {
             })
             .unwrap_or(false);
         let partner = self.break_partner_of(pos, old_state);
-        let broken = self.resolve(id, pos, Some(air), sequence);
+        let mut broken = false;
+        self.before_supports_fall(|game| {
+            broken = game.resolve(id, pos, Some(air), sequence);
+            if broken {
+                game.show_mined(id, (pos, old_state), partner, false);
+                game.after_break(pos, old_state, partner, harvest.then_some(id));
+            }
+        });
         if !broken {
             return;
         }
-        self.after_break(pos, old_state, partner, harvest.then_some(id));
         self.wear_held_tool(id, base_block);
         self.add_break_exhaustion(id);
+    }
+
+    /// Shows how a player mined a block, and how its other half goes with it. The client of
+    /// that player shows only the mined one by itself.
+    fn show_mined(
+        &self,
+        by: ConnectionId,
+        mined: (BlockPos, u32),
+        partner: Option<(BlockPos, u32)>,
+        in_creative: bool,
+    ) {
+        self.show_breaking(mined, Some(by));
+        let Some(other) = partner else {
+            return;
+        };
+        // In Creative the half that would drop the item is taken away first, and then the
+        // mined one breaks for want of it.
+        let key = self.source.tables.state_name(mined.1);
+        if in_creative && key.is_some_and(leans_on_partner) {
+            self.show_breaking(other, Some(by));
+            self.show_breaking(mined, None);
+        } else {
+            self.show_breaking(other, None);
+        }
     }
 
     /// The other half of a two-block structure (door, bed, tall plant) at

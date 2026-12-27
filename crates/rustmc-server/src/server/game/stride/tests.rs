@@ -174,11 +174,11 @@ fn spiders_go_up_a_wall() {
 }
 
 /// What a body at `height` has around it in water with its surface at `top`.
-fn water(height: f64, top: f64, stream: [f64; 2]) -> Option<Wet> {
+fn water(height: f64, top: f64, [x, z]: [f64; 2]) -> Option<Wet> {
     (height < top).then_some(Wet {
         kind: FluidKind::Water,
         depth: top - height,
-        stream,
+        stream: [x, 0.0, z],
         paddles: false,
     })
 }

@@ -16,6 +16,7 @@ use super::wolves::Wolf;
 use super::{Animal, AnimalKind};
 use crate::server::game::Game;
 use crate::server::game::combat::Difficulty;
+use crate::server::game::dying::Beast;
 use crate::server::game::harm::Striker;
 use crate::server::game::mobs::{Feared, Foe, FoeBody, Gaze, LEAP_UP, Manner, Turn, leap_towards};
 use crate::server::game::monsters::MonsterKind;
@@ -290,7 +291,7 @@ impl Game {
     }
 
     /// Bites a foe. Returns whether it was hurt.
-    pub(super) fn bite(&mut self, foe: Foe, damage: f32, who: (Striker, &'static str)) -> bool {
+    pub(super) fn bite(&mut self, foe: Foe, damage: f32, who: (Striker, Beast)) -> bool {
         let damage = match foe {
             Foe::Player(_) => bite(damage, self.difficulty),
             _ => damage,
@@ -321,7 +322,7 @@ impl Game {
                 *bites_in = BITES_EVERY;
                 let who = (
                     Striker::mob(animal.entity_id, animal.position),
-                    animal.kind.display_name(),
+                    animal.beast(),
                 );
                 self.show_mob_swing(animal.entity_id);
                 self.bite(foe, damage, who);

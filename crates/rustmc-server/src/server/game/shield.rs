@@ -10,8 +10,8 @@
 //! Sources: blows of all strengths and from all sides, arrows, axes, creepers and
 //! zombies on the official Java 26.3 server (docs/provenance/shields.md).
 
-use super::Game;
 use super::using::{InUse, Use};
+use super::{Game, Player};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_string, put_varint};
@@ -38,6 +38,15 @@ fn cooldown_packet(item: &str, ticks: u64) -> Packet {
     Packet {
         id: clientbound::COOLDOWN,
         body,
+    }
+}
+
+impl Player {
+    /// Keeps a player from using `item` for some ticks.
+    pub(super) fn wait_for(&mut self, item: String, now: u64, ticks: u64) {
+        let packet = cooldown_packet(&item, ticks);
+        self.handle.send(Outgoing::Packet(packet));
+        self.cooldowns.insert(item, now + ticks);
     }
 }
 
@@ -119,9 +128,7 @@ impl Game {
             .items
             .blocking(&item)
             .and_then(|shield| shield.disabled_sound.clone());
-        let packet = cooldown_packet(&item, ticks);
-        player.handle.send(Outgoing::Packet(packet));
-        player.cooldowns.insert(item, self.tick + ticks);
+        player.wait_for(item, self.tick, ticks);
         let at = player.position;
         if let Some(sound) = sound {
             self.play_shield_sound(at, &sound, KNOCKED_DOWN_VOLUME);

@@ -5,12 +5,11 @@
 //! Done: loot rolled from the block's vanilla loot table with the held tool;
 //! item entities spawned for every viewer who has their chunk, carrying the
 //! full item stack with its data components, flying, falling and sliding until
-//! they rest on a block; items thrown by players (including Creative mode drops
+//! they rest on a block, float, merge and burn (`drops/moving.rs`); items thrown by players (including Creative mode drops
 //! outside the inventory, rate-limited as on the official server); pickup by
 //! Survival, Adventure and Creative players after a short delay into the first
 //! slots with room, with the Collect Item animation; despawn after five minutes.
-//! TODO: merging nearby stacks, block shapes other than the full cube, slippery
-//! ground, floating in water, hoppers.
+//! TODO: hoppers.
 //!
 //! Sources: minecraft.wiki `Item (entity)` (gravity 0.04 blocks per tick
 //! squared, drag 0.98, pickup delay 10 ticks for block drops, despawn after
@@ -29,8 +28,8 @@ use std::sync::Arc;
 use super::Game;
 use super::entity_files::{ChunkPos, Kept};
 use super::health::is_in_void;
+use super::stride::Wet;
 use super::tracking::LYING;
-use crate::chunk_adapter::{RegistryTables, StateKind};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
@@ -44,10 +43,14 @@ use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::slot::encode_slot;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
-use crate::server::world::store::ChunkStore;
 use crate::server::world::view::chunk_of;
 use crate::storage::entities::GroundItem;
 use crate::storage::nbt::Tag;
+
+mod moving;
+
+use moving::Known;
+pub(super) use moving::glide;
 
 /// A tool's item name and enchantment levels.
 pub(super) type Tool = (String, BTreeMap<String, u8>);
@@ -83,9 +86,6 @@ pub const PICKUP_DELAY_TICKS: i16 = 10;
 pub const THROWN_PICKUP_DELAY_TICKS: i16 = 40;
 /// The delay of an item that can never be picked up; it does not run down.
 const NEVER_PICKED_UP: i16 = i16::MAX;
-/// Ticks between position updates of a moving item; clients move it
-/// themselves in between.
-const UPDATE_INTERVAL_TICKS: i16 = 20;
 /// Ticks before an item despawns.
 pub const DESPAWN_TICKS: i16 = 6_000;
 /// The age of an item that never despawns; it does not grow older.
@@ -127,7 +127,14 @@ pub struct Dropped {
     pub item: GroundItem,
     /// On the ground and not sliding.
     resting: bool,
-    moved: bool,
+    /// The water or lava that it is in.
+    wet: Option<Wet>,
+    /// Whether it came into another block in the last tick.
+    has_crossed: bool,
+    /// What viewers know of it.
+    known: Known,
+    /// What they have to be told.
+    news: Vec<Arc<Packet>>,
     /// The chunk whose entity file has it.
     saved_in: Option<ChunkPos>,
 }
@@ -149,86 +156,6 @@ impl Kept for Dropped {
         let mut item = self.item.clone();
         item.on_ground = self.resting;
         Some(item.tag())
-    }
-}
-
-/// Moves a small thing by its speed, each axis until a solid block is in the
-/// way of its middle or, sideways, of its edge. Returns whether it landed.
-pub(super) fn slide(
-    position: &mut [f64; 3],
-    velocity: &mut [f64; 3],
-    half_width: f64,
-    solid: impl Fn(f64, f64, f64) -> bool,
-) -> bool {
-    let [x, y, z] = *position;
-    let [vx, vy, vz] = *velocity;
-    let mut on_ground = false;
-    let mut next = [x, y + vy, z];
-    if solid(x, next[1], z) {
-        // Falling, it lands on top of the block; rising, it stays below.
-        next[1] = if vy <= 0.0 { next[1].floor() + 1.0 } else { y };
-        on_ground = vy <= 0.0;
-        velocity[1] = 0.0;
-    }
-    for (axis, step) in [(0, vx), (2, vz)] {
-        let mut tried = next;
-        tried[axis] += step;
-        let edge = tried[axis] + half_width.copysign(step);
-        let [ahead_x, ahead_z] = if axis == 0 {
-            [edge, next[2]]
-        } else {
-            [next[0], edge]
-        };
-        if solid(ahead_x, next[1], ahead_z) {
-            velocity[axis] = 0.0;
-        } else {
-            next = tried;
-        }
-    }
-    *position = next;
-    on_ground
-}
-
-/// Whether small things cannot be in the block at a place. Air and fluids let
-/// them through, and so does the space above and below the world; an unloaded
-/// column holds them where they are.
-pub(super) fn holds_up(store: &ChunkStore, tables: &RegistryTables, at: [f64; 3]) -> bool {
-    let [x, y, z] = at.map(|part| part.floor() as i32);
-    match store.block(x, y, z) {
-        Some(state) => !matches!(tables.kind(state), Some(StateKind::Air | StateKind::Fluid)),
-        None => !store.is_loaded((x.div_euclid(16), z.div_euclid(16))),
-    }
-}
-
-impl Dropped {
-    /// Moves the item for one tick: gravity, then each axis until a solid
-    /// block is in the way, then drag and friction.
-    fn advance(&mut self, solid: impl Fn(f64, f64, f64) -> bool) {
-        let [x, y, z] = self.item.position;
-        // The ground may have been dug away.
-        let supported = solid(x, y - f64::EPSILON.sqrt(), z);
-        if self.resting && supported {
-            return;
-        }
-        self.resting = false;
-        self.item.velocity[1] -= GRAVITY;
-        let on_ground = slide(
-            &mut self.item.position,
-            &mut self.item.velocity,
-            ITEM_HALF_SIZE,
-            solid,
-        );
-        let sideways = if on_ground {
-            DRAG * GROUND_FRICTION
-        } else {
-            DRAG
-        };
-        self.item.velocity[0] *= sideways;
-        self.item.velocity[1] *= DRAG;
-        self.item.velocity[2] *= sideways;
-        self.resting = on_ground
-            && self.item.velocity[0].abs() < RESTING_SPEED
-            && self.item.velocity[2].abs() < RESTING_SPEED;
     }
 }
 
@@ -254,8 +181,11 @@ impl Game {
         let item = Dropped {
             entity_id,
             resting: item.on_ground && still(0) && still(2),
+            known: Known::new(item.position, item.velocity, item.age),
             item,
-            moved: false,
+            wet: None,
+            has_crossed: false,
+            news: Vec::new(),
             saved_in,
         };
         self.drops.insert(entity_id, item);
@@ -424,7 +354,10 @@ impl Game {
                 entity_id,
                 item: GroundItem::new(uuid, stack, position, velocity, pickup_delay),
                 resting: false,
-                moved: true,
+                wet: None,
+                has_crossed: false,
+                known: Known::new(position, velocity, 0),
+                news: Vec::new(),
                 saved_in: None,
             },
         );
@@ -447,15 +380,15 @@ impl Game {
         for player in self.players.values_mut() {
             player.creative_drop_spam = player.creative_drop_spam.saturating_sub(1);
         }
-        let tables = Arc::clone(&self.source.tables);
         let mut gone = Vec::new();
         let mut watched = HashMap::new();
-        let players = &self.players;
-        for item in self.drops.values_mut() {
+        let mut drops = std::mem::take(&mut self.drops);
+        for item in drops.values_mut() {
             let chunk = item.chunk();
-            let watched = *watched
-                .entry(chunk)
-                .or_insert_with(|| players.values().any(|player| player.view.contains(chunk)));
+            let watched = *watched.entry(chunk).or_insert_with(|| {
+                let mut players = self.players.values();
+                players.any(|player| player.view.contains(chunk))
+            });
             if !watched {
                 continue;
             }
@@ -474,14 +407,19 @@ impl Game {
                 gone.push((item.entity_id, None));
                 continue;
             }
-            let solid = |x: f64, y: f64, z: f64| holds_up(&self.store, &tables, [x, y, z]);
-            let was_resting = item.resting;
-            item.advance(solid);
+            let (was_resting, speed) = (item.resting, item.item.velocity);
+            if !self.tick_item(item) {
+                gone.push((item.entity_id, None));
+            }
             if item.resting != was_resting || item.chunk() != chunk {
                 self.entity_work.note(item.entity_id, item.chunk());
             }
-            item.moved = item.resting != was_resting
-                || (!item.resting && item.item.age % UPDATE_INTERVAL_TICKS == 0);
+            let news = item.news(speed);
+            item.news.extend(news);
+        }
+        self.drops = drops;
+        for entity_id in self.merge_items() {
+            gone.push((entity_id, None));
         }
         for (entity_id, item) in &self.drops {
             if item.item.pickup_delay > 0 {
@@ -562,18 +500,23 @@ impl Game {
                 self.entity_work.note(entity_id, item.chunk());
             }
             item.item.stack = rest;
-            if let Some(meta) = item_metadata_packet(
-                item.entity_id,
-                &item.item.stack,
-                &self.ids,
-                &self.dynamic_ids,
-            ) {
-                let meta = Arc::new(meta);
-                for viewer in self.players.values() {
-                    if viewer.seen.contains(&entity_id) {
-                        viewer.handle.send(Outgoing::Shared(Arc::clone(&meta)));
-                    }
-                }
+            self.show_stack(entity_id);
+        }
+    }
+
+    /// Lets everybody who sees an item know its stack.
+    fn show_stack(&self, entity_id: i32) {
+        let Some(item) = self.drops.get(&entity_id) else {
+            return;
+        };
+        let (ids, dynamic) = (&self.ids, &self.dynamic_ids);
+        let Some(meta) = item_metadata_packet(entity_id, &item.item.stack, ids, dynamic) else {
+            return;
+        };
+        let meta = Arc::new(meta);
+        for viewer in self.players.values() {
+            if viewer.seen.contains(&entity_id) {
+                viewer.handle.send(Outgoing::Shared(Arc::clone(&meta)));
             }
         }
     }
@@ -625,8 +568,7 @@ impl Game {
         for item in one.into_iter().chain(all.into_iter().flatten()) {
             let at = item.position();
             let spawn = spawn_packets(item, entity_type, &self.ids, &self.dynamic_ids);
-            let movement = item.moved.then(|| Arc::new(position_packet(item)));
-            item.moved = false;
+            let news = std::mem::take(&mut item.news);
             for viewer in self.players.values_mut() {
                 let visible = viewer.is_shown(at, LYING);
                 let known = viewer.seen.contains(&item.entity_id);
@@ -643,8 +585,10 @@ impl Game {
                         id: clientbound::REMOVE_ENTITIES,
                         body,
                     }));
-                } else if visible && let Some(movement) = &movement {
-                    viewer.handle.send(Outgoing::Shared(Arc::clone(movement)));
+                } else if visible {
+                    for packet in &news {
+                        viewer.handle.send(Outgoing::Shared(Arc::clone(packet)));
+                    }
                 }
             }
         }
@@ -692,7 +636,8 @@ fn spawn_packets(
         entity_id: item.entity_id,
         uuid: item.item.uuid,
         entity_type,
-        position: item.item.position,
+        // The short moves go on from what the others know.
+        position: item.known.position(),
         pitch: 0,
         yaw: 0,
         head_yaw: 0,
@@ -713,16 +658,16 @@ fn spawn_packets(
 }
 
 /// Teleport Entity (`entity_position_sync`) to the item's position.
-fn position_packet(item: &Dropped) -> Packet {
+fn position_packet(entity_id: i32, position: [f64; 3], on_ground: bool) -> Packet {
     let mut body = Vec::new();
-    put_varint(item.entity_id as u32, &mut body);
+    put_varint(entity_id as u32, &mut body);
     put_varint(0, &mut body); // linear path
-    for axis in item.item.position {
+    for axis in position {
         body.extend(axis.to_be_bytes());
     }
     body.extend(0f32.to_be_bytes());
     body.extend(0f32.to_be_bytes());
-    body.push(u8::from(item.resting));
+    body.push(u8::from(on_ground));
     Packet {
         id: clientbound::ENTITY_POSITION_SYNC,
         body,

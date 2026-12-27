@@ -21,8 +21,9 @@ mod blow;
 use std::sync::Arc;
 
 use super::attributes::Attribute;
+use super::dying::{Cause, How, Who};
 use super::harm::{Striker, counted};
-use super::health::{Cause, takes_damage};
+use super::health::takes_damage;
 use super::mobs::{Drift, knocked};
 use super::{Game, Player};
 use crate::java_packets::play::clientbound;
@@ -144,6 +145,7 @@ pub(super) enum SoundSource {
     Hostile = 5,
     Neutral = 6,
     Players = 7,
+    Ambient = 8,
 }
 
 impl Game {
@@ -192,7 +194,7 @@ impl Game {
                 let packet = self.blow_packet(entity_id, &striker);
                 self.tell_who_sees(entity_id, packet);
             }
-            if matches!(cause, Cause::Player(_)) {
+            if matches!(cause, Cause::By(How::Blow, Who::Player { .. })) {
                 self.knock_shield_down(id, striker.id);
             }
             self.play_pain(id, at, HURT);
@@ -210,6 +212,9 @@ impl Game {
         let left = player.resisted(damage_after_armor(counts, defense, toughness));
         if is_new {
             player.hurt_ticks = PLAYER_HURT_IMMUNITY_TICKS;
+        }
+        self.note_wound(id, &cause);
+        if is_new {
             self.note_blow(striker.id, entity_id);
             let packet = self.blow_packet(entity_id, &striker);
             self.tell_who_sees(entity_id, packet);

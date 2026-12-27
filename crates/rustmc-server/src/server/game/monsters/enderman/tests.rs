@@ -238,6 +238,7 @@ fn it_hunts_endermites_and_they_bite_back() {
     assert!(noticed.is_some());
     assert_eq!(mob.call(false), Some("minecraft:entity.enderman.scream"));
     game.monsters.insert(id, mob);
+    let who = game.monsters[&id].beast();
     let striker = Striker::mob(id, [56.5, FEET, 56.5]);
     let calm = game.monsters.remove(&mite).map(|mut mob| {
         let is_calm = game.biter_of(&mut mob).is_none();
@@ -245,7 +246,7 @@ fn it_hunts_endermites_and_they_bite_back() {
         is_calm
     });
     assert_eq!(calm, Some(true));
-    assert!(game.strike_foe(Foe::Monster(mite), 1.0, (striker, "Enderman"), 0.4));
+    assert!(game.strike_foe(Foe::Monster(mite), 1.0, (striker, who), 0.4));
     let mut mob = game.monsters.remove(&mite).expect("an endermite");
     let prey = game.biter_of(&mut mob).expect("the enderman");
     assert_eq!(prey.id, Foe::Monster(id));

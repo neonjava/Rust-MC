@@ -5,11 +5,13 @@
 //! Why: the client shows the world only after this exact sequence; one typed
 //! builder keeps every field named instead of scattered byte literals.
 //! Done: survival and creative joins in the overworld.
-//! TODO: other dimensions, death locations, hardcore.
+//! TODO: other dimensions, hardcore, a border that moves, `/tick`.
 //!
 //! Field order follows the Login (play) layout sent to real 26.3 clients (`docs/PROVENANCE.md`), with names from minecraft.wiki
 //! `Java Edition protocol/Packets` (Login (play), Player Abilities, Set Center
 //! Chunk, Game Event, Synchronize Player Position).
+
+use sha2::{Digest, Sha256};
 
 use super::super::net::framing::Packet;
 use crate::java_packets::play::clientbound;
@@ -75,11 +77,24 @@ impl GameMode {
     }
 }
 
+/// What Login and Respawn say about the world and the player.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpawnInfo {
+    /// The seed of the world, of which clients get a hash.
+    pub seed: i64,
+    pub game_mode: GameMode,
+    pub previous_mode: Option<GameMode>,
+    /// The block at which they died last, for recovery compasses.
+    pub last_death: Option<[i32; 3]>,
+    /// The sea level of the world, from its noise settings.
+    pub sea_level: i32,
+}
+
 /// Where and how a player enters the world.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Spawn {
     pub entity_id: i32,
-    pub game_mode: GameMode,
+    pub info: SpawnInfo,
     /// Whether a returning player was flying.
     pub flying: bool,
     pub position: [f64; 3],
@@ -88,8 +103,6 @@ pub struct Spawn {
     pub teleport_id: u32,
     pub view_distance: u8,
     pub max_players: u32,
-    /// The sea level of the world, from its noise settings.
-    pub sea_level: i32,
     /// Whether the server verified this player with the session server.
     pub online_mode: bool,
     /// Whether they can only chat with a key.
@@ -166,7 +179,7 @@ pub fn login(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Packet, JoinE
     body.push(u8::from(spawn.reduced_debug_info));
     body.push(u8::from(!spawn.immediate_respawn)); // enable respawn screen
     body.push(u8::from(spawn.limited_crafting));
-    spawn_info(spawn.game_mode, spawn.sea_level, manifest, &mut body)?;
+    spawn_info(&spawn.info, manifest, &mut body)?;
     body.push(u8::from(spawn.online_mode));
     body.push(u8::from(spawn.secure_chat));
     Ok(Packet {
@@ -175,12 +188,19 @@ pub fn login(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Packet, JoinE
     })
 }
 
+/// What clients get of the seed, with which they blend the colors of biomes: the first eight
+/// bytes of its SHA-256 hash, the lowest first.
+fn hashed_seed(seed: i64) -> i64 {
+    let hash = Sha256::digest(seed.to_le_bytes());
+    let first = hash.first_chunk::<8>().copied().unwrap_or_default();
+    i64::from_le_bytes(first)
+}
+
 /// The dimension and game mode block Login and Respawn share: dimension
 /// type and name, hashed seed, game mode, previous game mode, debug and flat
 /// flags, death location, portal cooldown and sea level.
 fn spawn_info(
-    game_mode: GameMode,
-    sea_level: i32,
+    info: &SpawnInfo,
     manifest: &RegistryManifest,
     body: &mut Vec<u8>,
 ) -> Result<(), JoinError> {
@@ -189,31 +209,74 @@ fn spawn_info(
         body,
     );
     put_identifier(OVERWORLD, body);
-    body.extend(0i64.to_be_bytes()); // hashed seed (not shared with clients)
-    put_varint(game_mode as u32, body);
-    put_varint(0, body); // previous game mode: undefined
+    body.extend(hashed_seed(info.seed).to_be_bytes());
+    put_varint(info.game_mode as u32, body);
+    // Counted from 1, since 0 is for none.
+    put_varint(info.previous_mode.map_or(0, |mode| mode as u32 + 1), body);
     body.push(0); // is debug
     body.push(0); // is flat
-    body.push(0); // has death location
+    body.push(u8::from(info.last_death.is_some()));
+    if let Some([x, y, z]) = info.last_death {
+        put_identifier(OVERWORLD, body);
+        body.extend(pack_block_position(x, y, z).to_be_bytes());
+    }
     put_varint(0, body); // portal cooldown
-    put_varint(sea_level as u32, body);
+    put_varint(info.sea_level as u32, body);
     Ok(())
 }
 
 /// Respawn into the overworld after death, keeping no data (vanilla's
 /// choice for respawns after death).
-pub fn respawn(
-    game_mode: GameMode,
-    sea_level: i32,
-    manifest: &RegistryManifest,
-) -> Result<Packet, JoinError> {
+pub fn respawn(info: &SpawnInfo, manifest: &RegistryManifest) -> Result<Packet, JoinError> {
     let mut body = Vec::new();
-    spawn_info(game_mode, sea_level, manifest, &mut body)?;
+    spawn_info(info, manifest, &mut body)?;
     body.push(0); // data kept: nothing
     Ok(Packet {
         id: clientbound::RESPAWN,
         body,
     })
+}
+
+/// The border of the world, as it is unless somebody moves it.
+pub fn world_border() -> Packet {
+    const CENTER: [f64; 2] = [0.0; 2];
+    const SIZE: f64 = 59_999_968.0;
+    /// How far portals may lead.
+    const PORTALS: u32 = 29_999_984;
+    /// From how many blocks away, and how many ticks before it comes, players are warned.
+    const WARNS: [u32; 2] = [5, 300];
+    let mut body = Vec::new();
+    // Its size now, and to which it grows in no time.
+    for part in [CENTER[0], CENTER[1], SIZE, SIZE] {
+        body.extend(part.to_be_bytes());
+    }
+    for part in [0, PORTALS, WARNS[0], WARNS[1]] {
+        put_varint(part, &mut body);
+    }
+    Packet {
+        id: clientbound::INITIALIZE_BORDER,
+        body,
+    }
+}
+
+/// How fast the world runs: at its normal speed, not frozen and not in steps.
+pub fn ticking_packets() -> [Packet; 2] {
+    const TICKS_PER_SECOND: f32 = 20.0;
+    let mut state = TICKS_PER_SECOND.to_be_bytes().to_vec();
+    state.push(0);
+    [
+        (clientbound::TICKING_STATE, state),
+        (clientbound::TICKING_STEP, vec![0]),
+    ]
+    .map(|(id, body)| Packet { id, body })
+}
+
+/// No filter over what the player sees.
+pub fn no_post_effects() -> Packet {
+    Packet {
+        id: clientbound::POST_EFFECTS,
+        body: vec![0],
+    }
 }
 
 /// Player Abilities for the player's game mode, with the vanilla speeds.
@@ -389,13 +452,16 @@ pub fn join_packets(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Vec<Pa
     let chunk_z = (spawn.position[2].floor() as i32).div_euclid(16);
     let mut packets = vec![
         login(spawn, manifest)?,
-        abilities(spawn.game_mode, spawn.flying),
+        abilities(spawn.info.game_mode, spawn.flying),
         time(spawn, manifest)?,
         default_spawn(spawn.compass),
         chunk_cache_center(chunk_x, chunk_z),
     ];
     packets.extend(spawn.weather.into_iter().flat_map(weather_packets));
+    packets.push(world_border());
     packets.push(wait_for_chunks());
+    packets.extend(ticking_packets());
+    packets.push(no_post_effects());
     packets.push(teleport(
         spawn.teleport_id,
         spawn.position,

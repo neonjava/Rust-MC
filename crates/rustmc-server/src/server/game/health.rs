@@ -8,8 +8,8 @@
 //! the respawn screen, a death message to everyone and the inventory dropped;
 //! respawn with full health at the bed (`sleep`) or the world spawn; persistence in `player.dat`.
 //! Absorption is taken before health; effects are gone after death.
-//! TODO: translated death messages (the English text is sent). Damage by mobs
-//! and players is in `combat`; lava, fire, water and harmful blocks in `harm`.
+//! What is said about a death is in `dying`, damage by mobs and players in `combat`,
+//! and lava, fire, water and harmful blocks in `harm`.
 //!
 //! Sources: minecraft.wiki `Health`, `Void` (4 damage every 10 ticks
 //! below 64 blocks under the world), `Hunger` (natural regeneration),
@@ -21,22 +21,25 @@ use std::sync::Arc;
 
 use super::animals::{ENTITY_EVENT_DEATH, ENTITY_EVENT_SMOKE};
 use super::attributes::Gear;
-use super::chat::system_message;
+use super::chat::system_text;
 use super::digging::entity_event_packet;
+use super::dying::{Cause, last_death, previous_mode, put_text};
 use super::effects::Effects;
 use super::harm::{Body, Exposure, Hazard};
+use super::hunger::change_difficulty_packet;
 use super::{Game, Player};
 use crate::chunk_adapter::OVERWORLD_MIN_Y as MIN_Y;
 use crate::java_packets::play::clientbound;
-use crate::java_wire::{put_nbt_text, put_varint, read_varint};
+use crate::java_wire::{put_varint, read_varint};
 use crate::net::framing::Packet;
 use crate::protocol::entity_spawn::RemoveEntitiesPacket;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::{
-    GameMode, abilities, chunk_cache_center, default_spawn, respawn, set_time, teleport,
-    wait_for_chunks, weather_packets,
+    GameMode, SpawnInfo, abilities, chunk_cache_center, default_spawn, no_post_effects, respawn,
+    set_time, teleport, ticking_packets, wait_for_chunks, weather_packets, world_border,
 };
 use crate::server::world::view::{View, chunk_of};
+use crate::storage::nbt::Tag;
 use crate::storage::players::{FULL_FOOD, FULL_HEALTH, PlayerData, START_SATURATION};
 
 /// Food from which health regenerates.
@@ -55,33 +58,6 @@ pub const ACTION_RESPAWN: u32 = 0;
 /// Whether something at height `y` has fallen out of the world.
 pub(super) fn is_in_void(y: f64) -> bool {
     y < VOID
-}
-
-/// What killed a player, for the death message.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Cause {
-    /// Something that is not a creature.
-    World(Hazard),
-    Mob(&'static str),
-    Arrow(String),
-    Explosion(&'static str),
-    /// A bottle that somebody threw.
-    Spell(&'static str),
-    Player(String),
-}
-
-impl Cause {
-    /// Vanilla's English death message.
-    fn message(&self, name: &str) -> String {
-        match self {
-            Self::World(hazard) => hazard.message(name),
-            Self::Mob(mob) => format!("{name} was slain by {mob}"),
-            Self::Arrow(shooter) => format!("{name} was shot by {shooter}"),
-            Self::Explosion(mob) => format!("{name} was blown up by {mob}"),
-            Self::Spell(mob) => format!("{name} was killed by {mob} using magic"),
-            Self::Player(other) => format!("{name} was slain by {other}"),
-        }
-    }
 }
 
 /// A player's health and hunger state.
@@ -240,11 +216,10 @@ impl Game {
         };
         let amount = player.health.soak_up(amount);
         player.health.health -= amount;
-        let pkt = player.health.sync_packet();
-        player.handle.send(Outgoing::Packet(pkt));
         if player.health.health <= 0.0 {
             self.die(id, cause);
         }
+        self.send_health(id);
     }
 
     fn die(&mut self, id: ConnectionId, cause: Cause) {
@@ -259,11 +234,13 @@ impl Game {
         player.statistics.time_since_rest = 0;
         player.in_use = None;
         player.health.exposure.reset_fall();
-        let message = cause.message(&player.profile.name);
-        let is_told = self.game_rules.is_on(GameRule::ShowDeathMessages);
         let mut kill = Vec::new();
         put_varint(player.entity_id as u32, &mut kill);
-        if put_nbt_text(if is_told { &message } else { "" }, &mut kill).is_ok() {
+        let is_told = self.game_rules.is_on(GameRule::ShowDeathMessages);
+        let message = self.last_words(id, &cause).filter(|_| is_told);
+        let nothing = Tag::String(String::new());
+        put_text(message.as_ref().unwrap_or(&nothing), &mut kill);
+        if let Some(player) = self.players.get(&id) {
             player.handle.send(Outgoing::Packet(Packet {
                 id: clientbound::PLAYER_COMBAT_KILL,
                 body: kill,
@@ -279,10 +256,12 @@ impl Game {
             entity_id,
             entity_event_packet(entity_id, ENTITY_EVENT_DEATH),
         );
-        if is_told && let Some(packet) = system_message(&message) {
-            self.tell_all(packet);
+        if let Some(message) = message {
+            self.tell_all(system_text(&message));
         }
-        crate::server::log::event("player_died", &[("message", &message)]);
+        if let Some(player) = self.players.get_mut(&id) {
+            player.rest(self.tick);
+        }
     }
 
     /// Takes away the bodies of players who died a while ago.
@@ -345,8 +324,6 @@ impl Game {
         let at = player.position;
         let drop_xp = player.xp.death_drop_xp();
         player.xp.reset();
-        player.handle.send(Outgoing::Packet(player.xp.packet()));
-        self.send_inventory(id);
         if drop_xp > 0 {
             self.spawn_xp_orbs(at, drop_xp);
         }
@@ -401,8 +378,8 @@ impl Game {
         let spawn = home.map_or_else(|| self.arrival(mode), |stand| stand.position);
         let compass = self.compass_target();
         let tick = self.tick;
-        let clock = self.day_clock();
-        let sea_level = self.store.sea_level();
+        let (clock, difficulty) = (self.day_clock(), self.difficulty);
+        let (seed, sea_level) = (self.seed, self.store.sea_level());
         let weather = self.weather.shown();
         let Some(player) = self.players.get_mut(&id) else {
             return;
@@ -422,7 +399,14 @@ impl Game {
         player.effects = Effects::default();
         player.refresh_health();
         player.health.health = player.health.most;
-        let Ok(packet) = respawn(player.game_mode, sea_level, &self.manifest) else {
+        let info = SpawnInfo {
+            seed,
+            game_mode: player.game_mode,
+            previous_mode: previous_mode(&player.other_tags),
+            last_death: last_death(&player.other_tags),
+            sea_level,
+        };
+        let Ok(packet) = respawn(&info, &self.manifest) else {
             return;
         };
         player.next_teleport_id = player.next_teleport_id.wrapping_add(1);
@@ -435,23 +419,29 @@ impl Game {
         let center = chunk_of(spawn[0], spawn[2]);
         player.view = View::new(center, player.view.distance());
         player.seen.clear();
-        let health_pkt = player.health.sync_packet();
-        let mut packets = vec![packet, abilities(player.game_mode, false), health_pkt];
-        if let Ok(time) = set_time(tick, clock, &self.manifest) {
-            packets.push(time);
-        }
+        let mut packets = vec![
+            abilities(player.game_mode, false),
+            packet,
+            teleport(teleport_id, spawn, player.yaw, player.pitch),
+            default_spawn(compass),
+            change_difficulty_packet(difficulty, false),
+            player.xp.packet(),
+            no_post_effects(),
+            world_border(),
+        ];
+        packets.extend(set_time(tick, clock, &self.manifest));
         packets.push(default_spawn(compass));
         packets.push(chunk_cache_center(center.0, center.1));
         packets.extend(weather.into_iter().flat_map(weather_packets));
         packets.push(wait_for_chunks());
-        packets.push(teleport(teleport_id, spawn, player.yaw, player.pitch));
+        packets.extend(ticking_packets());
         for packet in packets {
             player.handle.send(Outgoing::Packet(packet));
         }
+        self.send_permission_level(id);
         self.send_own_entity_data(id);
         // Respawn resets the client's inventory.
         self.send_inventory(id);
-        self.send_experience(id);
     }
 
     /// Per-tick health and hunger: exhaustion, regeneration, starvation and the void.

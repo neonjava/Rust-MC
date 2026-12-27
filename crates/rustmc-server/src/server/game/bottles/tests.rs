@@ -13,7 +13,10 @@ const GROUND: i32 = 70;
 const FEET: f64 = GROUND as f64 + 1.0;
 const NOBODY: Thrower = Thrower {
     entity_id: 9_999,
-    name: "Witch",
+    who: Beast {
+        kind: "minecraft:witch",
+        uuid: [0; 16],
+    },
 };
 
 fn on_stone() -> (Game, std::path::PathBuf) {
@@ -162,7 +165,7 @@ fn a_witch_is_safe_from_her_own_bottle() {
     let id = game.spawn_monster(MonsterKind::Witch, at).expect("one");
     let own = Thrower {
         entity_id: id,
-        name: "Witch",
+        who: NOBODY.who,
     };
     let bodies = game.arrow_victims();
     game.splash(&bottle(Potion::Harming, own, at, [0.0; 3]), &bodies);
@@ -188,7 +191,7 @@ fn harm_from_a_bottle_pushes_mobs_and_the_witch_away() {
     }
     let own = Thrower {
         entity_id: witch,
-        name: "Witch",
+        who: NOBODY.who,
     };
     let bodies = game.arrow_victims();
     let at = [7.5, FEET, 8.5];

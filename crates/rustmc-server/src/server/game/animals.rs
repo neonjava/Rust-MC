@@ -68,7 +68,9 @@ use species::{Doing, VoiceType};
 use wolves::Wolf;
 
 use super::Game;
+use super::block_sounds::Faller;
 use super::combat::SoundSource;
+use super::dying::Beast;
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, Striker};
@@ -148,6 +150,16 @@ const NATURAL_SPAWN_INTERVAL: u64 = 200;
 
 /// Whose voice is heard: its kind, its voice type and whether it is young.
 type Speaker = (AnimalKind, VoiceType, bool);
+
+impl Animal {
+    /// How messages name it.
+    fn beast(&self) -> Beast {
+        Beast {
+            kind: self.kind.entity_id_name(),
+            uuid: self.uuid,
+        }
+    }
+}
 
 impl Game {
     /// Spawns a passive animal at `position`. Returns the new entity ID, or
@@ -762,8 +774,14 @@ impl Game {
             if runs && made_no_way(before, &stance, way) {
                 self.run_into_wall(&mut animal);
             }
-            if animal.mind.voice.steps(dx.hypot(dz), animal.on_ground) {
-                heard.push((animal.position, voice, "step"));
+            let dip = std::mem::take(&mut animal.mind.dip);
+            let sounds = animal.on_ground || dip.is_in;
+            if animal.mind.voice.steps(dx.hypot(dz), sounds) {
+                if animal.on_ground {
+                    heard.push((animal.position, voice, "step"));
+                } else {
+                    self.play_stroke(Faller::Animal, animal.position, dip.speed);
+                }
             }
             let next = animal.chunk();
             if !self.store.is_loaded(next) {
@@ -857,9 +875,10 @@ impl Game {
             on_ground: animal.on_ground,
         };
         let knocked = animal.protection.is_knocked() || animal.mind.leaps;
-        if self.stride_in_world(&mut stance, legs, way, knocked)
-            && made_no_way(before, &stance, way)
-        {
+        let (is_blocked, dip) = self.stride_in_world(&mut stance, legs, way, knocked);
+        self.play_splash(Faller::Animal, stance.position, &dip);
+        animal.mind.dip = dip;
+        if is_blocked && made_no_way(before, &stance, way) {
             animal.wander_target = None;
             // Who runs away looks for another way.
             if let Some(cat) = &mut animal.cat {

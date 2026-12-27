@@ -138,6 +138,7 @@ pub mod play {
         pub const FORGET_LEVEL_CHUNK: u32 = 38;
         pub const GAME_EVENT: u32 = 39;
         pub const HURT_ANIMATION: u32 = 43;
+        pub const INITIALIZE_BORDER: u32 = 44;
         pub const KEEP_ALIVE: u32 = 45;
         pub const LEVEL_CHUNK_WITH_LIGHT: u32 = 46;
         pub const LEVEL_EVENT: u32 = 47;
@@ -151,6 +152,8 @@ pub mod play {
         pub const PLACE_GHOST_RECIPE: u32 = 64;
         pub const PLAYER_ABILITIES: u32 = 65;
         pub const PLAYER_CHAT: u32 = 66;
+        pub const PLAYER_COMBAT_END: u32 = 67;
+        pub const PLAYER_COMBAT_ENTER: u32 = 68;
         pub const PLAYER_COMBAT_KILL: u32 = 69;
         pub const PLAYER_INFO_REMOVE: u32 = 70;
         pub const PLAYER_INFO_UPDATE: u32 = 71;
@@ -160,6 +163,7 @@ pub mod play {
         pub const RECIPE_BOOK_SETTINGS: u32 = 77;
         pub const REMOVE_ENTITIES: u32 = 78;
         pub const REMOVE_MOB_EFFECT: u32 = 79;
+        pub const POST_EFFECTS: u32 = 83;
         pub const RESPAWN: u32 = 84;
         pub const ROTATE_HEAD: u32 = 85;
         pub const SET_CHUNK_CACHE_CENTER: u32 = 96;
@@ -176,6 +180,8 @@ pub mod play {
         pub const SWING_ANIMATION: u32 = 123;
         pub const SYSTEM_CHAT: u32 = 124;
         pub const TAKE_ITEM_ENTITY: u32 = 127;
+        pub const TICKING_STATE: u32 = 130;
+        pub const TICKING_STEP: u32 = 131;
         pub const UPDATE_ATTRIBUTES: u32 = 134;
         pub const UPDATE_MOB_EFFECT: u32 = 135;
         pub const UPDATE_RECIPES: u32 = 136;

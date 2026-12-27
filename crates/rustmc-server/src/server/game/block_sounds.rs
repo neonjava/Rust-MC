@@ -5,8 +5,7 @@
 //! others walk, build or fall, and creepers come up without a sound.
 //! Done: steps of players and creepers, also on carpets and snow that lie on another
 //! block; placed blocks; landings, with their dust.
-//! TODO: steps in water and on ladders; `dried_ghast`, which is placed with a sound of
-//! its own.
+//! TODO: steps in water and on ladders.
 //!
 //! Sources: every block placed, and 390 walked on, on the official 26.3 server
 //! (docs/provenance/block-sounds.md). `block_sounds.txt` is the table.
@@ -16,6 +15,7 @@ use std::sync::OnceLock;
 
 use super::combat::SoundSource;
 use super::digging::base_block_name;
+use super::harm::short;
 use super::mobs::STEP_VOLUME;
 use super::particles::{Puff, particles_packet};
 use super::use_block::block_centre;
@@ -27,6 +27,12 @@ const TABLE: &str = include_str!("block_sounds.txt");
 
 /// How far below its feet the block that a body stands on is looked for.
 const BELOW_FEET: f64 = 0.2;
+/// The block that has a sound of its own for being placed, which even the client of who
+/// places it does not know, and one for being placed in water. Others are told of a sound
+/// without a name as well.
+const DRIED_GHAST: &str = "dried_ghast";
+const PLACED_IN_WATER: &str = "minecraft:block.dried_ghast.place_in_water";
+const SILENCE: &str = "minecraft:intentionally_empty";
 /// The step on a block that lies under a carpet or snow.
 const MUFFLED_VOLUME: f32 = 0.05;
 const MUFFLED_PITCH: f32 = 0.8;
@@ -105,14 +111,25 @@ pub(super) enum Faller {
     /// A slime, which is a monster but sounds like an animal.
     Slime,
     Animal,
+    Item,
+    Arrow,
 }
 
 impl Faller {
-    fn source(self) -> SoundSource {
+    pub(super) fn source(self) -> SoundSource {
         match self {
             Self::Player(_) => SoundSource::Players,
             Self::Monster | Self::Slime => SoundSource::Hostile,
-            Self::Animal => SoundSource::Neutral,
+            Self::Animal | Self::Arrow => SoundSource::Neutral,
+            Self::Item => SoundSource::Ambient,
+        }
+    }
+
+    /// The player among them, who hears it from their own client.
+    pub(super) fn player(self) -> Option<ConnectionId> {
+        match self {
+            Self::Player(id) => Some(id),
+            _ => None,
         }
     }
 
@@ -123,8 +140,12 @@ impl Faller {
             Self::Player(_) => "minecraft:entity.player.small_fall",
             Self::Monster if is_big => "minecraft:entity.hostile.big_fall",
             Self::Monster => "minecraft:entity.hostile.small_fall",
-            Self::Slime | Self::Animal if is_big => "minecraft:entity.generic.big_fall",
-            Self::Slime | Self::Animal => "minecraft:entity.generic.small_fall",
+            Self::Slime | Self::Animal | Self::Item | Self::Arrow if is_big => {
+                "minecraft:entity.generic.big_fall"
+            }
+            Self::Slime | Self::Animal | Self::Item | Self::Arrow => {
+                "minecraft:entity.generic.small_fall"
+            }
         }
     }
 }
@@ -184,16 +205,32 @@ impl Game {
         let to = player.position;
         let by = (to[0] - from[0]).hypot(to[2] - from[2]);
         let is_heard = !player.sneaking && player.game_mode != GameMode::Spectator;
-        if !player.flying && player.feet.steps(by, player.on_ground) && is_heard {
+        let (on_ground, swims) = (player.on_ground, player.sway.is_wet);
+        if player.flying || !player.feet.steps(by, on_ground || swims) || !is_heard {
+            return;
+        }
+        if on_ground {
             self.play_block_step(to, SoundSource::Players, Some(id));
+        } else {
+            let speed = player.sway.velocity;
+            self.play_stroke(Faller::Player(id), to, speed);
         }
     }
 
     /// Lets others hear the block `state` that the player `by` put at `pos`.
     pub(super) fn play_placed(&mut self, pos: (i32, i32, i32), state: u32, by: ConnectionId) {
-        let name = self.source.tables.state_name(state);
-        if let Some(block) = name.and_then(BlockSound::of) {
-            let (sound, how) = block.placed();
+        let Some(name) = self.source.tables.state_name(state) else {
+            return;
+        };
+        let is_wet = name.contains("waterlogged=true");
+        if let Some(block) = BlockSound::of(name) {
+            let (mut sound, how) = block.placed();
+            if short(name) == DRIED_GHAST {
+                let own = if is_wet { PLACED_IN_WATER } else { &sound };
+                let loud = [block.volume, block.pitch];
+                self.play_sound_to_others(SoundSource::Blocks, block_centre(pos), own, loud, None);
+                SILENCE.clone_into(&mut sound);
+            }
             self.play_sound_to_others(
                 SoundSource::Blocks,
                 block_centre(pos),
@@ -237,10 +274,7 @@ impl Game {
 
     /// Lets others hear somebody land at `at` and lose `damage`.
     pub(super) fn play_landing(&mut self, who: Faller, at: [f64; 3], damage: f32) {
-        let but = match who {
-            Faller::Player(id) => Some(id),
-            _ => None,
-        };
+        let but = who.player();
         let source = who.source();
         self.play_sound_to_others(source, at, who.sound(damage), [1.0; 2], but);
         let [x, below, z] = under_feet(at);

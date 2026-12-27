@@ -126,7 +126,7 @@ impl Game {
         let shooter = Shooter {
             entity_id: player.entity_id,
             uuid: player.profile.uuid,
-            name: player.profile.name.clone(),
+            who: player.blamed(),
             is_player: true,
         };
         let direction = look(player.yaw, player.pitch);

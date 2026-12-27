@@ -41,7 +41,7 @@ impl Cuboid {
     };
 
     /// A box from its corners in parts of a block.
-    fn new(from: [f64; 3], to: [f64; 3]) -> Self {
+    pub(in crate::server::game) fn new(from: [f64; 3], to: [f64; 3]) -> Self {
         Self {
             from: from.map(|part| part / PARTS),
             to: to.map(|part| part / PARTS),

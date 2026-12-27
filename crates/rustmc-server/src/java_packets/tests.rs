@@ -527,6 +527,42 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:player_combat_end",
+            play::clientbound::PLAYER_COMBAT_END,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:player_combat_enter",
+            play::clientbound::PLAYER_COMBAT_ENTER,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:initialize_border",
+            play::clientbound::INITIALIZE_BORDER,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:post_effects",
+            play::clientbound::POST_EFFECTS,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:ticking_state",
+            play::clientbound::TICKING_STATE,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:ticking_step",
+            play::clientbound::TICKING_STEP,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:change_difficulty",
             play::clientbound::CHANGE_DIFFICULTY,
         ),

@@ -75,6 +75,30 @@ fn angle(degrees: f32) -> u8 {
     angle_to_byte(f64::from(degrees))
 }
 
+/// A short move of something that does not turn, by so many parts of a block in so many
+/// ticks; `None` for one that is too long to be told like that.
+pub(in crate::server::game) fn step_packet(
+    entity_id: i32,
+    way: [i64; 3],
+    ticks: u32,
+    on_ground: bool,
+) -> Option<Packet> {
+    let [Ok(x), Ok(y), Ok(z)] = way.map(i16::try_from) else {
+        return None;
+    };
+    let mut body = Vec::with_capacity(16);
+    put_varint(entity_id as u32, &mut body);
+    put_varint(1 << STEPS_SHIFT | u32::from(on_ground), &mut body);
+    put_varint(ticks, &mut body);
+    for part in [x, y, z] {
+        body.extend(part.to_be_bytes());
+    }
+    Some(Packet {
+        id: clientbound::MOVE_ENTITY_POS,
+        body,
+    })
+}
+
 impl Told {
     pub fn new(pose: &Pose, tick: u64) -> Self {
         Self {

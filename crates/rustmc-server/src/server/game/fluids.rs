@@ -50,17 +50,20 @@ use std::sync::Arc;
 mod buckets;
 
 use super::Game;
+use super::harm::EVENT_BLOCK_BREAKS;
 use super::ticks::{LAVA_OVERWORLD_TICK_DELAY, NORMAL_PRIORITY, WATER_TICK_DELAY};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::pack_block_position;
 use crate::net::framing::Packet;
-use crate::server::connection::Outgoing;
-use crate::server::world::view::chunk_of;
+use crate::server::connection::{ConnectionId, Outgoing};
 use crate::vanilla::feature::BlockTags;
 
 /// World Event id for lava extinguishing into obsidian, cobblestone or stone
 /// (plays the fizz sound and spawns smoke particles on the client).
 pub const LEVEL_EVENT_LAVA_FIZZ: i32 = 1501;
+
+/// How far from a block its World Events are told.
+const LEVEL_EVENT_RANGE: f64 = 64.0;
 
 /// Horizontal drop-off in fluid amount per block for water and Overworld lava.
 const WATER_DROP_OFF: u8 = 1;
@@ -450,7 +453,7 @@ pub(super) fn level_event_packet(
 }
 
 impl Game {
-    /// Broadcasts a World Event to every player who has `pos`'s chunk.
+    /// Broadcasts a World Event to every player near `pos`.
     pub(super) fn broadcast_level_event(
         &self,
         event: i32,
@@ -458,15 +461,39 @@ impl Game {
         data: i32,
         disable_relative_volume: bool,
     ) {
-        let chunk = chunk_of(f64::from(pos.0), f64::from(pos.2));
+        self.tell_level_event((event, data), pos, disable_relative_volume, None);
+    }
+
+    /// Shows how the block `state` breaks at `pos`, to all but the player who mined it: their
+    /// client shows that by itself. Fire goes out without this.
+    pub(super) fn show_breaking(
+        &self,
+        (pos, state): ((i32, i32, i32), u32),
+        except: Option<ConnectionId>,
+    ) {
+        if !self.is_fire(state) {
+            self.tell_level_event((EVENT_BLOCK_BREAKS, state as i32), pos, false, except);
+        }
+    }
+
+    fn tell_level_event(
+        &self,
+        (event, data): (i32, i32),
+        pos: (i32, i32, i32),
+        disable_relative_volume: bool,
+        except: Option<ConnectionId>,
+    ) {
+        // Measured to the corner of the block, as the official server does.
+        let corner = [pos.0, pos.1, pos.2].map(f64::from);
         let packet = Arc::new(level_event_packet(
             event,
             pos,
             data,
             disable_relative_volume,
         ));
-        for player in self.players.values() {
-            if player.view.has_sent(chunk) {
+        for (&id, player) in &self.players {
+            let away = (0..3).map(|axis| (player.position[axis] - corner[axis]).powi(2));
+            if Some(id) != except && away.sum::<f64>() < LEVEL_EVENT_RANGE.powi(2) {
                 player.handle.send(Outgoing::Shared(Arc::clone(&packet)));
             }
         }

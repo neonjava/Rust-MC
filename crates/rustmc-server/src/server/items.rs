@@ -155,10 +155,13 @@ pub enum OnConsume {
     },
     Take(EffectKind),
     TakeAll,
+    /// Teleports to somewhere around, at most so far away along each axis.
+    Teleport(f64),
+    Play(String),
 }
 
 impl OnConsume {
-    /// `None` for what RustMC cannot do yet (teleporting and sounds).
+    /// `None` for what RustMC does not know.
     fn parse(entry: &serde_json::Value) -> Option<Self> {
         match entry.get("type")?.as_str()? {
             "minecraft:apply_effects" => Some(Self::Give {
@@ -177,6 +180,13 @@ impl OnConsume {
                 EffectKind::named(entry.get("effects")?.as_str()?).map(Self::Take)
             }
             "minecraft:clear_all_effects" => Some(Self::TakeAll),
+            "minecraft:teleport_randomly" => {
+                /// How wide the room is without a `diameter`.
+                const WIDE: f64 = 16.0;
+                let wide = entry.get("diameter").and_then(serde_json::Value::as_f64);
+                Some(Self::Teleport(wide.unwrap_or(WIDE) / 2.0))
+            }
+            "minecraft:play_sound" => Some(Self::Play(entry.get("sound")?.as_str()?.to_owned())),
             _ => None,
         }
     }
@@ -270,6 +280,8 @@ struct Item {
     /// Whether hits wear it when it is worn.
     wears_when_hit: bool,
     use_remainder: Option<String>,
+    /// Ticks until it can be used again.
+    use_cooldown: u64,
     /// The burn time and speed providers of `minecraft:cooking_fuel`.
     cooking_fuel: Option<(String, String)>,
     attack_animation: SwingAnimation,
@@ -293,6 +305,7 @@ impl Item {
             wear_of_blow: 0,
             wears_when_hit: true,
             use_remainder: None,
+            use_cooldown: 0,
             cooking_fuel: None,
             attack_animation: SwingAnimation::DEFAULT,
             interact_animation: SwingAnimation::DEFAULT,
@@ -388,6 +401,11 @@ impl ItemTable {
     /// Whether hits wear `item` when somebody has it on.
     pub fn wears_when_hit(&self, item: &str) -> bool {
         self.lookup(item).is_some_and(|item| item.wears_when_hit)
+    }
+
+    /// Ticks until somebody who used `item` can use it again (`minecraft:use_cooldown`).
+    pub fn use_cooldown(&self, item: &str) -> u64 {
+        self.lookup(item).map_or(0, |item| item.use_cooldown)
     }
 
     /// The item left behind when consuming `item` (`minecraft:use_remainder`),
@@ -709,6 +727,9 @@ fn parse_item(text: &str) -> Result<Item, &'static str> {
         .and_then(|r| r.get("id"))
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned);
+    let use_cooldown = components
+        .get("minecraft:use_cooldown")
+        .map_or(0, |cooldown| ticks(cooldown, "seconds"));
     let cooking_fuel = components.get("minecraft:cooking_fuel").and_then(|fuel| {
         let provider = |key| fuel.get(key)?.as_str().map(str::to_owned);
         Some((provider("burn_time")?, provider("speed_multiplier")?))
@@ -729,6 +750,7 @@ fn parse_item(text: &str) -> Result<Item, &'static str> {
         wear_of_blow,
         wears_when_hit,
         use_remainder,
+        use_cooldown,
         cooking_fuel,
         attack_animation,
         interact_animation,
@@ -859,7 +881,10 @@ mod tests {
                     {"id":"minecraft:not_there","duration":5}]},
                 {"type":"minecraft:remove_effects","effects":"minecraft:poison"},
                 {"type":"minecraft:clear_all_effects"},
-                {"type":"minecraft:teleport_randomly"}]},
+                {"type":"minecraft:teleport_randomly"},
+                {"type":"minecraft:play_sound","sound":"minecraft:a"},
+                {"type":"minecraft:not_there"}]},
+            "minecraft:use_cooldown":{"seconds":1.0},
             "minecraft:attribute_modifiers":[
                 {"type":"minecraft:armor","amount":8.0,"id":"minecraft:armor.chestplate",
                  "operation":"add_value","slot":"chest"},
@@ -873,6 +898,7 @@ mod tests {
             left: Some(1200),
             look: Look::FULL,
         };
+        assert_eq!(item.use_cooldown, 20);
         assert_eq!(
             item.consumable.expect("consumable").on_consume,
             [
@@ -882,6 +908,8 @@ mod tests {
                 },
                 OnConsume::Take(EffectKind::Poison),
                 OnConsume::TakeAll,
+                OnConsume::Teleport(8.0),
+                OnConsume::Play("minecraft:a".to_owned()),
             ]
         );
         let [armor] = &item.modifiers[..] else {

@@ -754,6 +754,21 @@ impl ItemStack {
         self.count
     }
 
+    /// Whether `other` is the same kind of item, whatever their counts.
+    pub fn is_like(&self, other: &Self) -> bool {
+        self.item == other.item && self.components == other.components
+    }
+
+    /// Puts `more` onto the stack, if there is room for all of them.
+    pub fn grow(&mut self, more: u16) -> bool {
+        let count = self.count.saturating_add(more);
+        let fits = count <= self.max_stack;
+        if fits {
+            self.count = count;
+        }
+        fits
+    }
+
     /// Returns the maximum stack size for this stack.
     pub fn max_stack(&self) -> u16 {
         self.max_stack

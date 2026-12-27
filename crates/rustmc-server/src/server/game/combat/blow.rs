@@ -12,8 +12,9 @@
 
 use super::super::animals::decode_attack;
 use super::super::attributes::Attribute;
+use super::super::dying::{Cause, How, Who};
 use super::super::harm::Striker;
-use super::super::health::{Cause, takes_damage};
+use super::super::health::takes_damage;
 use super::super::mobs::knocked;
 use super::super::mobs::{Foe, FoeBody};
 use super::super::particles::{Puff, particles_packet};
@@ -186,7 +187,7 @@ impl Game {
             return;
         };
         player.struck_at = now;
-        let (at, name) = (player.position, player.profile.name.clone());
+        let (at, who) = (player.position, player.blamed());
         let striker = Striker::player(player.entity_id, at);
         let forward = ahead(player.yaw);
         if swing.rams {
@@ -205,7 +206,7 @@ impl Game {
                         swing.damage,
                         striker,
                         push,
-                        Cause::Player(name.clone()),
+                        Cause::By(How::Blow, who.clone()),
                     )
             }
         };
@@ -224,7 +225,7 @@ impl Game {
             self.play_blow(at, "crit");
             self.show_critical(entity_id);
         } else if swing.sweeps {
-            self.sweep(id, target, (striker, name), swing.charge);
+            self.sweep(id, target, (striker, who), swing.charge);
         } else {
             let is_strong = swing.charge > STRONG;
             self.play_blow(at, if is_strong { "strong" } else { "weak" });
@@ -256,7 +257,7 @@ impl Game {
         &mut self,
         id: ConnectionId,
         (_, struck, room): (i32, Foe, FoeBody),
-        (striker, name): (Striker, String),
+        (striker, who): (Striker, Who),
         charge: f32,
     ) {
         self.play_blow(striker.from, "sweep");
@@ -299,7 +300,7 @@ impl Game {
                             damage,
                             striker,
                             push,
-                            Cause::Player(name.clone()),
+                            Cause::By(How::Blow, who.clone()),
                         )
                 }
             };

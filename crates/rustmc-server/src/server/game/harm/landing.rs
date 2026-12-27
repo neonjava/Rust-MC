@@ -252,6 +252,7 @@ impl Game {
         }
         if hurts && let Some((damage, hazard)) = distance.and_then(|d| ground.damage(d, safe)) {
             self.play_landing(Faller::Player(id), to, damage);
+            self.note_fall(id, distance.unwrap_or_default());
             self.hurt_by_world(id, damage, hazard);
         }
     }

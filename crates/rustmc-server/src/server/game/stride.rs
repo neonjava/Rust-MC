@@ -20,6 +20,7 @@ use super::Game;
 use super::fluids::FluidKind;
 use super::movement::room::{Blocks, Room, walls_in};
 use super::movement::{STEP, WorldBlocks};
+use super::splashes::Dip;
 pub(super) use wet::{Wet, way_to_swim};
 
 /// Blocks per tick that a falling mob gains, and the share it keeps.
@@ -229,16 +230,26 @@ impl Game {
         fluid.is_some_and(|fluid| fluid.kind == FluidKind::Water)
     }
 
-    /// Moves a mob on by one tick among the blocks of the world.
+    /// Moves a mob on by one tick among the blocks of the world. Returns whether it stands
+    /// before a wall, and what water did with it.
     pub(super) fn stride_in_world(
         &mut self,
         stance: &mut Stance,
         legs: Legs,
         way: [f64; 2],
         knocked: bool,
-    ) -> bool {
-        let wet = self.wet_at(stance.position, legs);
-        stride(stance, legs, way, knocked, wet, &mut self.walls())
+    ) -> (bool, Dip) {
+        let (before, wet) = (stance.position, self.wet_at(stance.position, legs));
+        let is_blocked = stride(stance, legs, way, knocked, wet, &mut self.walls());
+        let after = stance.position;
+        let was_in = wet.is_some_and(|wet| wet.kind == FluidKind::Water);
+        let is_in = after != before && self.reaches_water(after, legs) || was_in;
+        let dip = Dip {
+            speed: std::array::from_fn(|axis| after[axis] - before[axis]),
+            is_in,
+            enters: is_in && !was_in,
+        };
+        (is_blocked, dip)
     }
 
     /// The blocks of the world as mobs run into them.
