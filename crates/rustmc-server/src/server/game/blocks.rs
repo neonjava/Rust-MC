@@ -27,8 +27,7 @@ use super::chat::system_message;
 use super::chests::is_container_block;
 pub use super::reach::within_reach;
 use super::use_block::split_state;
-use super::{Game, Player};
-use crate::chunk_adapter::StateKind;
+use super::{Game, Player, resting_height};
 use crate::discovery_java::actions::{
     PlayerActionStatus, decode_player_action, decode_use_item_on,
 };
@@ -313,13 +312,9 @@ impl Game {
             }
             return Ok(());
         }
-        // A real client only clicks an existing block.
-        let clicked = self
-            .store
-            .block(action.pos.0, action.pos.1, action.pos.2)
-            .is_some_and(|current| self.source.tables.kind(current) != Some(StateKind::Air));
+        // A click on air counts too: somebody may just have broken the block there. The new one
+        // takes its place.
         let can_place = matches!(player.game_mode, GameMode::Survival | GameMode::Creative)
-            && clicked
             && within_reach(
                 player.position,
                 player.sneaking,
@@ -363,6 +358,7 @@ impl Game {
                         self.store.block(pos.0, pos.1, pos.2).is_some()
                             && !self.is_dazzled(pos, state)
                             && (state == air
+                                || !self.fills_room(state)
                                 || !self
                                     .players
                                     .values()
@@ -579,6 +575,14 @@ impl Game {
                 self.drop_loot_of_fallen_block(at, state);
             }
         }
+    }
+
+    /// Whether nobody can stand where `state` is. Torches, rails and the like go into the cell
+    /// of a player as well.
+    fn fills_room(&self, state: u32) -> bool {
+        let key = self.source.tables.state_name(state);
+        let height = key.and_then(|key| resting_height(key, &self.block_tags));
+        height.is_some_and(|height| height > 0.0)
     }
 
     /// Whether `state` is a mushroom in light that is too strong for it.

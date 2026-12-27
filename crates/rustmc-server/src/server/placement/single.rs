@@ -7,8 +7,7 @@
 //! trig matching Java 26.3 diagonal tie-breaking), 16-way standing rotation,
 //! standing/wall variant switching, single-block support checks, and all
 //! Part 1 state properties.
-//! TODO: snow layer stacking, candle/pickle/petal stacking, hanging-sign
-//! `attached` under narrow ceilings, and redstone wire neighbour shapes.
+//! TODO: hanging-sign `attached` under narrow ceilings.
 //!
 //! Sources: measured against the official 26.3 server (docs/PROVENANCE.md,
 //! block placement); official 26.3 `reports/blocks.json` and
@@ -16,12 +15,16 @@
 
 use std::collections::BTreeMap;
 
+use super::surfaces::{Grip, holds};
 use super::{
     Face, PlacementRequest, accepts_property_value, is_replaceable, is_slab, is_water_source,
     parse_state_key,
 };
 use crate::chunk_adapter::RegistryTables;
 use crate::vanilla::feature::BlockTags;
+
+/// The age of a propagule that is ready to grow into a tree.
+const GROWN_PROPAGULE: &str = "4";
 
 /// Horizontal compass direction the player is looking towards (away from the player).
 ///
@@ -62,7 +65,19 @@ pub fn looking_directions(yaw: f32, pitch: f32) -> [Face; 6] {
         (sin_yaw * cos_pitch, Face::East, Face::West),
         (-sin_pitch, Face::Up, Face::Down),
     ];
-    parts.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+    // Who looks level along an axis looks to neither of the others; up and down come first then.
+    let size = |length: f32| {
+        if length.abs() < NO_LENGTH {
+            0.0
+        } else {
+            length.abs()
+        }
+    };
+    parts.sort_by(|a, b| {
+        let is_height = |part: &(f32, Face, Face)| size(part.0) == 0.0 && part.1 == Face::Up;
+        let by_size = size(b.0).total_cmp(&size(a.0));
+        by_size.then_with(|| is_height(b).cmp(&is_height(a)))
+    });
     let ahead = parts.map(
         |(length, forwards, backwards)| {
             if length > 0.0 { forwards } else { backwards }
@@ -79,6 +94,10 @@ pub fn looking_directions(yaw: f32, pitch: f32) -> [Face; 6] {
     ]
 }
 
+/// More than one step of the table of sines, which is what may remain of a side that the
+/// player does not look to.
+const NO_LENGTH: f32 = 1e-4;
+
 /// The axis direction closest to where the player looks.
 pub fn nearest_looking_direction(yaw: f32, pitch: f32) -> Face {
     looking_directions(yaw, pitch)[0]
@@ -91,6 +110,10 @@ pub(super) fn looks_for_support(block: &str, tags: &BlockTags) -> bool {
         || block.ends_with("lantern")
         || block.ends_with("_sign") && !block.ends_with("_hanging_sign")
         || block.ends_with("_banner")
+        || block.ends_with("_head")
+        || block.ends_with("_skull")
+        || block.ends_with("_coral_fan")
+        || block == "minecraft:shelf_mushroom"
         || matches!(
             block,
             "minecraft:lever" | "minecraft:ladder" | "minecraft:tripwire_hook" | "minecraft:cocoa"
@@ -177,10 +200,11 @@ pub(super) fn resolve_wall_variant(
         };
     }
     if base_block.ends_with("_skull") || base_block.ends_with("_head") {
-        return if face.is_horizontal() {
-            Some((wall, true))
-        } else {
-            Some((base_block.to_owned(), false))
+        return match face {
+            // Below a block they stand in the air only if there is no wall beside them.
+            Face::Down => None,
+            Face::Up => Some((base_block.to_owned(), false)),
+            _ => Some((wall, true)),
         };
     }
     match face {
@@ -219,8 +243,16 @@ pub(super) fn has_required_support(
     if is_wall_variant {
         return face.is_horizontal();
     }
+    if tags.contains("minecraft:candles", block) {
+        // They stay in the air, but nobody can put them there.
+        return below_key.is_some_and(|key| holds(key, Face::Up, Grip::Middle, tags));
+    }
     match block {
-        "minecraft:ladder" | "minecraft:tripwire_hook" | "minecraft:cocoa" => face.is_horizontal(),
+        "minecraft:ladder"
+        | "minecraft:tripwire_hook"
+        | "minecraft:cocoa"
+        | "minecraft:shelf_mushroom" => face.is_horizontal(),
+        "minecraft:kelp" | "minecraft:seagrass" => is_water_source(target_key),
         "minecraft:small_dripleaf" => below_block.is_some_and(|name| {
             tags.contains("minecraft:small_dripleaf_placeable", name)
                 || matches!(name, "minecraft:clay" | "minecraft:moss_block")
@@ -242,13 +274,6 @@ pub(super) fn has_required_support(
                 )
         }),
         "minecraft:leaf_litter" => is_support(below_key, tags),
-        "minecraft:big_dripleaf" => below_block.is_some_and(|name| {
-            tags.contains("minecraft:big_dripleaf_placeable", name)
-                || matches!(
-                    name,
-                    "minecraft:clay" | "minecraft:moss_block" | "minecraft:grass_block"
-                )
-        }),
         _ => true,
     }
 }
@@ -284,6 +309,21 @@ pub(super) fn apply_single_block_properties(
 
     if props.contains_key("axis") && accepts_property_value(tables, block, props, "axis", "y") {
         props.insert("axis".to_owned(), request.face.axis().to_owned());
+    }
+
+    if tags.contains("minecraft:rails", block) {
+        let runs_along_x = horizontal.axis() == "x";
+        let shape = if runs_along_x {
+            "east_west"
+        } else {
+            "north_south"
+        };
+        props.insert("shape".to_owned(), shape.to_owned());
+    }
+
+    // The item is a grown one.
+    if block == "minecraft:mangrove_propagule" {
+        props.insert("age".to_owned(), GROWN_PROPAGULE.to_owned());
     }
 
     // Leaves a player places never decay.
@@ -431,7 +471,12 @@ fn choose_facing(
         return wall_hanging_sign_facing(request.face, request.yaw);
     }
 
-    if is_wall_variant || matches!(block, "minecraft:ladder" | "minecraft:tripwire_hook") {
+    if is_wall_variant
+        || matches!(
+            block,
+            "minecraft:ladder" | "minecraft:tripwire_hook" | "minecraft:shelf_mushroom"
+        )
+    {
         return request.face.is_horizontal().then_some(request.face);
     }
 

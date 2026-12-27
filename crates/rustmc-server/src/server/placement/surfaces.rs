@@ -71,6 +71,17 @@ pub fn holds_snow(state_key: &str, tags: &BlockTags) -> bool {
             || holds(state_key, Face::Up, Grip::Whole, tags))
 }
 
+/// Whether the block `name` is ground that turns to dirt under what [`presses`] it.
+pub fn is_soft_ground(name: &str) -> bool {
+    matches!(name, "minecraft:dirt_path" | "minecraft:farmland")
+}
+
+/// Whether `state_key` presses soft ground below it. Fence gates leave room for feet.
+pub fn presses(state_key: &str, tags: &BlockTags) -> bool {
+    let (block, _) = parse_state_key(state_key);
+    is_solid(state_key, tags) && !tags.contains("minecraft:fence_gates", block)
+}
+
 /// Whether `state_key` is solid enough for a sign or banner: anything but
 /// air, fluids, plants and the small things that are fixed to other blocks.
 pub fn is_solid(state_key: &str, tags: &BlockTags) -> bool {

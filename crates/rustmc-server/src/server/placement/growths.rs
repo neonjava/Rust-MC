@@ -5,9 +5,8 @@
 //! Done: vines, lichen and the other growths that cover several sides of their cell and lose
 //! them one by one; dripstone and spikes, chorus, scaffolding, mushrooms, corals, water
 //! plants, lily pads, dripleaves, amethyst, bells, cakes and hanging signs.
-//! TODO: scaffolding does not count its distance anew, and falling scaffolding and dripstone
-//! drop at once instead of falling as a block; a bell between two walls does not turn into
-//! one on a single wall.
+//! TODO: falling scaffolding and dripstone drop at once instead of falling as a block; a bell
+//! between two walls does not turn into one on a single wall.
 //! Sources: 500,000 pairs of blocks measured on the official Java 26.3 server
 //! (docs/provenance/block-support.md); the official block tags.
 
@@ -23,7 +22,7 @@ use crate::vanilla::feature::BlockTags;
 type Props<'a> = BTreeMap<&'a str, &'a str>;
 
 /// The sides of its cell that a growth can cover, by the name of the property.
-const COVERED: [(&str, Face); 6] = [
+pub(super) const COVERED: [(&str, Face); 6] = [
     ("down", Face::Down),
     ("up", Face::Up),
     ("north", Face::North),
@@ -60,11 +59,11 @@ pub(super) struct Around<'a, F> {
 
 impl<'a, F: Fn(BlockPos) -> Option<u32>> Around<'a, F> {
     /// The state at `pos`, if its chunk is loaded.
-    fn state(&self, pos: BlockPos) -> Option<&'a str> {
+    pub(super) fn state(&self, pos: BlockPos) -> Option<&'a str> {
         self.tables.state_name((self.block_at)(pos)?)
     }
 
-    fn next(&self, side: Face) -> Option<&'a str> {
+    pub(super) fn next(&self, side: Face) -> Option<&'a str> {
         self.state(side.step(self.pos))
     }
 
@@ -108,7 +107,7 @@ impl<'a, F: Fn(BlockPos) -> Option<u32>> Around<'a, F> {
         }
     }
 
-    fn keeps(&self, growth: &str, name: &str, side: Face) -> bool {
+    pub(super) fn keeps(&self, growth: &str, name: &str, side: Face) -> bool {
         if growth == "vine" {
             self.keeps_vine(name, side)
         } else {
@@ -184,7 +183,7 @@ impl<'a, F: Fn(BlockPos) -> Option<u32>> Around<'a, F> {
 }
 
 /// The name of a state without `minecraft:` and properties.
-fn short(key: &str) -> &str {
+pub(super) fn short(key: &str) -> &str {
     let block = parse_state_key(key).0;
     block.strip_prefix("minecraft:").unwrap_or(block)
 }
@@ -228,7 +227,7 @@ pub(super) fn holds_growth<F: Fn(BlockPos) -> Option<u32>>(
         "chorus_flower" => around.holds_chorus_flower(),
         "scaffolding" => around.holds_scaffolding(),
         "brown_mushroom" | "red_mushroom" => {
-            around.is(down, |key| is_dark_ground(key, around.tags))
+            around.is(down, |key| is_opaque(key, around.tags))
                 || around.is_tagged(down, "minecraft:overrides_mushroom_light_requirement")
         }
         "seagrass" => whole(down) && !around.is_tagged(down, "minecraft:cannot_support_seagrass"),
@@ -278,7 +277,7 @@ pub(super) fn holds_growth<F: Fn(BlockPos) -> Option<u32>>(
 }
 
 /// Whether a growth covers sides of its cell and can lose them one by one.
-fn is_cover(name: &str) -> bool {
+pub(super) fn is_cover(name: &str) -> bool {
     matches!(name, "vine" | "glow_lichen" | "sculk_vein" | "resin_clump")
 }
 
@@ -320,8 +319,9 @@ pub fn needs_dark(state_key: &str, below: Option<&str>, tags: &BlockTags) -> boo
         })
 }
 
-/// Whether mushrooms grow on `key` where it is dark: on whole blocks that let no light through.
-fn is_dark_ground(key: &str, tags: &BlockTags) -> bool {
+/// Whether `key` is a whole block that lets no light through. Mushrooms grow on those where it
+/// is dark.
+pub(super) fn is_opaque(key: &str, tags: &BlockTags) -> bool {
     let (block, props) = parse_state_key(key);
     let name = short(key);
     let is_clear = tags.contains("minecraft:impermeable", block)

@@ -338,6 +338,8 @@ pub fn block_tick_for_state(state_name: &str) -> Option<(&str, u64)> {
         "minecraft:sand"
         | "minecraft:red_sand"
         | "minecraft:gravel"
+        | "minecraft:suspicious_sand"
+        | "minecraft:suspicious_gravel"
         | "minecraft:anvil"
         | "minecraft:chipped_anvil"
         | "minecraft:damaged_anvil" => Some((base, FALLING_BLOCK_DELAY)),
@@ -451,6 +453,7 @@ impl Game {
         self.reshape_neighbours(pos);
         self.mend_plants(pos);
         self.cover_ground(pos);
+        self.press_ground(pos);
         self.mend_fire(pos);
         for (dx, dy, dz) in NEIGHBORS {
             self.mend_fire((pos.0 + dx, pos.1 + dy, pos.2 + dz));
@@ -520,6 +523,8 @@ impl Game {
             .contains("minecraft:leaves", &scheduled.target)
         {
             self.measure_leaves(scheduled.pos);
+        } else if crate::server::placement::surfaces::is_soft_ground(&scheduled.target) {
+            self.pack_ground(scheduled.pos);
         } else if super::lightning::is_rod(&scheduled.target) {
             self.tick_rod(scheduled.pos);
         } else {

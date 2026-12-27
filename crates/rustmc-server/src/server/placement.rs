@@ -22,9 +22,11 @@
 //! - Connections: fences, walls, panes, bars, fence gates and stair corners
 //!   take the shape their neighbours give them (`connect`).
 //!
-//! TODO: snow layer, candle, pickle and petal stacking; hanging-sign `attached` under
-//! narrow supports; and redstone wire shapes. What holds attached blocks, and
-//! which kinds still miss it, is in `support`.
+//! - Piles of candles, petals and the like and growths with several sides (`stacked`),
+//!   rails (`rails`), dust (`dust`), and plants and dripstone that join (`joined`).
+//!
+//! TODO: hanging-sign `attached` under narrow supports. What holds attached blocks is in
+//! `support`.
 //!
 //! Sources: measured against the official 26.3 server (docs/PROVENANCE.md,
 //! block placement); official 26.3 `reports/blocks.json`, block tags and loot
@@ -34,8 +36,13 @@
 mod chest;
 mod connect;
 pub(super) mod double;
+mod dust;
 pub mod growths;
+mod joined;
+mod notes;
+mod rails;
 mod single;
+mod stacked;
 pub mod support;
 pub mod surfaces;
 
@@ -362,9 +369,26 @@ pub fn plan(
     tags: &BlockTags,
     block_at: impl Fn(BlockPos) -> Option<u32>,
 ) -> Option<Vec<(BlockPos, u32)>> {
+    let is_scaffolding = |at| {
+        let key = block_at(at).and_then(|state| tables.state_name(state));
+        key.is_some_and(|key| growths::short(key) == "scaffolding")
+    };
+    let carried = (request.item == "minecraft:scaffolding")
+        .then(|| stacked::carry_scaffolding(request, is_scaffolding))
+        .flatten();
+    let request = carried.as_ref().unwrap_or(request);
     let clicked_state = block_at(request.clicked_pos)?;
     let clicked_key = tables.state_name(clicked_state)?;
     let (clicked_block, clicked_props) = parse_state_key(clicked_key);
+
+    let one_more = |key: &str| stacked::one_more(key, request.item, request.sneaking, tables, tags);
+    let is_snow = |key: &str| growths::short(key) == "snow";
+    // Snow grows only by clicks on its top.
+    if (request.face == Face::Up || !is_snow(clicked_key))
+        && let Some(state) = one_more(clicked_key)
+    {
+        return Some(vec![(request.clicked_pos, state)]);
+    }
 
     // Check same-slab double-slab merge when clicking directly on an existing half-slab.
     if let Some(base_block) = item_to_base_block(request.item, None, tables)
@@ -390,7 +414,9 @@ pub fn plan(
         }
     }
 
-    let replacing_clicked = is_replaceable(clicked_key, tags);
+    let grows_on = clicked_block == request.item && stacked::has_free_side(clicked_key);
+    let is_same = item_to_base_block(request.item, None, tables).as_deref() == Some(clicked_block);
+    let replacing_clicked = grows_on || is_replaceable(clicked_key, tags) && !is_same;
     let target_pos = if replacing_clicked {
         request.clicked_pos
     } else {
@@ -404,7 +430,12 @@ pub fn plan(
     let below_block = below_key.map(|k| parse_state_key(k).0);
     let above_key = block_at(Face::Up.step(target_pos)).and_then(|id| tables.state_name(id));
 
-    let base_block = item_to_base_block(request.item, below_block, tables)?;
+    let mut base_block = item_to_base_block(request.item, below_block, tables)?;
+    if surfaces::is_soft_ground(&base_block)
+        && above_key.is_some_and(|key| surfaces::presses(key, tags))
+    {
+        base_block = "minecraft:dirt".to_owned();
+    }
     let base_props = default_properties(tables, &base_block)?;
 
     // Check same-slab merge when clicking a neighbour block into an existing half-slab.
@@ -422,17 +453,60 @@ pub fn plan(
         return Some(vec![(target_pos, id)]);
     }
 
-    if !is_replaceable(target_key, tags) {
+    if let Some(state) = one_more(target_key).filter(|_| !replacing_clicked) {
+        return Some(vec![(target_pos, state)]);
+    }
+
+    let around = growths::Around {
+        pos: target_pos,
+        tables,
+        tags,
+        block_at: &block_at,
+    };
+    let is_cover = growths::is_cover(growths::short(&base_block));
+    let covers_more = target_block == base_block && stacked::has_free_side(target_key);
+    if is_cover && (covers_more || is_replaceable(target_key, tags)) {
+        let state =
+            stacked::cover_side(&base_block, target_key, replacing_clicked, request, &around)?;
+        let mut edits = vec![(target_pos, state)];
+        double::append_replaced_partners(&mut edits, tables, &block_at);
+        return Some(edits);
+    }
+
+    // Nothing replaces more of itself.
+    if !is_replaceable(target_key, tags) || target_block == base_block {
         return None;
+    }
+
+    if joined::is_spike(growths::short(&base_block)) {
+        let stays = |state: &u32| {
+            let key = tables.state_name(*state);
+            key.is_some_and(|key| support::stays(key, target_pos, tables, tags, &block_at))
+        };
+        let spikes = stacked::spikes(&base_block, target_key, request, &around);
+        let state = spikes.into_iter().flatten().find(stays)?;
+        let mut edits = vec![(target_pos, state)];
+        double::append_replaced_partners(&mut edits, tables, &block_at);
+        return Some(edits);
     }
 
     // A torch, button or ladder that does not hold on the clicked block looks
     // for another one around its cell.
+    let clicked_face = request.face;
     let on_face = |face: Face| {
         let request = &PlacementRequest { face, ..*request };
         let (placed_block, is_wall_variant) =
             single::resolve_wall_variant(&base_block, request.face, tables)?;
         let mut props = default_properties(tables, &placed_block)?;
+        // A head goes to a wall that was not clicked only if it is one.
+        let is_head = placed_block.ends_with("_wall_head") || placed_block.ends_with("_wall_skull");
+        if is_head && face != clicked_face {
+            let behind = block_at(face.opposite().step(target_pos));
+            let behind = behind.and_then(|state| tables.state_name(state))?;
+            if !surfaces::is_solid(behind, tags) {
+                return None;
+            }
+        }
 
         if !single::has_required_support(
             &placed_block,
@@ -474,9 +548,22 @@ pub fn plan(
                 &block_at,
             )?
         } else {
+            // A rod on the tip of another one points back at it.
+            if base_block == "minecraft:end_rod"
+                && clicked_block == base_block
+                && clicked_props.get("facing") == Some(&request.face.as_str())
+            {
+                let back = request.face.opposite().as_str();
+                props.insert("facing".to_owned(), back.to_owned());
+            }
             let state_id = lookup_state(tables, &placed_block, &props)?;
-            let shaped = connect::recompute_placed(target_pos, state_id, tables, tags, &block_at);
-            vec![(target_pos, shaped)]
+            if tags.contains("minecraft:rails", &placed_block) {
+                rails::join_rails(target_pos, state_id, tables, tags, &block_at)
+            } else {
+                let shaped =
+                    connect::recompute_placed(target_pos, state_id, tables, tags, &block_at);
+                vec![(target_pos, shaped)]
+            }
         };
 
         // Nothing is placed where it could not stay, seen with its other half.
@@ -508,11 +595,24 @@ pub fn plan(
     Some(edits)
 }
 
+/// The block `state` with the shape that fits the blocks around `pos`.
+pub fn shaped(
+    pos: BlockPos,
+    state: u32,
+    tables: &RegistryTables,
+    tags: &BlockTags,
+    block_at: &impl Fn(BlockPos) -> Option<u32>,
+) -> u32 {
+    connect::recompute_placed(pos, state, tables, tags, block_at)
+}
+
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_connect;
 #[cfg(test)]
 mod tests_double;
+#[cfg(test)]
+mod tests_shapes;
 #[cfg(test)]
 mod tests_support;

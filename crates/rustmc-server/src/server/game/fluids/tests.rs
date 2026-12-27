@@ -74,6 +74,27 @@ pub(in crate::server::game) fn minimal_tables() -> Arc<RegistryTables> {
     Arc::new(RegistryTables::from_provisioned(&json).expect("tables"))
 }
 
+/// The blocks of the flat world, and `names`.
+pub(in crate::server::game) fn tables_with(
+    names: impl IntoIterator<Item = String>,
+) -> Arc<RegistryTables> {
+    let mut states = crate::server::world::flat::state_ids();
+    for name in names {
+        let id = states.len() as u32;
+        states.insert(name, serde_json::json!(id));
+    }
+    let biomes = crate::server::world::flat::biome_ids();
+    let json = serde_json::json!({
+        "version": crate::chunk_adapter::SUPPORTED_VERSION,
+        "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
+        "block_state_count": states.len(),
+        "block_states": states,
+        "biome_count": biomes.len(),
+        "biomes": biomes,
+    });
+    Arc::new(RegistryTables::from_provisioned(&json.to_string()).expect("tables"))
+}
+
 pub(in crate::server::game) fn make_game(
     tables: Arc<RegistryTables>,
     block_tags: BlockTags,

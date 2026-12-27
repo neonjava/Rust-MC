@@ -13,6 +13,9 @@
 //! - Fields of mushrooms get as full as with this rule: once in 25 random
 //!   ticks one looks for a place near by, unless five already grow there.
 //!
+//! - Paths and farmland turn to dirt a tick after a solid block comes to stand on them,
+//!   but not under fence gates (docs/provenance/blocks.md).
+//!
 //! Done: everything above.
 //! TODO: nylium, and vines.
 
@@ -21,10 +24,12 @@ use super::kinds::LOST_LEAVES;
 use super::{Pos, down, number, up, value};
 use crate::server::game::Game;
 use crate::server::game::falling::split_state;
-use crate::server::game::ticks::NEIGHBORS;
-use crate::server::placement::surfaces::is_solid;
+use crate::server::game::ticks::{NEIGHBORS, NORMAL_PRIORITY};
+use crate::server::placement::surfaces::{is_soft_ground, is_solid, presses};
 use crate::worldgen::light::occlusion::{Dir, FULL_FACE};
 
+/// Ticks after which ground that is pressed down turns to dirt.
+const PRESSED_AFTER: u64 = 1;
 const TURF_TRIES: usize = 4;
 /// Light a block lets through less than this keeps the grass below it.
 const DARK: u8 = 15;
@@ -86,6 +91,29 @@ impl Game {
             let key = super::changed(key, &[("snowy", snowy)]);
             self.put(ground, &key);
         }
+    }
+
+    /// Lets a path or farmland under the changed block at `pos` turn to dirt soon, if that
+    /// block is one that presses it down.
+    pub(in crate::server::game) fn press_ground(&mut self, pos: Pos) {
+        let ground = down(pos);
+        if is_soft_ground(self.name_at(ground)) && self.is_pressed(ground) {
+            let name = self.name_at(ground).to_owned();
+            self.schedule_block_tick(ground, name, PRESSED_AFTER, NORMAL_PRIORITY);
+        }
+    }
+
+    /// Turns the path or farmland at `pos` to dirt if something still presses it down.
+    pub(in crate::server::game) fn pack_ground(&mut self, pos: Pos) {
+        if is_soft_ground(self.name_at(pos)) && self.is_pressed(pos) {
+            self.put(pos, "minecraft:dirt");
+        }
+    }
+
+    /// Whether something on `ground` presses it down.
+    fn is_pressed(&self, ground: Pos) -> bool {
+        let above = self.key_at(up(ground));
+        above.is_some_and(|key| presses(key, &self.block_tags))
     }
 
     pub(super) fn spread_turf(&mut self, pos: Pos, key: &str) {

@@ -51,6 +51,70 @@ resulting state name from Block Update packets.
     leaves `waterlogged=false`), and merging into a double slab clears
     `waterlogged`.
 
+## Blocks that look at what is beside them (28 December 2026)
+
+Two servers with the same flat ground, one player who clicks, and the blocks around the click
+read back afterwards:
+
+- Every item that places a block, clicked at a floor, a second time at the same place, at four
+  walls, a ceiling, and with four other views: 17,169 blocks compared, 41 differ. Those are ages
+  that are drawn by chance, signals of sensors, vaults and daylight detectors, the tops of pale
+  moss carpets, and `light`, which only operators change.
+- 1,808 rows of clicks one after the other: piles, sides, rails, dust, spikes, scaffolding,
+  stems, and a click with a stone, a flower and an empty hand at each block that reacts. What
+  differs is listed below.
+- 200 random layouts of 3 to 9 rails on uneven ground: 197 the same. The other three have
+  detector rails beside plain ones.
+- Dust beside each of 23,349 block states: all the same.
+- Note blocks above and below 1,273 blocks: the instrument of each.
+
+Rules that these clicks show:
+
+- **Piles.** Up to 4 candles, sea pickles, turtle eggs, petals and leaf litter, and 8 layers of
+  snow. A click at a neighbour leads into the pile as well. Who sneaks places beside it, except
+  for snow.
+- **Sides.** Vines, lichen, veins and resin take the next free side in the order in which the
+  player looks. Who looks level along an axis looks at the floor before the walls beside.
+- **Nothing replaces itself.** A flower on the same flower, or a plant that could give way, is
+  refused.
+- **Rails.** A new rail lies the way the player looks unless it joins one. Where three or four
+  meet, south comes before north and east before west. Rails beside it turn to it while they
+  have a free end. A rail climbs to one that lies a block higher only if it joins any at all.
+  Powered, detector and activator rails make no curve: a new one keeps its way, one that was
+  there runs east and west.
+- **Dust.** Alone it is a cross. It joins dust, and what gives or takes a signal; repeaters only
+  at their ends, observers only at their back. It climbs a solid block with dust on it, unless a
+  solid block lies on the lower one, and is shown as `up` only at a full side.
+- **Dripstone and sulfur spikes** hang for who looks up. From the tip back: tip, frustum,
+  middle, base. Two tips that meet merge, unless the player sneaks.
+- **Scaffolding** on scaffolding goes on top, or ahead for a click on the top. It reaches out 6
+  blocks.
+- **Dirt paths and farmland** turn to dirt a tick after a solid block comes to stand on them,
+  and at once if they are put under one. Fence gates do not count.
+- **Suspicious sand and gravel** fall and are gone when they land.
+- **Clicks on air** put the block where the click was.
+
+Clicks on blocks that react, by one player beside another:
+
+| Block | What happens |
+| --- | --- |
+| Repeater | delay 1 to 4 and back to 1, without a sound |
+| Comparator | mode; click at volume 0.3, pitch 0.55 for subtract and 0.5 for compare, for others only |
+| Daylight detector | `inverted`, power 0 |
+| Note block | note + 1 of 25; block event 0 0, sound of its instrument at volume 3 and pitch 2^((note - 12) / 12). A block on it keeps it silent, a head changes the sound. The first blow plays it too |
+| Dust | a cross turns into a dot and back; dust that joins something stays |
+| Cake | one bite: 2 food, 0.4 saturation. Who is full only takes one in Creative |
+| Statue of a copper golem | standing, sitting, running, star |
+| Flower pot | takes the plant in the hand, or gives it back into an empty one |
+| Bell | block event 1 with the clicked side, sound at volume 2, for clicks below 0.8124 at the sides that let it swing |
+| Dragon egg | flees up to 15 blocks to the sides and 7 up or down |
+| Redstone ore | lights up, also from a blow, and goes out by a random tick; the held block is placed |
+| Blocks with a menu, lecterns, decorated pots, the front of shelves and bookshelves | take the click, so nothing is placed |
+
+Not covered: the menus and stores of the blocks in the last row, candles on cakes, plants in
+composters, signals, scaffolding that falls after a seventh block, and the tops of pale moss
+carpets.
+
 ## Where a click may be (23 December 2026)
 
 The real 26.3 client sometimes sends a place slightly outside of the clicked block

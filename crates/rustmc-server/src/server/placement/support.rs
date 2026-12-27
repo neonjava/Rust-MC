@@ -54,6 +54,10 @@ pub fn stays(
     let ground = |tag: &str| below().is_none_or(|key| tags.contains(tag, parse_state_key(key).0));
     let solid = |face: Face| at(face).is_none_or(|key| is_solid(key, tags));
     let behind = || facing(&props).map(Face::opposite);
+    let rim_of = |side: Face| {
+        let key = block_at(side.step(pos)).and_then(|state| tables.state_name(state));
+        key.is_none_or(|key| holds(key, Face::Up, Grip::Rim, tags))
+    };
 
     if name.ends_with("wall_torch") || name == "ladder" || name == "tripwire_hook" {
         return behind().is_none_or(|face| on(face, Grip::Whole));
@@ -81,7 +85,12 @@ pub fn stays(
         return on(Face::Down, Grip::Rim) || on(Face::Down, Grip::Middle);
     }
     if tags.contains("minecraft:rails", block) || matches!(name, "repeater" | "comparator") {
-        return on(Face::Down, Grip::Rim);
+        // A rail that climbs a block needs that one too.
+        let shape = props.get("shape").copied().unwrap_or_default();
+        let slope = SIDES
+            .into_iter()
+            .find(|side| shape.strip_prefix("ascending_") == Some(side.as_str()));
+        return on(Face::Down, Grip::Rim) && slope.is_none_or(|side| rim_of(side));
     }
     if name == "redstone_wire" {
         return below().is_none_or(|key| {
@@ -195,6 +204,8 @@ fn holds_climber<'a>(
     };
     let tagged = |tag: &'static str| move |key: &str| tags.contains(tag, parse_state_key(key).0);
     let whole = |face: Face| move |key: &str| holds(key, face, Grip::Whole, tags);
+    // A tip turns into a stem once something hangs on it.
+    let is_tip = |key: &str, name: &str| super::growths::short(key) == name;
     let (down, up) = (Face::Down, Face::Up);
     Some(match name {
         "sugar_cane" => next(down, name, &tagged("minecraft:supports_sugar_cane")),
@@ -205,11 +216,17 @@ fn holds_climber<'a>(
         }),
         "bamboo" | "bamboo_sapling" => next(down, "bamboo", &tagged("minecraft:supports_bamboo")),
         "kelp" | "kelp_plant" => next(down, "kelp_plant", &|key| {
-            whole(up)(key) && !tagged("minecraft:cannot_support_kelp")(key)
+            is_tip(key, "kelp") || whole(up)(key) && !tagged("minecraft:cannot_support_kelp")(key)
         }),
-        "twisting_vines" | "twisting_vines_plant" => next(down, "twisting_vines_plant", &whole(up)),
-        "weeping_vines" | "weeping_vines_plant" => next(up, "weeping_vines_plant", &whole(down)),
-        "cave_vines" | "cave_vines_plant" => next(up, "cave_vines_plant", &whole(down)),
+        "twisting_vines" | "twisting_vines_plant" => next(down, "twisting_vines_plant", &|key| {
+            is_tip(key, "twisting_vines") || whole(up)(key)
+        }),
+        "weeping_vines" | "weeping_vines_plant" => next(up, "weeping_vines_plant", &|key| {
+            is_tip(key, "weeping_vines") || whole(down)(key)
+        }),
+        "cave_vines" | "cave_vines_plant" => next(up, "cave_vines_plant", &|key| {
+            is_tip(key, "cave_vines") || whole(down)(key)
+        }),
         _ => return None,
     })
 }
@@ -232,7 +249,7 @@ fn plant_ground(block: &str, name: &str, tags: &BlockTags) -> Option<&'static st
         "warped_fungus" => "minecraft:supports_warped_fungus",
         "nether_sprouts" => "minecraft:supports_nether_sprouts",
         "short_grass" | "fern" | "tall_grass" | "large_fern" | "bush" | "firefly_bush"
-        | "sweet_berry_bush" | "pink_petals" | "wildflowers" | "pitcher_plant" => {
+        | "sweet_berry_bush" | "pink_petals" | "wildflowers" | "pitcher_plant" | "red_shrub" => {
             "minecraft:supports_vegetation"
         }
         _ if tags.contains("minecraft:saplings", block) && name != "mangrove_propagule" => {

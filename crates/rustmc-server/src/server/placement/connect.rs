@@ -14,8 +14,8 @@
 //!   and stair corner shapes (`straight`, `inner_*`, `outer_*`).
 //! - A bounded worklist of neighbours to reshape after any block change.
 //!
-//! TODO: redstone wire shapes, chorus plant connections, mushroom block faces,
-//! and popping off blocks that lose their support.
+//! - Dust ([`super::dust`]) and the shapes that plants, dripstone and scaffolding take from
+//!   more of their kind ([`super::joined`]).
 //!
 //! Sources: measured against the official 26.3 server (docs/PROVENANCE.md,
 //! block placement); official 26.3 `reports/blocks.json` and
@@ -27,6 +27,9 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use super::chest::is_chest_block;
 use super::double::is_full_block;
+use super::dust::is_dust;
+use super::growths::Around;
+use super::support::SIDES;
 use super::{BlockPos, Face, lookup_state, parse_state_key};
 use crate::chunk_adapter::RegistryTables;
 use crate::vanilla::feature::BlockTags;
@@ -554,6 +557,20 @@ fn recompute_block(
     block_at: &impl Fn(BlockPos) -> Option<u32>,
 ) -> Option<u32> {
     let key = tables.state_name(state_id)?;
+    let around = Around {
+        pos,
+        tables,
+        tags,
+        block_at,
+    };
+    let joined = if is_dust(key) {
+        super::dust::dust(key, &around)
+    } else {
+        super::joined::joined(key, &around)
+    };
+    if joined.is_some() {
+        return joined.filter(|next| *next != state_id);
+    }
     // Only blocks with properties have a shape to change; most have none.
     if !key.contains('[') {
         return None;
@@ -712,6 +729,18 @@ pub fn neighbour_updates(
         }
     }
 
+    // Dust reaches over a step to what is neither beside it nor above or below.
+    for &origin in changed {
+        for beside in SIDES.map(|side| side.step(origin)) {
+            for step in [Face::Up.step(beside), Face::Down.step(beside)] {
+                let key = block_at(step).and_then(|id| tables.state_name(id));
+                if key.is_some_and(is_dust) && queued.insert(step) {
+                    queue.push_back(step);
+                }
+            }
+        }
+    }
+
     let mut steps = 0usize;
     while let Some(pos) = queue.pop_front() {
         queued.remove(&pos);
@@ -729,7 +758,7 @@ pub fn neighbour_updates(
             if seen_order.insert(pos) {
                 order.push(pos);
             }
-            for face in [Face::North, Face::South, Face::West, Face::East, Face::Down] {
+            for face in ALL_FACES {
                 let nbr = face.step(pos);
                 if queued.insert(nbr) {
                     queue.push_back(nbr);

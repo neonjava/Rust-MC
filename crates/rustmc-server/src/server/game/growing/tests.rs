@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::chunk_adapter::RegistryTables;
-use crate::server::game::fluids::tests::{make_game, set_named};
+use crate::server::game::fluids::tests::{make_game, set_named, tables_with};
 use crate::vanilla::feature::BlockTags;
 
 /// The height that the plants of these tests stand on.
@@ -43,6 +43,7 @@ fn tables() -> Arc<RegistryTables> {
         "minecraft:oak_log",
         "minecraft:coarse_dirt",
         "minecraft:dirt_path",
+        "minecraft:oak_fence_gate[in_wall=false]",
     ]
     .map(str::to_owned)
     .to_vec();
@@ -74,21 +75,7 @@ fn tables() -> Arc<RegistryTables> {
             ));
         }
     }
-    let mut states = crate::server::world::flat::state_ids();
-    for name in names {
-        let id = states.len() as u32;
-        states.insert(name, serde_json::json!(id));
-    }
-    let biomes = crate::server::world::flat::biome_ids();
-    let json = serde_json::json!({
-        "version": crate::chunk_adapter::SUPPORTED_VERSION,
-        "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
-        "block_state_count": states.len(),
-        "block_states": states,
-        "biome_count": biomes.len(),
-        "biomes": biomes,
-    });
-    Arc::new(RegistryTables::from_provisioned(&json.to_string()).expect("tables"))
+    tables_with(names)
 }
 
 fn tags() -> BlockTags {
@@ -133,8 +120,20 @@ impl Drop for Garden {
 
 impl Garden {
     fn new() -> Self {
-        let (game, dir) = make_game(tables(), tags(), &CHUNKS);
+        Self::with(tags())
+    }
+
+    fn with(tags: BlockTags) -> Self {
+        let (game, dir) = make_game(tables(), tags, &CHUNKS);
         Self { game, dir }
+    }
+
+    /// One where only what presses the ground is known.
+    fn pressed() -> Self {
+        Self::with(BlockTags::from_pairs(&[
+            ("minecraft:replaceable", &["minecraft:short_grass"]),
+            ("minecraft:fence_gates", &["minecraft:oak_fence_gate"]),
+        ]))
     }
 
     /// Makes the square of ground from `-side` to `side` of `block`.
@@ -295,6 +294,40 @@ fn farmland_dries_without_water_and_turns_to_dirt_without_a_crop() {
     garden.plant((0, 0), "minecraft:air");
     garden.tick(soil);
     assert_eq!(garden.at(soil), "minecraft:dirt");
+}
+
+#[test]
+fn a_path_turns_to_dirt_a_tick_after_a_solid_block_stands_on_it() {
+    for (above, stays) in [
+        ("minecraft:stone", false),
+        ("minecraft:short_grass", true),
+        // Feet have room below a gate.
+        ("minecraft:oak_fence_gate[in_wall=false]", true),
+    ] {
+        for ground in ["minecraft:dirt_path", "minecraft:farmland[moisture=0]"] {
+            let mut garden = Garden::pressed();
+            let soil = (0, GROUND, 0);
+            set_named(&mut garden.game, soil, ground);
+            set_named(&mut garden.game, MIDDLE, above);
+            assert_eq!(garden.at(soil), ground, "{above} was only just put there");
+            garden.game.tick();
+            garden.game.tick();
+            let expected = if stays { ground } else { "minecraft:dirt" };
+            assert_eq!(garden.at(soil), expected, "under {above}");
+        }
+    }
+}
+
+#[test]
+fn a_path_stays_when_the_block_on_it_is_gone_in_time() {
+    let mut garden = Garden::pressed();
+    let soil = (0, GROUND, 0);
+    set_named(&mut garden.game, soil, "minecraft:dirt_path");
+    set_named(&mut garden.game, MIDDLE, "minecraft:stone");
+    set_named(&mut garden.game, MIDDLE, "minecraft:air");
+    garden.game.tick();
+    garden.game.tick();
+    assert_eq!(garden.at(soil), "minecraft:dirt_path");
 }
 
 #[test]

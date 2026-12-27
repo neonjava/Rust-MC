@@ -52,6 +52,16 @@ pub(super) struct Climber {
     berries: u32,
 }
 
+impl Climber {
+    /// The stem that the tip `key` turns into.
+    fn stem_of(&self, key: &str) -> String {
+        match super::value(key, "berries") {
+            Some(berries) => format!("{}[berries={berries}]", self.stem),
+            None => self.stem.to_owned(),
+        }
+    }
+}
+
 pub(super) const KELP: Climber = Climber {
     tip: "minecraft:kelp",
     stem: "minecraft:kelp_plant",
@@ -224,10 +234,19 @@ impl Game {
         }
     }
 
-    /// Gives the plant at `pos` a new tip if it has lost the one it had.
+    /// Gives the plant at `pos` a new tip if it has lost the one it had, and turns a tip into a
+    /// stem once more of the plant follows it.
     pub(super) fn mend_tip(&mut self, pos: Pos) {
         let Some(key) = self.key_at(pos) else { return };
         let (base, _) = split_state(key);
+        if let Some(climber) = CLIMBERS.iter().find(|climber| climber.tip == base) {
+            let next = self.name_at((pos.0, pos.1 + climber.dy, pos.2));
+            if next == climber.stem || next == climber.tip {
+                let stem = climber.stem_of(key);
+                self.put(pos, &stem);
+            }
+            return;
+        }
         let Some(climber) = CLIMBERS.iter().find(|climber| climber.stem == base) else {
             return;
         };
@@ -262,10 +281,11 @@ impl Game {
         };
         let berries = climber.berries > 0 && self.random.next_int_bounded(100) < climber.berries;
         let tip = super::changed(&tip, &[("berries", if berries { "true" } else { "false" })]);
-        let stem = match super::value(key, "berries") {
-            Some(berries) => format!("{}[berries={berries}]", climber.stem),
-            None => climber.stem.to_owned(),
-        };
-        self.put(next, &tip) && self.put(pos, &stem)
+        let stem = climber.stem_of(key);
+        let has_grown = self.put(next, &tip);
+        if has_grown {
+            self.put(pos, &stem);
+        }
+        has_grown
     }
 }

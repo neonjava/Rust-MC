@@ -238,6 +238,11 @@ fn remove_entity_packet(entity_id: i32) -> Packet {
     }
 }
 
+/// Whether `key` breaks to nothing where it lands, with what is hidden in it.
+fn crumbles(key: &str) -> bool {
+    key.starts_with("minecraft:suspicious_")
+}
+
 impl Game {
     /// Checks whether a `*_concrete_powder` block at `pos` is touching water
     /// horizontally or from above, turning it immediately into `*_concrete`.
@@ -474,7 +479,8 @@ impl Game {
             .and_then(|id| self.source.tables.state_name(id))
             .is_some_and(|name| can_replace_on_land(name, &self.block_tags));
 
-        if target_replaceable {
+        let kind = self.source.tables.state_name(entity.block_state);
+        if target_replaceable && !kind.is_some_and(crumbles) {
             let final_state = if let Some(concrete_name) = powder_concrete
                 && (has_water_at(self, land_pos) || touches_water(self, land_pos))
                 && let Ok(concrete) = self.source.tables.state(concrete_name)
@@ -497,11 +503,7 @@ impl Game {
             return;
         };
         let base = split_state(name).0;
-        // Fragile suspicious blocks vanish without dropping an item.
-        if matches!(
-            base,
-            "minecraft:suspicious_sand" | "minecraft:suspicious_gravel"
-        ) {
+        if crumbles(base) {
             return;
         }
         let max = self.items.max_stack(base).unwrap_or(64);
