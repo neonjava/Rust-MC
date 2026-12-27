@@ -17,11 +17,11 @@
 //! blocked iff `(A.face(dir) | B.face(dir.opposite())) == 0b1111`.
 //!
 //! Done: all slab types (`bottom`, `top`; `double` is full opaque), all 40
-//! stair combinations (`half` x `facing` x `shape`), `farmland`, `dirt_path`,
-//! and `snow` layers `1..=7` (bottom face, and sides from half height;
-//! `layers=8` absorbs all light).
-//! TODO: piston heads, lecterns, stonecutters and enchanting tables; measure
-//! daylight detectors and end portal frames on the official server.
+//! stair combinations (`half` x `facing` x `shape`), `snow` layers `1..=7`
+//! (bottom face, and sides from half height; `layers=8` absorbs all light),
+//! pistons and their arms, shelves, and the low blocks such as farmland,
+//! lecterns and sculk sensors. Every block state was compared.
+//! TODO: quarters of a side, which a piston and its arm close together.
 //!
 //! Sources: direct chunk-light measurements on the official Java 26.3 server
 //! (docs/PROVENANCE.md); minecraft.wiki `Light` and `Opacity`.
@@ -116,6 +116,11 @@ impl FaceOcclusion {
         Self::from_faces(faces)
     }
 
+    /// One face covered and nothing else.
+    const fn cover(side: Dir) -> Self {
+        Self((FULL_FACE as u32) << (side as u32 * 4))
+    }
+
     /// Whether this block has any directional face occlusion.
     #[inline]
     pub const fn is_shaped(self) -> bool {
@@ -176,16 +181,35 @@ impl FaceOcclusion {
             });
         }
         match name {
-            // Measured on official 26.3: these 15/16-tall blocks cover the full
-            // bottom face and the lower halves of all sides.
-            "minecraft:farmland" | "minecraft:dirt_path" => Ok(Self::from_faces([
-                FULL_FACE,
-                0,
-                BOTTOM_HALF_FACE,
-                BOTTOM_HALF_FACE,
-                BOTTOM_HALF_FACE,
-                BOTTOM_HALF_FACE,
-            ])),
+            // These cover the full bottom face and, from half their height, the lower halves of
+            // all sides.
+            "minecraft:farmland"
+            | "minecraft:dirt_path"
+            | "minecraft:enchanting_table"
+            | "minecraft:end_portal_frame"
+            | "minecraft:stonecutter"
+            | "minecraft:sculk_sensor"
+            | "minecraft:calibrated_sculk_sensor"
+            | "minecraft:sculk_shrieker" => Ok(Self::from_octants(LOWER_OCTANTS)),
+            // Those with a lower foot cover the bottom only.
+            "minecraft:lectern" | "minecraft:daylight_detector" => Ok(Self::cover(Dir::Down)),
+            // The body of a piston whose arm is out is three quarters of a block, away from the
+            // arm. The arm covers the side it pushes to.
+            "minecraft:piston" | "minecraft:sticky_piston" if need("extended")? == "true" => {
+                let facing = need("facing")?;
+                let back = direction(facing).ok_or_else(|| unknown("facing", facing))?;
+                Ok(Self::from_octants(half_octants(back.opposite())))
+            }
+            "minecraft:piston_head" => {
+                let facing = need("facing")?;
+                let front = direction(facing).ok_or_else(|| unknown("facing", facing))?;
+                Ok(Self::cover(front))
+            }
+            _ if name.ends_with("_shelf") => {
+                let facing = need("facing")?;
+                let front = direction(facing).ok_or_else(|| unknown("facing", facing))?;
+                Ok(Self::cover(front.opposite()))
+            }
             // Measured on official 26.3: snow below its full height covers the
             // bottom face, and its sides up to its height. On the 2x2 grid a
             // side counts as half covered from half the highest layer count
@@ -223,6 +247,30 @@ fn prop<'a>(key: &'a str, wanted: &str) -> Option<&'a str> {
         }
     }
     None
+}
+
+fn direction(facing: &str) -> Option<Dir> {
+    Some(match facing {
+        "down" => Dir::Down,
+        "up" => Dir::Up,
+        "north" => Dir::North,
+        "south" => Dir::South,
+        "west" => Dir::West,
+        "east" => Dir::East,
+        _ => return None,
+    })
+}
+
+/// The four octants of the half of a block on that side.
+const fn half_octants(side: Dir) -> u8 {
+    match side {
+        Dir::Down => LOWER_OCTANTS,
+        Dir::Up => UPPER_OCTANTS,
+        Dir::North => 0x33,
+        Dir::South => 0xCC,
+        Dir::West => 0x55,
+        Dir::East => 0xAA,
+    }
 }
 
 /// 4-bit horizontal quadrant mask `(oz << 1) | ox` for the half on `facing`.
@@ -459,5 +507,45 @@ mod tests {
             farm.blocks_step(top, Dir::West),
             "farmland + top slab seals horizontal face"
         );
+    }
+
+    #[test]
+    fn pistons_shelves_and_low_blocks_cover_the_sides_they_fill() {
+        let covered = |key: &str| {
+            let name = key.split('[').next().unwrap_or(key);
+            let shape = shape(name, key);
+            [
+                Dir::Down,
+                Dir::Up,
+                Dir::North,
+                Dir::South,
+                Dir::West,
+                Dir::East,
+            ]
+            .map(|side| shape.face(side))
+        };
+        let half = BOTTOM_HALF_FACE;
+        let low = [FULL_FACE, 0, half, half, half, half];
+        for (key, faces) in [
+            ("minecraft:stonecutter[facing=north]", low),
+            ("minecraft:sculk_sensor[power=0]", low),
+            ("minecraft:lectern[facing=east]", [FULL_FACE, 0, 0, 0, 0, 0]),
+            ("minecraft:piston[extended=true,facing=up]", low),
+            // The back of the body lies against the arm.
+            (
+                "minecraft:piston[extended=true,facing=east]",
+                [0b0101, 0b0101, 0b0101, 0b0101, FULL_FACE, 0],
+            ),
+            (
+                "minecraft:piston_head[facing=down,short=false,type=normal]",
+                [FULL_FACE, 0, 0, 0, 0, 0],
+            ),
+            (
+                "minecraft:oak_shelf[facing=north,powered=false]",
+                [0, 0, 0, FULL_FACE, 0, 0],
+            ),
+        ] {
+            assert_eq!(covered(key), faces, "{key}");
+        }
     }
 }

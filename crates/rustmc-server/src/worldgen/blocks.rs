@@ -9,10 +9,11 @@
 //! TODO: exact collision shapes, which no official report contains; `opaque` is
 //! derived from the motion tag and a list of non-full blocks.
 //!
-//! Sources: the official 26.3 block report and block tags; minecraft.wiki
-//! `Light` (emission and opacity), `Heightmap`, `Opacity`.
+//! Sources: the official 26.3 block report and block tags; the light around every block state
+//! on the official server (docs/provenance/light.md); minecraft.wiki `Heightmap`.
 
 mod entities;
+mod shine;
 pub(crate) use entities::block_entity_type;
 
 use std::collections::HashMap;
@@ -320,60 +321,7 @@ impl BlockTable {
             0
         };
         let property = |key: &str| self.property(state, key).unwrap_or_default();
-        let emitted = match name {
-            "minecraft:lava"
-            | "minecraft:glowstone"
-            | "minecraft:sea_lantern"
-            | "minecraft:shroomlight"
-            | "minecraft:ochre_froglight"
-            | "minecraft:verdant_froglight"
-            | "minecraft:pearlescent_froglight"
-            | "minecraft:jack_o_lantern"
-            | "minecraft:lantern"
-            | "minecraft:beacon"
-            | "minecraft:conduit"
-            | "minecraft:end_portal"
-            | "minecraft:fire" => 15,
-            "minecraft:torch" | "minecraft:wall_torch" | "minecraft:end_rod" => 14,
-            "minecraft:cave_vines" | "minecraft:cave_vines_plant"
-                if property("berries") == "true" =>
-            {
-                14
-            }
-            "minecraft:soul_torch"
-            | "minecraft:soul_wall_torch"
-            | "minecraft:soul_lantern"
-            | "minecraft:crying_obsidian"
-            | "minecraft:soul_fire" => 10,
-            "minecraft:glow_lichen" => 7,
-            "minecraft:sculk_catalyst" => 6,
-            "minecraft:amethyst_cluster" => 5,
-            "minecraft:large_amethyst_bud" => 4,
-            "minecraft:magma_block" => 3,
-            "minecraft:medium_amethyst_bud" | "minecraft:firefly_bush" => 2,
-            "minecraft:small_amethyst_bud"
-            | "minecraft:brown_mushroom"
-            | "minecraft:brewing_stand"
-            | "minecraft:sculk_sensor" => 1,
-            "minecraft:sea_pickle" if property("waterlogged") == "true" => {
-                3 + 3 * property("pickles").parse::<u8>().unwrap_or(1)
-            }
-            "minecraft:light" => property("level").parse().unwrap_or(0),
-            "minecraft:furnace" | "minecraft:blast_furnace" | "minecraft:smoker"
-                if property("lit") == "true" =>
-            {
-                13
-            }
-            "minecraft:campfire" if property("lit") == "true" => 15,
-            "minecraft:soul_campfire" if property("lit") == "true" => 10,
-            "minecraft:redstone_ore" | "minecraft:deepslate_redstone_ore"
-                if property("lit") == "true" =>
-            {
-                9
-            }
-            "minecraft:redstone_lamp" if property("lit") == "true" => 15,
-            _ => 0,
-        };
+        let emitted = shine::emitted(name, property);
         emitted << 4 | absorbed
     }
 
@@ -633,7 +581,7 @@ impl BlockTable {
 }
 
 /// Solid blocks that are not full opaque cubes, by name ending.
-const NON_FULL_ENDINGS: [&str; 24] = [
+const NON_FULL_ENDINGS: [&str; 30] = [
     "_leaves",
     "_slab",
     "_stairs",
@@ -657,11 +605,17 @@ const NON_FULL_ENDINGS: [&str; 24] = [
     "_bud",
     "_chain",
     "_coral_fan",
-    "_shulker_box",
+    "shulker_box",
+    "_shelf",
+    "candle_cake",
+    "_grate",
+    "lantern",
+    "lightning_rod",
+    "copper_chest",
 ];
 
 /// Solid blocks that are not full opaque cubes, by exact name.
-const NON_FULL: [&str; 48] = [
+const NON_FULL: [&str; 56] = [
     "ice",
     "frosted_ice",
     "cobweb",
@@ -675,9 +629,6 @@ const NON_FULL: [&str; 48] = [
     "turtle_egg",
     "dried_ghast",
     "bell",
-    "lantern",
-    "soul_lantern",
-    "lightning_rod",
     "cactus",
     "chest",
     "trapped_chest",
@@ -710,6 +661,17 @@ const NON_FULL: [&str; 48] = [
     "decorated_pot",
     "barrier",
     "scaffolding",
+    "moving_piston",
+    "piston_head",
+    "cake",
+    "dragon_egg",
+    "daylight_detector",
+    "sniffer_egg",
+    "sulfur_spike",
+    "sculk_sensor",
+    "calibrated_sculk_sensor",
+    "sculk_shrieker",
+    "test_instance_block",
 ];
 
 fn is_full_opaque(name: &str, key: &str) -> bool {
@@ -719,6 +681,12 @@ fn is_full_opaque(name: &str, key: &str) -> bool {
     }
     if short.ends_with("_slab") {
         return key.contains("type=double");
+    }
+    if matches!(short, "piston" | "sticky_piston") {
+        return key.contains("extended=false");
+    }
+    if short.starts_with("dead_") && !short.ends_with("_coral_block") && short.contains("_coral") {
+        return false;
     }
     !NON_FULL_ENDINGS
         .iter()

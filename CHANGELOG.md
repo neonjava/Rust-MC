@@ -56,6 +56,8 @@
   - Candles, sea pickles, turtle eggs, petals, leaf litter and snow pile up in one block. Vines, lichen and resin cover one side after the other.
   - Dripstone hangs from ceilings, is thick behind its tip and merges where tips meet. Scaffolding is carried up or ahead by clicks on it.
   - Paths and farmland turn to dirt under solid blocks. Suspicious sand and gravel fall.
+- Candles, copper torches, lanterns and bulbs, redstone torches, respawn anchors, portals, ender chests, enchanting tables, vaults and trial spawners give light. Pistons, shelves, cakes, shulker boxes, copper chests and grates and dead corals no longer throw shadows like whole blocks.
+- Maps, firework stars, rockets and signed books keep what is in them when the world is saved. Books with colored pages from other worlds are kept as they are.
 - Clicks work on repeaters, comparators, note blocks with all their instruments, bells, cakes, flower pots, daylight detectors, copper golem statues and dragon eggs. Blocks with a menu that is not there yet no longer let you place the block in your hand beside them by mistake.
 - Vines, lichen, corals, amethyst, dripstone, chorus, mushrooms, lily pads and other growths need their hold, as on the official server. Vines and lichen lose only the side whose wall is gone, and mushrooms do not stay in bright light.
 - Charged creepers explode with twice the power; they were as weak as plain ones.
