@@ -3,7 +3,7 @@
 //! Why: every command's effect goes through the same game-loop paths as
 //! play (teleports, inventory, the clock), so clients stay in step.
 //! Done: the commands listed in `commands`, with the answers of the official
-//! server; selectors `@a`, `@s`, `@p`, `@r` and player names.
+//! server; selectors `@a`, `@s`, `@p`, `@r` with their arguments, and player names.
 //! TODO: pausing the clock, its rate, and the items of `/give` flying to the player.
 //!
 //! Sources: docs/provenance/commands.md; minecraft.wiki `Commands/<name>`;
@@ -26,6 +26,7 @@ use super::movement::in_world;
 use super::texts::{Mistake, item_name, listed, text, translated};
 use crate::commands::TICKS_PER_DAY;
 use crate::commands::TargetSelector::{self, Named};
+use crate::commands::{Candidate, Choice, Order, distance};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::net::crypto::random_bytes;
@@ -274,6 +275,11 @@ impl Game {
         if sender == Sender::Console && *selector == TargetSelector::Self_ {
             return Err(Mistake::new("argument.entity.notfound.entity", vec![]));
         }
+        if let TargetSelector::Chosen(choice) = selector {
+            let found = self.chosen(sender, choice)?;
+            let nobody = || Mistake::new("argument.entity.notfound.entity", vec![]);
+            return (!found.is_empty()).then_some(found).ok_or_else(nobody);
+        }
         self.resolve_targets(sender, selector)
             .map_err(|mistake| match selector {
                 Named(name) if matches!(self.named(name), Ok(None)) => {
@@ -281,6 +287,45 @@ impl Game {
                 }
                 _ => mistake,
             })
+    }
+
+    /// The players that a selector with arguments chooses.
+    fn chosen(&self, sender: Sender, choice: &Choice) -> Result<Vec<ConnectionId>, Mistake> {
+        let only = choice
+            .is_self
+            .then(|| self.sender_player(sender))
+            .transpose()?;
+        let origin = choice.origin(self.stand_of(sender).0);
+        let mut found = Vec::new();
+        for (&id, player) in &self.players {
+            let candidate = Candidate {
+                name: &player.profile.name,
+                position: player.position,
+                yaw: player.yaw,
+                pitch: player.pitch,
+                level: player.xp.level,
+                mode: player.game_mode,
+            };
+            if only.is_none_or(|only| only == id) && choice.fits(&candidate, origin) {
+                found.push((distance(origin, player.position), id));
+            }
+        }
+        found.sort_unstable_by_key(|(_, id)| *id);
+        match choice.order {
+            Order::Arbitrary => {}
+            Order::Nearest => found.sort_by(|a, b| a.0.total_cmp(&b.0)),
+            Order::Furthest => found.sort_by(|a, b| b.0.total_cmp(&a.0)),
+            Order::Random => {
+                for (drawn, _) in &mut found {
+                    let mut bytes = [0; 4];
+                    random_bytes(&mut bytes).map_err(|_| "No random source")?;
+                    *drawn = f64::from(u32::from_be_bytes(bytes));
+                }
+                found.sort_by(|a, b| a.0.total_cmp(&b.0));
+            }
+        }
+        found.truncate(choice.limit);
+        Ok(found.into_iter().map(|(_, id)| id).collect())
     }
 
     /// The players a selector names.
@@ -297,21 +342,17 @@ impl Game {
         by_name.sort_unstable();
         let found = match selector {
             TargetSelector::AllPlayers => by_name.iter().map(|(_, id)| *id).collect(),
+            TargetSelector::Chosen(choice) => self.chosen(sender, choice)?,
             TargetSelector::Self_ => vec![self.sender_player(sender)?],
             TargetSelector::Named(name) => self.named(name)?.into_iter().collect(),
             TargetSelector::NearestPlayer => {
-                let origin = self
+                let (origin, _) = self.stand_of(sender);
+                let away = |player: &super::Player| distance_sq(origin, player.position);
+                let nearest = self
                     .players
-                    .get(&self.sender_player(sender)?)
-                    .map(|p| p.position);
-                let nearest = origin.and_then(|origin| {
-                    self.players
-                        .iter()
-                        .map(|(id, player)| (distance_sq(origin, player.position), *id))
-                        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
-                        .map(|(_, id)| id)
-                });
-                nearest.into_iter().collect()
+                    .iter()
+                    .min_by(|a, b| away(a.1).total_cmp(&away(b.1)).then(a.0.cmp(b.0)));
+                nearest.map(|(id, _)| *id).into_iter().collect()
             }
             TargetSelector::RandomPlayer => {
                 let mut bytes = [0u8; 8];

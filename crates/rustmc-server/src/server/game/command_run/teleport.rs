@@ -162,16 +162,21 @@ impl Game {
         sender: Sender,
         coordinates: &Coordinates3,
     ) -> Result<[f64; 3], Mistake> {
-        let origin = match sender {
+        let (position, look) = self.stand_of(sender);
+        Ok(coordinates.resolve_with_rotation(position, look))
+    }
+
+    /// Where `sender` is and looks. The console stands on the corner of the block where the
+    /// world has its spawn.
+    pub(super) fn stand_of(&self, sender: Sender) -> ([f64; 3], [f32; 2]) {
+        let player = match sender {
             Sender::Player(id) => self.players.get(&id),
             Sender::Console => None,
         };
-        if !coordinates.is_absolute() && origin.is_none() {
-            return Err("The console can only use absolute coordinates".into());
-        }
-        let position = origin.map(|player| player.position).unwrap_or_default();
-        let look = origin.map(|player| [player.yaw, player.pitch]);
-        Ok(coordinates.resolve_with_rotation(position, look.unwrap_or_default()))
+        player.map_or_else(
+            || (self.compass_target().map(f64::from), [0.0; 2]),
+            |player| (player.position, [player.yaw, player.pitch]),
+        )
     }
 
     /// Moves and turns a player and makes their client follow.

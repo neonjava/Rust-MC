@@ -2,10 +2,15 @@
 //!
 //! Why: these are the same in every command. How they are read is in
 //! `server/game/commands/reading.rs`, what commands do with them in `command_run.rs`.
-//! Done: `~` and `^` coordinates, `@a`, `@p`, `@r`, `@s` and names.
-//! TODO: selector arguments such as `@a[distance=..5]`.
+//! Done: `~` and `^` coordinates, `@a`, `@p`, `@r`, `@s`, names, and the arguments of
+//! selectors (`choice.rs`).
+//! TODO: mobs as targets.
 //!
 //! Sources: minecraft.wiki `Coordinates` and `Target selectors`.
+
+mod choice;
+
+pub use choice::{Candidate, Choice, Order, Span, distance};
 
 /// Ticks in a Minecraft day.
 pub const TICKS_PER_DAY: u64 = 24_000;
@@ -64,15 +69,10 @@ impl Coordinates3 {
             z + left * sin_yaw + up * sin_pitch * cos_yaw + ahead * cos_yaw * cos_pitch,
         ]
     }
-
-    /// Whether it means the same place for everybody.
-    pub fn is_absolute(&self) -> bool {
-        [self.x, self.y, self.z].iter().all(Coordinate::is_absolute)
-    }
 }
 
 /// Whom a command is about.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum TargetSelector {
     /// `@a`
     AllPlayers,
@@ -82,6 +82,8 @@ pub enum TargetSelector {
     Self_,
     /// `@r`
     RandomPlayer,
+    /// One of them with arguments.
+    Chosen(Box<Choice>),
     /// The player of this name.
     Named(String),
 }

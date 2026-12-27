@@ -7,6 +7,71 @@ use super::*;
 use crate::commands::Coordinate;
 use crate::storage::nbt::Tag;
 
+/// Mistakes in the brackets of selectors, in the same way.
+#[rustfmt::skip]
+const SELECTOR_MISTAKES: [(&str, &str, usize); 60] = [
+    ("effect give @a[name=B0,name=C0] speed", "argument.entity.options.inapplicable", 23),
+    ("effect give @a[sort=foo] haste", "argument.entity.options.sort.irreversible", 20),
+    ("effect give @a[limit=0] haste", "argument.entity.options.limit.toosmall", 21),
+    ("effect give @a[limit=-1] haste", "argument.entity.options.limit.toosmall", 21),
+    ("effect give @a[limit=x] haste", "parsing.int.expected", 21),
+    ("effect give @a[limit=1,limit=2] haste", "argument.entity.options.inapplicable", 23),
+    ("effect give @s[limit=1] haste", "argument.entity.options.inapplicable", 15),
+    ("effect give @s[sort=nearest] haste", "argument.entity.options.inapplicable", 15),
+    ("effect give @a[gamemode=foo] luck", "argument.entity.options.mode.invalid", 24),
+    ("effect give @a[gamemode=survival,gamemode=adventure] luck", "argument.entity.options.inapplicable", 33),
+    ("effect give @a[level=-1] luck", "argument.entity.options.level.negative", 21),
+    ("effect give @a[level=5..1] luck", "argument.range.swapped", 21),
+    ("effect give @a[level=] luck", "argument.range.empty", 21),
+    ("effect give @a[level=1.5] luck", "parsing.int.invalid", 21),
+    ("effect give @a[limit=1", "argument.entity.options.unterminated", 22),
+    ("effect give @a[limit=1 sort=nearest] luck", "argument.entity.options.unterminated", 23),
+    ("effect give @a[limit", "argument.entity.options.valueless", 15),
+    ("effect give @a[limit]", "argument.entity.options.valueless", 15),
+    ("effect give @a[limit=", "parsing.int.expected", 21),
+    ("effect give @a[", "argument.entity.options.unterminated", 15),
+    ("effect give @a[foo=1] luck", "argument.entity.options.unknown", 15),
+    ("effect give @a[=1] luck", "argument.entity.options.unknown", 15),
+    ("effect give @a[distance=-1] luck", "argument.entity.options.distance.negative", 24),
+    ("effect give @a[distance=..-1] luck", "argument.entity.options.distance.negative", 24),
+    ("effect give @a[distance=5..1] luck", "argument.range.swapped", 24),
+    ("effect give @a[distance=..] luck", "argument.range.empty", 24),
+    ("effect give @a[distance=x] luck", "argument.range.empty", 24),
+    ("effect give @a[distance=1,distance=2] luck", "argument.entity.options.inapplicable", 26),
+    ("effect give @a[x=1,x=2] luck", "argument.entity.options.inapplicable", 19),
+    ("effect give @a[x=foo] luck", "parsing.double.expected", 17),
+    ("attribute @a[limit=2] max_health get", "argument.entity.toomany", 0),
+    ("attribute @a[name=B0] max_health get", "argument.entity.toomany", 0),
+    ("attribute @e[type=cow] max_health get", "argument.entity.toomany", 0),
+    ("effect give @e[type=foo] speed", "argument.entity.options.type.invalid", 20),
+    ("effect give @e[type=cow,type=pig] speed", "argument.entity.options.inapplicable", 24),
+    ("gamemode survival @e", "argument.player.entities", 0),
+    ("gamemode survival @n", "argument.player.entities", 0),
+    ("give @e[type=cow] stone", "argument.player.entities", 0),
+    ("attribute @e[type=player] max_health get", "argument.entity.toomany", 0),
+    ("effect give @a[name=!B0,name=C0] speed", "argument.entity.options.inapplicable", 29),
+    ("effect give @a[name=!B0,name=A0,name=!C0] speed", "argument.entity.options.inapplicable", 29),
+    ("effect give @a[gamemode=!creative,gamemode=survival] speed 5", "argument.entity.options.inapplicable", 43),
+    ("effect give @a[gamemode=survival,gamemode=!creative] speed 5", "argument.entity.options.inapplicable", 33),
+    ("effect give @a[type=!cow,type=player] speed 6", "argument.entity.options.inapplicable", 30),
+    ("effect give @a[name=B 0] speed", "argument.entity.options.unterminated", 22),
+    ("effect give @a[name=\"B] speed", "parsing.quote.expected.end", 29),
+    ("effect give @a[distance=1..x] speed", "argument.entity.options.unterminated", 27),
+    ("effect give @a[distance=1...5] speed", "argument.range.swapped", 24),
+    ("effect give @a[distance=1.5.2] speed", "parsing.double.invalid", 24),
+    ("effect give @a[dx=x] speed", "parsing.double.expected", 18),
+    ("effect give @a[level=-5..-1] speed", "argument.entity.options.level.negative", 21),
+    ("effect give @a[sort=] speed", "argument.entity.options.sort.irreversible", 20),
+    ("effect give @a[gamemode=] speed", "argument.entity.options.mode.invalid", 24),
+    ("effect give @a[type=] speed", "argument.entity.options.type.invalid", 20),
+    ("effect give @a[team=a,team=b] speed", "argument.entity.options.inapplicable", 22),
+    ("effect give @a[team=!a,team=b] speed", "argument.entity.options.inapplicable", 28),
+    ("effect give @a[Limit=1] speed", "argument.entity.options.unknown", 15),
+    ("effect give @a[limit=1]x speed", "command.expected.separator", 23),
+    ("effect give @a[limit=99999999999] speed", "parsing.int.invalid", 21),
+    ("effect give @a[limit=1,,sort=nearest] speed", "argument.entity.options.unknown", 23),
+];
+
 /// Lines that the official server refuses, with the key of its answer and the character where it
 /// says that the mistake is.
 #[rustfmt::skip]
@@ -172,7 +237,7 @@ pub(in crate::server::game) fn parse(line: &str) -> Result<Command, Mistake> {
 
 #[test]
 fn mistakes_are_found_where_the_official_server_finds_them() {
-    for (line, key, at) in MISTAKES {
+    for (line, key, at) in MISTAKES.into_iter().chain(SELECTOR_MISTAKES) {
         let mistake = parse(line).expect_err(line);
         let told = mistake.clone().told(line);
         let words = &told[0].get("extra").and_then(Tag::as_list).expect("a text")[0];

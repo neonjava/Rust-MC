@@ -4,7 +4,7 @@
 //! the world and players, which only the game loop owns.
 //! Done: the commands in [`COMMANDS`], each with vanilla's permission level;
 //! `version` is RustMC's own, as other server software has one.
-//! TODO: selector arguments such as `@a[distance=..5]`, the other vanilla
+//! TODO: mobs as targets, the other vanilla
 //! commands, several players at once for `ban`, `op` and the whitelist.
 //!
 //! Sources: minecraft.wiki `Commands` and the page of each command (syntax
@@ -122,7 +122,7 @@ pub enum AttributeAction {
 }
 
 /// A subcommand of `/whitelist`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum WhitelistAction {
     On,
     Off,

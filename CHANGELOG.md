@@ -63,6 +63,8 @@
   - Mistakes show where in the line they are. A click on them puts the line back into the chat box.
   - Operators are told what other operators and the console do. The game rules `send_command_feedback` and `log_admin_commands` work.
   - `op`, `deop`, `ban`, `pardon` and the whitelist take selectors, `^` coordinates work, `list uuids` and `help <command>` are new, and `give` drops what does not fit.
+  - Selectors take arguments such as `@a[distance=..5,limit=1]`, and the console can use `~` and
+    `@p`.
   - Items from `give` pop up with a sound.
   - `time set day` and the other names go on to the next such time. `time query daytime` is now `time query time`, as in 26.3.
 - Players in Spectator mode are invisible to others.

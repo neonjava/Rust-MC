@@ -74,7 +74,8 @@ Mistakes are red. One in how a line is written has a second message with its pla
   others are commands that RustMC does not have, the `help` of a longer list, and notes that a
   setting is not saved.
 - `ban-ip` and `pardon-ip` take IPv6 addresses. The official server stops at their first colon.
-- Missing: selector arguments, `@e` and `@n`, components of items, data of summoned mobs.
+- Missing: mobs as targets, selectors in the text of `say`, components of items, data of summoned
+  mobs.
 
 The keys are in the client's language files. The English sentences for the log are RustMC's own.
 
@@ -90,3 +91,17 @@ sent was read.
   A spectator is invisible (entity flag `0x20`) and has no effect particles.
 - Accept Teleportation says where the client looks; the player looks there from then on.
 - Not done: recipes that `give` unlocks, waypoints of the locator bar, and the attribute `scale`.
+
+### Selectors
+
+224 more lines were typed on both servers, nearly all with arguments of selectors. What they say
+about players is the same in all of them; mobs as targets are missing.
+
+- `@a` and `@e` choose everybody in the order in which they joined, `@p` and `@n` the nearest one,
+  `@r` a random one; `limit` and `sort` change that. `@s` takes neither.
+- A command for one target takes `@a[limit=1]`, but not `@a[name=Alex]`.
+- `name`, `gamemode`, `type` and `team` may stand again only with `!`, `tag` always, the others once.
+- `dx`, `dy` and `dz` make a box that is one block larger than they say, a missing one counts as 0.
+  Who reaches into it with any part of the body is in it.
+- A range for angles may go on over 180 degrees (`170..-170`), others must go upwards.
+- The console stands on the lower corner of the block of the world spawn and looks to the south.

@@ -36,9 +36,16 @@ on minecraft.wiki.
 | `op`, `deop` | 3 | targets | Grants or removes operator level 4 and saves `ops.json` |
 | `stop` | 4 | none | Saves and shuts the server down |
 
-Selectors: `@a`, `@s`, `@p`, `@r` and player names; selector arguments such
-as `@a[distance=..5]` are not supported yet. The client is told which commands
-the player may use, so it suggests and colours them while they are typed.
+Selectors: `@a`, `@s`, `@p`, `@r` and player names, with arguments such as
+`@a[distance=..5,limit=1]`; `@e` and `@n` only with `type=player`, as commands
+cannot be about mobs yet. The client is told which commands the player may use,
+so it suggests and colours them while they are typed.
+
+In brackets stand `name`, `distance`, `x`, `y`, `z`, `dx`, `dy`, `dz`, `level`,
+`gamemode`, `x_rotation`, `y_rotation`, `limit`, `sort` and `type`. RustMC has no
+tags, teams and predicates, so nobody fits `tag=red`. `scores`, `advancements`
+and `nbt` are only taken with empty braces. The console stands where the world
+has its spawn.
 
 Answers and mistakes are the ones of the official server, and each player reads
 them in their own language ([sources](provenance/commands.md)). Other operators

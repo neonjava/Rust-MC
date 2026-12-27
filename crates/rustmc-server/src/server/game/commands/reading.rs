@@ -3,18 +3,20 @@
 //! Why: a line that the client accepts has to be accepted here, and a mistake is told with its
 //! place, as the official server does.
 //! Done: every argument that `command_tree` has.
-//! TODO: selector arguments such as `@a[distance=..5]`, `@e` and `@n`, and components of items.
+//! TODO: mobs that `@e` and `@n` choose, and components of items.
 //!
 //! How a mistake is chosen: words go before arguments. If all that could stand somewhere fail,
 //! the reason is told if only one was tried; else the line is wrong from there on.
 //!
-//! Sources: 365 lines typed on the official 26.3 server (docs/provenance/commands.md).
+//! Sources: 565 lines typed on the official 26.3 server (docs/provenance/commands.md).
 
 use super::super::command_tree::{Node, Parser};
 use super::super::texts::{Mistake, text};
-use crate::commands::{Coordinate, Coordinates3, TICKS_PER_DAY, TargetSelector};
+use crate::commands::{Choice, Coordinate, Coordinates3, TICKS_PER_DAY, TargetSelector};
 use crate::server::join::GameMode;
 use crate::storage::nbt::Tag;
+
+mod choosing;
 
 const LONGEST_NAME: usize = 16;
 const TICKS_PER_SECOND: f32 = 20.0;
@@ -200,7 +202,12 @@ impl Reader<'_> {
     }
 
     /// Players and, for an `entity`, mobs: one of them or any number.
-    fn who(&mut self, is_one: bool, entity: bool) -> Result<TargetSelector, Mistake> {
+    fn who(
+        &mut self,
+        is_one: bool,
+        entity: bool,
+        known: Known<'_>,
+    ) -> Result<TargetSelector, Mistake> {
         let start = *self;
         let everything = Self { at: 0, ..start };
         if self.next() != Some('@') {
@@ -219,26 +226,32 @@ impl Reader<'_> {
             'p' => TargetSelector::NearestPlayer,
             'r' => TargetSelector::RandomPlayer,
             's' => TargetSelector::Self_,
-            'e' if entity && is_one => {
-                return Err(everything.mistake("argument.entity.toomany", vec![]));
-            }
-            'e' | 'n' if entity => {
-                return Err(Mistake::from("RustMC does not know @e and @n yet").at(self.at));
-            }
-            'e' | 'n' => return Err(everything.mistake("argument.player.entities", vec![])),
+            'e' | 'n' => TargetSelector::Chosen(Box::new(Choice::of(kind))),
             other => {
                 let shown = vec![text(&format!("@{other}"))];
                 return Err(self.mistake("argument.entity.selector.unknown", shown));
             }
         };
         self.at += 1;
+        let mut only_players = !matches!(kind, 'e' | 'n');
+        let mut limit = Choice::of(kind).limit;
+        let mut chosen = selector;
         if self.next() == Some('[') {
-            return Err(Mistake::from("RustMC does not know what stands in [] yet").at(self.at));
+            let read = self.choice(kind, known)?;
+            only_players = read.only_players;
+            limit = read.choice.limit;
+            chosen = TargetSelector::Chosen(Box::new(read.choice));
         }
-        if is_one && selector == TargetSelector::AllPlayers {
+        if is_one && limit > 1 {
             return Err(everything.mistake("argument.entity.toomany", vec![]));
         }
-        Ok(selector)
+        if !only_players && !entity {
+            return Err(everything.mistake("argument.player.entities", vec![]));
+        }
+        if !only_players {
+            return Err(Mistake::from("RustMC cannot choose mobs with @e and @n yet").at(start.at));
+        }
+        Ok(chosen)
     }
 
     fn read(&mut self, parser: Parser, known: Known<'_>) -> Result<Part, Mistake> {
@@ -268,10 +281,12 @@ impl Reader<'_> {
             // ban an IPv6 address.
             Parser::Word => Part::Words(self.take(|c| c != ' ')),
             Parser::Message | Parser::Greedy => Part::Words(self.take(|_| true)),
-            Parser::Players => Part::Who(self.who(false, false)?),
-            Parser::Entities => Part::Who(self.who(false, true)?),
-            Parser::OneEntity => Part::Who(self.who(true, true)?),
-            Parser::Profile if self.next() == Some('@') => Part::Who(self.who(false, false)?),
+            Parser::Players => Part::Who(self.who(false, false, known)?),
+            Parser::Entities => Part::Who(self.who(false, true, known)?),
+            Parser::OneEntity => Part::Who(self.who(true, true, known)?),
+            Parser::Profile if self.next() == Some('@') => {
+                Part::Who(self.who(false, false, known)?)
+            }
             Parser::Profile => Part::Who(TargetSelector::Named(self.take(|c| c != ' '))),
             Parser::Location => Part::Place(self.place()?),
             Parser::Rotation => {
