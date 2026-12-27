@@ -26,7 +26,21 @@ in the repository:
 The ignored test `vanilla_save_chunks_decode_with_the_real_registry_table`
 decodes every chunk of the save's region `r.0.0` with the provisioned 26.3
 registry table and checks that re-encoding gives back the same blocks and
-biomes. Loading a RustMC-written world in vanilla has not been tried yet.
+biomes.
+
+A world of the official server went to RustMC and back on 28 December 2026. In it stood 57 blocks
+with contents or odd states, among them chests with bundles, books and custom data, locked and
+unopened loot chests, spawners, beehives, command blocks and shelves, and every kind of entity that
+can be summoned but players, lightning, the wither and the dragon, most of which RustMC does not
+know. A player went through it on RustMC and placed a block in 23 chunks.
+
+- No entity and no block with contents was lost, neither in RustMC nor afterwards on the official
+  server, and none changed but by going on: furnaces burnt, items aged, arrows fell.
+- In the 24 chunks that were written anew, all 2,359,296 blocks and all biomes were the same but for
+  the 23 that were placed. RustMC writes the properties of a block also when all of them are the
+  usual ones; the official server leaves them out and reads both.
+- `LastUpdate` goes on; light and heightmaps are left out, and the official server made them anew.
+- The official server logged no error.
 
 ## Player files (16 December 2026)
 

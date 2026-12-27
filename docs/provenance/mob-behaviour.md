@@ -379,8 +379,9 @@ a struck fox runs more than an official one.
 On 28 December 2026 all scenes, now 192, were recorded twice on the official server, because chance
 alone makes values differ. RustMC lies within what the two recordings show in 4,876 of 4,946 values
 (98.6 %). Against the first recording alone it agrees in 97.5 % of 5,136 values, and the second
-official recording in 99.3 %. Rabbits were corrected after that and agree in 207 of 209. Weakest are
-cave spiders that hunt and zombies whose player leaves.
+official recording in 99.3 %. After rabbits and the way monsters
+notice players were corrected, it is 5,016 of 5,063 (99.1 %). Weakest are rabbits that follow food,
+whose first turn of the head takes a tick longer, and silverfish that hunt.
 
 The older rounds, against one recording:
 
