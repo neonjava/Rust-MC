@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use super::pets::{Errand, Person, distance, nearest, number};
 use super::species::Doing;
-use super::{Animal, AnimalKind};
+use super::{Animal, AnimalKind, yaw_along};
 use crate::server::game::Game;
 use crate::server::game::game_rules::GameRule;
 use crate::server::game::mobs::{Feared, PACE, away_from};
@@ -44,6 +44,8 @@ const FLIGHT: f64 = 0.5;
 /// Ticks it sits after the one it landed in, in flight and otherwise.
 const SHORT_REST: u32 = 3;
 const REST: u32 = 10;
+/// Ticks a new one sits, from the first in which it stands.
+const FIRST_REST: u32 = 11;
 /// Entity Event: it hops.
 const EVENT_HOPS: u8 = 1;
 
@@ -75,6 +77,8 @@ pub(super) struct Rabbit {
     pub coat: i32,
     /// Ticks until it may hop again, since it landed.
     rests: Option<u32>,
+    /// Whether it has not stood anywhere yet.
+    is_new: bool,
     pub(super) flees_to: Option<[f64; 2]>,
     /// Ticks until it wants a carrot, the one it goes for, and until when.
     sated: u32,
@@ -138,7 +142,8 @@ impl Rabbit {
             coat: coat.unwrap_or(0),
             sated: sated.unwrap_or(0).min(FULL),
             // It comes to rest first, whatever it sees.
-            rests: Some(REST),
+            rests: Some(FIRST_REST),
+            is_new: true,
             ..Self::default()
         })
     }
@@ -146,6 +151,12 @@ impl Rabbit {
     pub fn write(&self, tags: &mut BTreeMap<String, Tag>) {
         tags.insert(COAT.to_owned(), Tag::Int(self.coat));
         tags.insert(SATED.to_owned(), Tag::Int(self.sated as i32));
+    }
+
+    /// Whether it stands between two hops, also if it wants to go somewhere: then its body
+    /// turns, but its head does not follow.
+    pub fn sits(&self) -> bool {
+        self.rests.is_some_and(|left| left > 0)
     }
 
     /// Whether it is on its way away from somebody.
@@ -160,10 +171,13 @@ impl Rabbit {
         let is_still = pace < f64::EPSILON;
         let along = |push: f64| way.map(|part| part / pace * push);
         if !on_ground {
-            self.rests = None;
+            if !self.is_new {
+                self.rests = None;
+            }
             let push = IN_AIR * (pace / PACE).sqrt() / GLIDE;
             return (if is_still { [0.0; 2] } else { along(push) }, None);
         }
+        self.is_new = false;
         // It makes up its mind when it lands.
         let rest = if pace > FLIGHT { SHORT_REST } else { REST };
         let left = self.rests.get_or_insert(rest);
@@ -250,6 +264,10 @@ impl Game {
         people: &[Person],
         dangers: &Dangers,
     ) -> Option<Errand> {
+        if rabbit.is_new {
+            // It first has to stand.
+            return None;
+        }
         let here = animal.position;
         let is_there = |[x, z]: [f64; 2]| (x - here[0]).hypot(z - here[2]) < super::REACHED;
         if rabbit.flees_to.is_none_or(is_there) {
@@ -337,6 +355,11 @@ impl Game {
             self.step_animal_physics(animal, way);
             return;
         };
+        if rabbit.is_new && animal.on_ground && way == [0.0; 2] {
+            // A new one that goes nowhere points at the middle of the world.
+            let [x, _, z] = animal.position;
+            animal.yaw = yaw_along([-x, -z]).unwrap_or(animal.yaw);
+        }
         let (push, up) = rabbit.hop(animal.on_ground, way);
         if let Some(up) = up {
             animal.velocity[1] = up;

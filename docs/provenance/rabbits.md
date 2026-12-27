@@ -29,7 +29,10 @@ which has a parent's coat at times.
   tick to a height of 1.07, on a stroll with 0.2832 to 0.635, and takes 10 ticks, or 8.
 - The push of the feet grows with the square of the pace, and each hop adds 0.056 blocks a
   tick to it.
-- On the ground a rabbit rests 3 ticks in flight and 10 otherwise, and 10 after it appeared.
+- On the ground a rabbit rests 3 ticks in flight and 10 otherwise, and 11 after it
+  appeared, also if somebody it fears is beside it.
+- As soon as a new rabbit stands, its body points at the middle of the world, x and z 0: 125 of
+  128 did within 4 ticks, and 3 were on the run by then. Its head stays where it was.
 
 | | Official | RustMC |
 | --- | --- | --- |

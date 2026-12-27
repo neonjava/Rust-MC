@@ -138,7 +138,8 @@ fn files_keep_the_coat() {
         let rabbit = Rabbit {
             coat,
             sated: 12,
-            rests: Some(REST),
+            rests: Some(FIRST_REST),
+            is_new: true,
             ..Rabbit::default()
         };
         let mut tags = BTreeMap::new();
@@ -234,6 +235,34 @@ fn it_decides_how_long_it_rests_when_it_lands() {
     let mut ticks = 1..;
     let rested = ticks.find(|_| rabbit.hop(true, [slow, 0.0]).1.is_some());
     assert_eq!(rested, Some(SHORT_REST));
+}
+
+/// Even if it is still in the air, or somebody it fears stands beside it.
+#[test]
+fn a_new_one_rests_before_its_first_hop() {
+    let fast = [AnimalKind::Rabbit.pace(Doing::Flees), 0.0];
+    for falls in [0, 2] {
+        let mut rabbit = Rabbit::read(AnimalKind::Rabbit, &BTreeMap::new()).expect("a rabbit");
+        for _ in 0..falls {
+            assert!(rabbit.hop(false, fast).1.is_none());
+        }
+        let mut ticks = 0..;
+        let rested = ticks.find(|_| rabbit.hop(true, fast).1.is_some());
+        assert_eq!(rested, Some(FIRST_REST), "after {falls} ticks in the air");
+    }
+}
+
+#[test]
+fn a_new_one_points_at_the_middle_of_the_world() {
+    let (mut game, dir, mut animal) = with_one(AnimalKind::Rabbit);
+    (animal.position, animal.on_ground, animal.yaw) = ([10.5, FEET, 10.5], true, 0.0);
+    game.hop_along(&mut animal, [0.0; 2]);
+    assert_eq!(animal.yaw, 135.0);
+    // Only once.
+    animal.yaw = 20.0;
+    game.hop_along(&mut animal, [0.0; 2]);
+    assert_eq!(animal.yaw, 20.0);
+    end(game, dir);
 }
 
 #[test]

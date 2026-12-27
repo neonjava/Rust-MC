@@ -751,7 +751,8 @@ impl Game {
                     habits = Habits::BLIND;
                     animal.mind.look.start(Gaze::Nothing, 0);
                 }
-                let walks = heading.is_some() || leaps;
+                let sits = animal.rabbit.as_ref().is_some_and(rabbits::Rabbit::sits);
+                let walks = heading.is_some() && !sits || leaps;
                 self.look_around(&mut animal.mind, eyes, head, (habits, walks));
                 if walks {
                     animal.mind.look.keeps_near(animal.yaw, habits.neck);
