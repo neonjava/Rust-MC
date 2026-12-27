@@ -171,7 +171,7 @@ fn walk(walker: Walker, start: Cell, goal: Cell, course: &mut Course) -> (u32, V
             speed: SPEED,
             climbs: false,
         };
-        let Some(way) = route.step_along(&who, wet.is_some(), u64::from(tick)) else {
+        let Some(way) = route.step_along(&who, u64::from(tick)) else {
             return (tick, trace);
         };
         let before = stance.position;

@@ -85,6 +85,9 @@ impl Default for Frailty {
     }
 }
 
+/// The damage type of a bottle that somebody threw.
+const SPELL: &str = "minecraft:indirect_magic";
+
 /// Who strikes, with what, and from where.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Striker {
@@ -131,6 +134,19 @@ impl Striker {
             with: arrow,
             ..Self::itself(id, from, "minecraft:arrow")
         }
+    }
+
+    /// Who threw the bottle `bottle` of a harming potion, which broke at `from`.
+    pub fn splasher(id: i32, bottle: i32, from: [f64; 3]) -> Self {
+        Self {
+            with: bottle,
+            ..Self::itself(id, from, SPELL)
+        }
+    }
+
+    /// Whether armor does not help against it, but the skin of a witch does.
+    pub fn is_magic(&self) -> bool {
+        self.kind == SPELL
     }
 }
 

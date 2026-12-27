@@ -173,3 +173,31 @@ fn a_witch_is_safe_from_her_own_bottle() {
     assert!(!game.fly_bottle(&mut flying, &bodies));
     end(game, dir);
 }
+
+#[test]
+fn harm_from_a_bottle_pushes_mobs_and_the_witch_away() {
+    let (mut game, dir) = on_stone();
+    let witch = game
+        .spawn_monster(MonsterKind::Witch, [8.5, FEET, 8.5])
+        .expect("one");
+    let spider = game
+        .spawn_monster(MonsterKind::Spider, [6.5, FEET, 8.5])
+        .expect("one");
+    for mob in game.monsters.values_mut() {
+        mob.on_ground = true;
+    }
+    let own = Thrower {
+        entity_id: witch,
+        name: "Witch",
+    };
+    let bodies = game.arrow_victims();
+    let at = [7.5, FEET, 8.5];
+    game.splash(&bottle(Potion::Poison, own, at, [0.0; 3]), &bodies);
+    assert_eq!(game.monsters[&witch].velocity, [0.0; 3]);
+    game.splash(&bottle(Potion::Harming, own, at, [0.0; 3]), &bodies);
+    for (id, x) in [(witch, PUSH), (spider, -PUSH)] {
+        let [vx, vy, _] = game.monsters[&id].velocity;
+        assert!((vx - x).abs() < 1e-9 && vy > 0.3, "{vx} {vy}");
+    }
+    end(game, dir);
+}

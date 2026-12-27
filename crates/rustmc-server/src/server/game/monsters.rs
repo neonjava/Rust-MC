@@ -213,7 +213,7 @@ impl Game {
             on_ground: mob.placed.on_ground,
             health: mob.health,
             protection: Protection::default(),
-            attack_cooldown: 10,
+            attack_cooldown: 0,
             dying_ticks: None,
             exposure,
             shown: exposure,
@@ -287,7 +287,9 @@ impl Game {
             let force = force * (1.0 - mob.toughness);
             mob.velocity = knocked(mob.velocity, striker.from, (pos, mob.on_ground), force);
         }
-        self.note_blow(striker.id, entity_id);
+        if striker.id != entity_id {
+            self.note_blow(striker.id, entity_id);
+        }
         let source = Source::Creature(striker);
         self.hurt_monster(entity_id, damage, source);
         true
@@ -318,11 +320,19 @@ impl Game {
             mob.mind.voice.hushes(SILENCE);
         }
         let armor_helps = match source {
-            Source::Creature(_) => true,
+            Source::Creature(striker) => !striker.is_magic(),
             Source::World(hazard) => hazard.armor_helps(),
         };
-        if let (Some(witch), Source::World(hazard)) = (&mob.witch, source) {
-            damage = witch.resists(damage, hazard);
+        // A witch that splashes herself is only pushed.
+        let is_own = matches!(source, Source::Creature(striker) if striker.id == entity_id);
+        if let Some(witch) = &mob.witch {
+            damage = match source {
+                Source::World(hazard) => witch.resists(damage, hazard),
+                Source::Creature(striker) if striker.is_magic() => {
+                    witch.resists(damage, super::harm::Hazard::Spell)
+                }
+                Source::Creature(_) => damage,
+            };
         }
         if armor_helps {
             damage = damage_after_armor(damage, mob.kind.armor(), 0.0);
@@ -374,7 +384,7 @@ impl Game {
             if let Some(load) = load.filter(|_| self.game_rules.is_on(GameRule::MobDrops)) {
                 self.drop_load(&load, pos);
             }
-        } else if fresh {
+        } else if fresh && !is_own {
             self.play_monster_sound(pos, hurt, volume, high);
         }
         Some(killed)
@@ -638,13 +648,17 @@ impl Game {
                 if comes {
                     let aim = match manner {
                         Some(_) => Aim::WHOLE_WAY,
-                        None => Aim::Exactly,
+                        // Skeletons and witches stop a block before it.
+                        None => Aim::STROLL,
                     };
                     let who = mob.traveller(mob.pace(true), deepest, (mob.kind.chase_range(), aim));
                     let step = self.step_towards(&mut mob.route, &who, prey.feet);
                     (way, is_checked) = (step.by, step.is_checked);
-                    if manner.is_some() && step.is_stuck && mob.route.is_some() {
-                        mob.mind.pursuit.ends(prey.feet, &mut self.random);
+                    if let Some(how) = manner
+                        && step.is_stuck
+                        && mob.route.is_some()
+                    {
+                        mob.mind.pursuit.ends(how, prey.feet, &mut self.random);
                     }
                 } else if clings {
                     way = mob.runs_on();

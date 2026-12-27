@@ -31,6 +31,12 @@
   - After a blow at a shield, zombies and spiders push on and strike again after a second; zombies did so too early.
   - Endermen hunt endermites, which bite back.
   - Mobs with somebody right behind them turn round by the left.
+- Mobs next to a player were watched tick by tick beside the official server:
+  - The server knows that mobs push a player, and pushes them back from there. So spiders, wolves and endermen stand as far from you as on the official server.
+  - Cave spiders press at you for up to 10 seconds, pause, and come again; they circled for too long before.
+  - Wolves that you struck come back after 1.3 seconds, or as soon as they land from a leap, and mostly follow you at once when you walk away.
+  - Skeletons draw their bow as soon as they notice you; before, they waited up to half a second. They and witches stop a block before you.
+  - Harm from a splash potion pushes mobs away, also the witch who threw it.
 - Blocks sound as on the official server when others place them, walk or fall on them, over 1,200 of them. Creepers, cats, foxes and other soft walkers are heard on what they walk on. Falls raise dust, and whoever mines a block is seen and heard by others.
 - Mobs in water: zombies and skeletons sink and walk on the ground, other mobs paddle at the surface and climb out over a low bank, all swim as slowly as on the official server, and streams carry them away, so farms that wash mobs along work. Lava is thicker than water.
 - Lightning strikes in thunderstorms, as often as on the official server. It hurts whoever is near, lights fires, charges creepers, whose explosion is then twice as strong, and cleans copper. Lightning rods within 128 blocks draw it, and players, animals and monsters in the open do too. `/summon lightning_bolt` works.

@@ -2,12 +2,10 @@
 //!
 //! Why: without it a herd becomes a single cow with many heads, and a zombie
 //! stands inside the player it hits.
-//! Done: pushes between mobs and by players, with the stronger one very near to a player,
-//! and a limit for dense crowds.
-//! Players are not pushed here: their own clients do that.
+//! Done: pushes between mobs and by players, and a limit for dense crowds. What mobs do to
+//! players, and that they push back once more: `drift`.
 //! Who has too many others in the same place is hurt (`max_entity_cramming`).
-//! TODO: why the official server pushes harder there is unknown, so where that ends is only
-//! as exact as our measurements.
+//! TODO: nothing known.
 //!
 //! Sources: 42 pairs of mobs at set distances, six cows put into one place, and zombies,
 //! endermen, wolves, drowned and cave spiders at a player who stands still, on the official
@@ -16,10 +14,10 @@
 use crate::server::game::game_rules::GameRule;
 use std::collections::{BTreeMap, HashMap};
 
-use super::super::Game;
 use super::super::harm::Hazard;
 use super::super::harm::mobs::Source;
 use super::super::health::takes_damage;
+use super::super::{Game, Player};
 use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
 
@@ -28,13 +26,6 @@ use crate::server::world::view::chunk_of;
 const PUSH: f64 = 0.05;
 /// Two mobs push each other twice in a tick, once in the turn of each.
 const MOB_PUSH: f64 = 2.0 * PUSH;
-/// A player pushes a mob so much more, whatever the gap is, if that is smaller than this.
-/// It is wider for cave spiders, whose half width is the smallest above `NARROW`.
-const CLOSE_PUSH: f64 = 0.0394;
-const CLOSE: f64 = 0.3;
-const CLOSE_CRAWLER: f64 = 0.52;
-const NARROW: f64 = 0.3;
-const CRAWLER: f64 = 0.35;
 /// Length of the sides of the cells that bodies are sorted into, wider than any
 /// of these mobs.
 const CELL: f64 = 2.0;
@@ -50,16 +41,16 @@ const PLAYER: (f64, f64) = (0.3, 1.8);
 
 /// Someone who takes up room.
 #[derive(Debug, Clone, Copy)]
-struct Body {
+pub(super) struct Body {
     id: i32,
-    feet: [f64; 3],
+    pub feet: [f64; 3],
     half_width: f64,
     height: f64,
-    /// Players push, but are not pushed.
+    /// Players push, but are pushed only in `drift`.
     is_mob: bool,
 }
 
-type Cells = HashMap<[i32; 2], Vec<Body>>;
+pub(super) type Cells = HashMap<[i32; 2], Vec<Body>>;
 
 fn cell_of(feet: [f64; 3]) -> [i32; 2] {
     [feet[0], feet[2]].map(|part| (part / CELL).floor() as i32)
@@ -76,6 +67,36 @@ fn others<'a>(cells: &'a Cells, body: &'a Body) -> impl Iterator<Item = &'a Body
 }
 
 impl Body {
+    pub fn of_player(player: &Player) -> Self {
+        Self {
+            id: player.entity_id,
+            feet: player.position,
+            half_width: PLAYER.0,
+            height: PLAYER.1,
+            is_mob: false,
+        }
+    }
+
+    /// The same one somewhere else.
+    pub fn moved_to(self, feet: [f64; 3]) -> Self {
+        Self { feet, ..self }
+    }
+
+    /// How this player pushes the mobs in the same place.
+    pub fn pushes_mobs(&self, cells: &Cells) -> Vec<(i32, [f64; 2])> {
+        let mobs = others(cells, self).filter(|other| other.is_mob);
+        let pushed = mobs.filter_map(|mob| Some((mob.id, mob.pushed_by(self)?)));
+        pushed.take(MOST).collect()
+    }
+
+    /// How those mobs push this player back, if there are any.
+    pub fn pushed_by_mobs(&self, cells: &Cells) -> Option<[f64; 2]> {
+        let pushes = self.pushes_mobs(cells).into_iter().map(|(_, by)| by);
+        pushes
+            .reduce(|sum, by| [sum[0] + by[0], sum[1] + by[1]])
+            .map(|sum| sum.map(|part| -part))
+    }
+
     /// How `other` pushes this body, if they are in each other.
     fn pushed_by(&self, other: &Self) -> Option<[f64; 2]> {
         let [dx, dy, dz] = [0, 1, 2].map(|axis| self.feet[axis] - other.feet[axis]);
@@ -90,14 +111,7 @@ impl Body {
             let side = if self.id < other.id { most } else { -most };
             return Some([side, 0.0]);
         }
-        let is_crawler = self.half_width > NARROW && self.half_width <= CRAWLER;
-        let close = if is_crawler { CLOSE_CRAWLER } else { CLOSE };
-        let more = if !other.is_mob && longer < close {
-            CLOSE_PUSH
-        } else {
-            0.0
-        };
-        let push = (most * longer.sqrt().min(1.0) + more) / longer;
+        let push = most * longer.sqrt().min(1.0) / longer;
         Some([dx * push, dz * push])
     }
 }
@@ -191,22 +205,14 @@ impl Game {
                 });
             }
         }
-        if cells.is_empty() {
-            return;
-        }
         let mut add = |body: Body| cells.entry(cell_of(body.feet)).or_default().push(body);
         for player in self.players.values() {
             if !player.health.dead && player.game_mode != GameMode::Spectator {
-                add(Body {
-                    id: player.entity_id,
-                    feet: player.position,
-                    half_width: PLAYER.0,
-                    height: PLAYER.1,
-                    is_mob: false,
-                });
+                add(Body::of_player(player));
             }
         }
         self.shove(&pushes(&cells));
+        self.drift_players(&cells);
         self.hurt_the_squeezed(&cells);
     }
 
@@ -289,28 +295,6 @@ mod tests {
             spider(1, [1.2, 0.0]).pushed_by(&player).unwrap(),
             [PUSH, 0.0],
         );
-    }
-
-    #[test]
-    fn a_player_pushes_harder_from_very_near() {
-        let push = |half_width, gap, is_mob| {
-            let other = Body {
-                is_mob,
-                ..cow(2, 0.0)
-            };
-            let mob = Body {
-                half_width,
-                ..cow(1, gap)
-            };
-            mob.pushed_by(&other).expect("they overlap")[0]
-        };
-        let plain = |gap: f64| PUSH * gap.sqrt();
-        // An enderman and a cave spider.
-        for (half_width, near, far) in [(0.3, 0.25, 0.35), (0.35, 0.45, 0.6)] {
-            assert!((push(half_width, near, false) - plain(near) - CLOSE_PUSH).abs() < 1e-9);
-            assert!((push(half_width, far, false) - plain(far)).abs() < 1e-9);
-            assert!((push(half_width, near, true) - MOB_PUSH * near.sqrt()).abs() < 1e-9);
-        }
     }
 
     #[test]

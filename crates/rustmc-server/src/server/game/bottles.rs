@@ -3,7 +3,7 @@
 //! Why: witches fight with them only, and a splash that ends at a wall of air would
 //! make standing back useless.
 //! Done: the flight, what a bottle breaks on, effects by the distance between the
-//! bodies, healing, harm and poison for mobs, and the packets.
+//! bodies, healing, harm with its push, poison for mobs, and the packets.
 //! TODO: bottles thrown by players and dispensers, lingering ones, bottles of water;
 //! the other lasting effects on mobs, and the swirls and saved time of their poison;
 //! bottles in the world's files.
@@ -21,8 +21,8 @@ use super::combat::entity_motion_packet;
 use super::effects::{Effect, EffectKind};
 use super::entity_files::ChunkPos;
 use super::explosion::blast::damage_to_player;
-use super::harm::mobs::Source;
-use super::harm::{Culprit, Hazard};
+use super::harm::Culprit;
+use super::harm::mobs::Striker;
 use super::health::{is_in_void, takes_damage};
 use super::movement::room::Room;
 use super::potions::{Potion, bottle_of};
@@ -54,6 +54,8 @@ const TOO_SHORT: u32 = 20;
 /// What the instant potions do from close by.
 const HEALING: f32 = 4.0;
 const HARM: f32 = 6.0;
+/// How hard harm from a bottle pushes mobs away from where it broke.
+const PUSH: f64 = 0.4;
 /// How far from its thrower it has to be before it can hit them.
 const LEFT_BEHIND: f64 = 1.0;
 /// Ticks between two updates; clients move it in between.
@@ -283,7 +285,8 @@ impl Game {
             return;
         }
         let amount = part_of(HARM, share);
-        let source = Source::World(Hazard::Spell);
+        let Thrower { entity_id, .. } = bottle.thrower;
+        let striker = Striker::splasher(entity_id, bottle.entity_id, bottle.position);
         match body.who {
             Victim::Player(id) => {
                 let player = self.players.get(&id);
@@ -299,12 +302,12 @@ impl Game {
                 }
             }
             Victim::Animal(id) => {
-                self.hurt_animal(id, amount, source);
+                self.strike_animal(id, amount, striker, PUSH, false);
             }
-            // A witch is safe from her own bottles.
-            Victim::Monster(id) if id == bottle.thrower.entity_id => {}
             Victim::Monster(id) => {
-                self.hurt_monster(id, amount, source);
+                // A witch takes no harm from her own bottles.
+                let amount = if id == entity_id { 0.0 } else { amount };
+                self.strike_monster(id, amount, striker, PUSH, false);
             }
         }
     }

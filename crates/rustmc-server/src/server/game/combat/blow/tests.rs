@@ -2,6 +2,7 @@
 
 use std::sync::mpsc::Receiver;
 
+use super::super::Told;
 use super::*;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -151,13 +152,13 @@ fn a_player_who_is_struck_flies_at_once_and_one_a_mob_struck_a_tick_later() {
     strike(&mut game, STRIKER, STRUCK);
     assert!(is_told(&game));
     game.players.get_mut(&STRUCK).expect("player").hurt_ticks = 0;
-    game.tell_pushes();
+    game.tell_pushes(Told::Next);
     let _ = is_told(&game);
     let mob = Striker::mob(77, [8.5, FEET, 7.5]);
     let cause = Cause::Mob("Zombie");
     assert!(game.damage_player_from_entity(STRUCK, 1.0, mob, Push::ByMob, cause));
     assert!(!is_told(&game));
-    game.tell_pushes();
+    game.tell_pushes(Told::Next);
     assert!(is_told(&game));
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -41,9 +41,9 @@ const REACH: f64 = 0.83;
 const DAMAGE: f32 = 4.0;
 const PUSH: f64 = 0.4;
 const BITES_EVERY: u32 = 20;
-/// Ticks from a blow until it walks back at whoever struck it, at least and at most. It may
-/// leap before that.
-pub(super) const TURNS_AFTER: [u32; 2] = [11, 26];
+/// Ticks from a blow until it walks back at whoever struck it, each as likely as the others.
+/// One that leaps before that walks on when it is down again.
+pub(super) const TURNS_AFTER: [u32; 8] = [22, 24, 24, 24, 25, 25, 25, 25];
 /// Ticks until one that a leap took to its foe looks whether it can come nearer.
 const STEPS_UP_AFTER: u32 = 6;
 
@@ -250,6 +250,9 @@ impl Game {
     /// Whether a wolf goes on towards its foe at `feet`. Not when it just was struck, nor for
     /// a while once it was there.
     fn keeps_up(&mut self, animal: &mut Animal, feet: [f64; 3]) -> Turn {
+        if animal.mind.lands {
+            animal.halts = 0;
+        }
         if animal.halts > 0 {
             animal.halts -= 1;
             return Turn::Rests;
@@ -260,7 +263,10 @@ impl Game {
                 animal.halts = STEPS_UP_AFTER;
                 return Turn::Rests;
             }
-            animal.mind.pursuit.ends(feet, &mut self.random);
+            animal
+                .mind
+                .pursuit
+                .ends(Manner::Stands, feet, &mut self.random);
         }
         let hunt = &mut animal.mind.pursuit;
         let turn = hunt.turn(Manner::Stands, (feet, false), &mut self.random);

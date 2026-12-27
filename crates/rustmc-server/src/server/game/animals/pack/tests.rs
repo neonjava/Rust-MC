@@ -116,8 +116,11 @@ fn a_struck_wolf_turns_back_after_a_moment() {
         assert_eq!(goal.is_some(), watches.is_some(), "it does not look back");
         goal.is_some()
     });
-    let [least, most] = TURNS_AFTER;
-    assert!((least..=most).contains(&waited.expect("it turns back")));
+    assert!(TURNS_AFTER.contains(&waited.expect("it turns back")));
+    // One that leapt before that goes on when it lands.
+    (animal.halts, animal.mind.lands) = (TURNS_AFTER[0], true);
+    let errand = game.wolf_errand(&mut animal, &[]).expect("a fight");
+    assert!(errand.parts().0.is_some() && animal.halts == 0);
     end(game, dir);
 }
 

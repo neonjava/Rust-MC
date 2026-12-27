@@ -5,13 +5,14 @@
 //! Done: a new way when the goal moved or the mob got stuck, a pause after each
 //! search that is longer after a long one, and a limit for all mobs together in
 //! one tick. Those who do not get a turn keep their old way. Each place is looked
-//! at again before a mob goes there, since players dig and pour lava. Spiders run on at
-//! the end of a way, and do not go the same way twice.
+//! at again before a mob goes there, since players dig and pour lava. Who does not get to
+//! one in time gives up. Spiders run on at the end of a way, and do not go the same way twice.
 //!
 //! Sources: the numbers are our own choice, measured in docs/BENCHMARKS.md; how spiders
-//! end a way from the official Java 26.3 server (docs/provenance/mob-paths.md).
+//! end a way, and when mobs give up, from the official Java 26.3 server (docs/provenance/mob-paths.md).
 
 use super::super::Game;
+use super::super::mobs::attribute_of;
 use super::super::movement::room::Blocks;
 use super::{Cell, Found, Reach, Walker, beyond_reach, distance, find, still_stands};
 
@@ -25,10 +26,9 @@ const PAUSE: u64 = 10;
 const PLACES_PER_TICK: u64 = 10;
 /// How much longer it rests if it found no way to the end.
 const PATIENCE: u64 = 2;
-/// Ticks after which a mob that did not get to the next place is lost.
-const LOST: u64 = 80;
-/// The same in water and lava, where a block takes a slow mob twice as long.
-const LOST_IN_FLUID: u64 = 160;
+/// Ticks in which a mob with a speed attribute of 1 has to get one block nearer to the next
+/// place. After that it is lost. Slower ones get more, for example 200 ticks with 0.3.
+const PATIENCE_PER_BLOCK: f64 = 60.0;
 /// A goal that moved less than this is still the same.
 const SAME_GOAL: f64 = 1.0;
 /// The same for a mob that stands where its way ended: somebody who went on meanwhile is
@@ -71,8 +71,8 @@ pub(in crate::server::game) struct Route {
     complete: bool,
     /// The tick from which on it may look for a new one.
     again: u64,
-    /// The tick in which it got to its last place.
-    last_reached: u64,
+    /// Until when it has to be at the next place.
+    lost_at: Option<u64>,
     /// How fast one that climbs runs on at its end, and whether it is there.
     pace: f64,
     has_run_on: bool,
@@ -104,7 +104,7 @@ impl Route {
             goal,
             complete: found.complete,
             again: tick + pause * times,
-            last_reached: tick,
+            lost_at: None,
             pace: 0.0,
             has_run_on: false,
         }
@@ -135,28 +135,32 @@ impl Route {
 
     /// The place it goes to now from `position`, unless it is at the end. One is reached
     /// when less than `slack` is missing along each axis to what is `lead` before it, or
-    /// when it is behind.
+    /// when it is behind. `pace` is how far it goes in a tick.
     fn ahead(
         &mut self,
-        (position, in_fluid): ([f64; 3], bool),
+        (position, pace): ([f64; 3], f64),
         (slack, lead): (f64, f64),
         tick: u64,
     ) -> Option<[f64; 3]> {
-        let lost = if in_fluid { LOST_IN_FLUID } else { LOST };
         while let Some(place) = self.places.get(self.next) {
             let [dx, dy, dz] = std::array::from_fn(|axis| place[axis] - position[axis]);
             let missing = (dx - lead).abs().max((dz - lead).abs());
             let is_there = missing < slack && dy.abs() < REACHED_HEIGHT;
             if !is_there && !self.is_behind(*place, position) {
-                if tick.saturating_sub(self.last_reached) <= lost {
-                    return Some(*place);
+                let place = *place;
+                let lost_at = *self.lost_at.get_or_insert_with(|| {
+                    let patience = PATIENCE_PER_BLOCK / attribute_of(pace).max(f64::EPSILON);
+                    tick.saturating_add((distance(place, position) * patience) as u64)
+                });
+                if tick <= lost_at {
+                    return Some(place);
                 }
-                // It fell, or was pushed, somewhere else.
+                // It fell, was pushed somewhere else, or somebody is in its way.
                 self.give_up();
                 return None;
             }
             self.next += 1;
-            self.last_reached = tick;
+            self.lost_at = None;
         }
         None
     }
@@ -178,14 +182,9 @@ impl Route {
     }
 
     #[cfg(test)]
-    pub(super) fn step_along(
-        &mut self,
-        who: &Traveller,
-        in_fluid: bool,
-        tick: u64,
-    ) -> Option<[f64; 2]> {
+    pub(super) fn step_along(&mut self, who: &Traveller, tick: u64) -> Option<[f64; 2]> {
         let place = self.ahead(
-            (who.position, in_fluid),
+            (who.position, who.speed),
             (who.walker.slack(), who.walker.lead()),
             tick,
         )?;
@@ -308,13 +307,14 @@ impl Game {
             self.planner.used += found.looked_at.max(1);
             let mut new = Route::new(walker.first_cell(position), found, goal, tick);
             let same = |old: &Route| old.from == new.from && old.places == new.places;
-            if who.climbs && route.as_ref().is_some_and(|old| old.is_over() && same(old)) {
+            let was_there = |old: &Route| old.is_over() && old.complete && same(old);
+            if who.climbs && route.as_ref().is_some_and(was_there) {
                 // The way it went before is behind it: it only runs on.
                 new.ends_here();
             }
             *route = Some(new);
         }
-        let body = (position, self.is_fluid_at(position));
+        let body = (position, who.speed);
         match route {
             None => Course::Stuck,
             Some(route) => match route.ahead(body, (who.walker.slack(), who.walker.lead()), tick) {
@@ -451,6 +451,7 @@ fn step_to(position: [f64; 3], place: [f64; 3], speed: f64) -> [f64; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::game::mobs::speed;
 
     fn route(places: &[[f64; 3]]) -> Route {
         let found = Found {
@@ -465,19 +466,19 @@ mod tests {
     fn a_mob_goes_from_place_to_place() {
         let mut route = route(&[[1.5, 0.0, 0.5], [2.5, 1.0, 0.5]]);
         assert_eq!(
-            route.ahead(([0.5, 0.0, 0.5], false), (0.3, 0.0), 101),
+            route.ahead(([0.5, 0.0, 0.5], 0.2), (0.3, 0.0), 101),
             Some([1.5, 0.0, 0.5])
         );
         assert_eq!(
-            route.ahead(([1.3, 0.0, 0.5], false), (0.3, 0.0), 101),
+            route.ahead(([1.3, 0.0, 0.5], 0.2), (0.3, 0.0), 101),
             Some([2.5, 1.0, 0.5])
         );
         // Below the step it is not there yet.
         assert_eq!(
-            route.ahead(([2.4, 0.0, 0.5], false), (0.3, 0.0), 101),
+            route.ahead(([2.4, 0.0, 0.5], 0.2), (0.3, 0.0), 101),
             Some([2.5, 1.0, 0.5])
         );
-        assert_eq!(route.ahead(([2.4, 1.0, 0.5], false), (0.3, 0.0), 101), None);
+        assert_eq!(route.ahead(([2.4, 1.0, 0.5], 0.2), (0.3, 0.0), 101), None);
         assert!(route.complete);
     }
 
@@ -493,7 +494,7 @@ mod tests {
     #[test]
     fn a_mob_that_leapt_does_not_go_back() {
         let places = [[1.5, 0.0, 0.5], [2.5, 0.0, 0.5], [3.5, 0.0, 0.5]];
-        let ahead = |position| route(&places).ahead((position, false), (0.3, 0.0), 101);
+        let ahead = |position| route(&places).ahead((position, 0.2), (0.3, 0.0), 101);
         assert_eq!(ahead([1.0, 0.0, 0.9]), Some(places[0]));
         assert_eq!(ahead([1.9, 0.0, 0.9]), Some(places[1]));
         assert_eq!(ahead([2.9, 0.0, 0.1]), Some(places[2]));
@@ -503,23 +504,16 @@ mod tests {
     }
 
     #[test]
-    fn a_mob_that_fell_off_its_way_looks_for_another() {
-        let mut route = route(&[[1.5, 3.0, 0.5]]);
-        let below = [1.5, 0.0, 0.5];
-        assert!(
-            route
-                .ahead((below, false), (0.3, 0.0), 100 + LOST)
-                .is_some()
-        );
-        // Swimming takes longer.
-        assert!(
-            route
-                .clone()
-                .ahead((below, true), (0.3, 0.0), 101 + LOST)
-                .is_some()
-        );
-        assert_eq!(route.ahead((below, false), (0.3, 0.0), 101 + LOST), None);
-        assert!(!route.complete, "it may look again");
+    fn who_does_not_get_to_a_place_in_time_gives_up() {
+        // A cave spider, and a zombie: 60 ticks for a block, divided by the speed attribute.
+        for (attribute, lost) in [(0.3, 150), (0.23, 195)] {
+            let mut route = route(&[[1.5, 0.0, 0.5]]);
+            let near = ([0.75, 0.0, 0.5], speed(attribute, 1.0));
+            assert!(route.ahead(near, (0.3, 0.0), 100).is_some());
+            assert!(route.ahead(near, (0.3, 0.0), 100 + lost).is_some());
+            assert_eq!(route.ahead(near, (0.3, 0.0), 102 + lost), None);
+            assert!(!route.complete, "it may look again");
+        }
     }
 
     #[test]
@@ -527,9 +521,7 @@ mod tests {
         // As official spiders: the place is the middle of two cells, half a block further.
         let is_there = |z| {
             let mut route = route(&[[1.0, 0.0, 1.0]]);
-            route
-                .ahead(([0.9, 0.0, z], false), (0.7, 0.5), 101)
-                .is_none()
+            route.ahead(([0.9, 0.0, z], 0.2), (0.7, 0.5), 101).is_none()
         };
         assert!(is_there(1.19) && !is_there(1.21));
     }

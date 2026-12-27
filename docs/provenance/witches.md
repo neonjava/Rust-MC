@@ -86,10 +86,14 @@ chances and that the last effect is 20% more speed are from minecraft.wiki (Witc
 
 It takes 15% of the harm of magic (the tag `witch_resistant_to`), and none of its own bottles.
 
+Harm from a bottle pushes mobs by 0.4 away from where it broke, as a blow does. That is so for the
+witch as well when she stands within reach of her own splash: 9 of 16 that were pushed to 3.6 blocks
+from a player were thrown back to about 5.5 blocks within 17 seconds, without a hurt sound.
+
 ## Not done
 
 - Swirls around a witch that drank, and her effects in the world's files.
 - Lasting effects of a splash on mobs, which have no effects yet.
-- The push that a harming splash gives mobs, and their anger at the witch.
+- The anger of mobs at the witch whose bottle hurt them.
 - Bottles in the world's files, and those of players: brewing comes later.
 - Raids, and villagers that lightning turns into witches.

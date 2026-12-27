@@ -13,6 +13,7 @@
 //! (docs/provenance/mob-behaviour.md).
 
 mod crowd;
+mod drift;
 mod fear;
 mod foe;
 mod look;
@@ -22,13 +23,15 @@ mod steer;
 mod voice;
 mod wander;
 
+pub(super) use drift::Drift;
 pub(super) use fear::{CLOSE, Feared, away_from};
 pub(super) use foe::{Foe, FoeBody, PLAYER_HALF_WIDTH};
 pub(super) use look::{Gaze, Glances, Habits, Look, WALKING_LIMIT, between};
 pub(super) use pursuit::{Manner, Pursuit, Turn};
 pub(super) use show::{Pose, Told, show};
 pub(super) use steer::{
-    LEAP_UP, LEAP_UP_OF_CATS, PACE, ahead, knocked, leap_towards, speed, turned, yaw_along,
+    LEAP_UP, LEAP_UP_OF_CATS, PACE, ahead, attribute_of, knocked, leap_towards, speed, turned,
+    yaw_along,
 };
 pub(super) use voice::{STEP_VOLUME, Voice, pitch};
 pub(super) use wander::{Idle, Rhythm, flight_from};

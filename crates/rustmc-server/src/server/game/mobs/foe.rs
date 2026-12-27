@@ -14,7 +14,6 @@ use crate::server::game::blocks::PLAYER_HEIGHT;
 use crate::server::game::combat::Push;
 use crate::server::game::harm::Striker;
 use crate::server::game::health::{Cause, takes_damage};
-use crate::server::game::stride::kept;
 
 /// Half the width of a player.
 pub(in crate::server::game) const PLAYER_HALF_WIDTH: f64 = 0.3;
@@ -29,9 +28,8 @@ pub(in crate::server::game) enum Foe {
 /// The push of the blow that comes before a throw, and the share of it that is left.
 const BLOW: f64 = 0.4;
 const HALF: f64 = 0.5;
-/// How fast a throw goes up, and what a player still has of that after a tick.
+/// How fast a throw goes up.
 const HIGHEST_THROW: f64 = 0.4;
-const THROWN_UP: f64 = 0.314;
 
 /// Where a foe stands, and how large it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -130,9 +128,7 @@ impl Game {
         push: [f64; 2],
     ) {
         if let Foe::Player(id) = foe {
-            // Clients are told how fast they still are after a tick on the ground.
-            let [x, z] = push.map(|part| part * kept(true));
-            let thrown = Push::Thrown([x, THROWN_UP, z]);
+            let thrown = Push::Thrown([push[0], HIGHEST_THROW, push[1]]);
             self.damage_player_from_entity(id, damage, goat, thrown, Cause::Mob(name));
             return;
         }

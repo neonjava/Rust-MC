@@ -23,8 +23,7 @@ use std::sync::Arc;
 use super::attributes::Attribute;
 use super::harm::{Striker, counted};
 use super::health::{Cause, takes_damage};
-use super::mobs::knocked;
-use super::stride::kept;
+use super::mobs::{Drift, knocked};
 use super::{Game, Player};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
@@ -56,14 +55,15 @@ const LEAST_WEAR: u32 = 1;
 pub use super::hunger::Difficulty;
 
 impl Player {
-    /// How the player moves as far as the server knows: only up and down.
-    fn speed(&self) -> [f64; 3] {
+    /// How the player moves as far as the server knows: how they fall, and what others
+    /// did to them.
+    pub(super) fn speed(&self) -> [f64; 3] {
         let falls = if self.on_ground {
             STANDING_FALL
         } else {
             (self.pace.rise() - GRAVITY) * AIR_DRAG
         };
-        [0.0, falls, 0.0]
+        self.drift.speed(falls)
     }
 
     /// The defense points and the toughness of what the player wears.
@@ -89,14 +89,22 @@ pub(super) enum Push {
     ByPlayer { further: Option<([f64; 2], f64)> },
     /// An explosion, whose own packet moves the player.
     ByBlast([f64; 3]),
-    /// A throw, given as what is left of it after a tick.
+    /// A throw, which gives them this speed.
     Thrown([f64; 3]),
+}
+
+/// When the speed of a player who was hurt is told: with what is left of it at the beginning
+/// of the next tick, or only after they drifted once more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Told {
+    Next,
+    AfterDrift,
 }
 
 /// A speed that others, and maybe the player, still have to be told.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Pushed {
-    velocity: [f64; 3],
+    when: Told,
     /// Whether the player knows it already.
     is_known: bool,
 }
@@ -106,12 +114,6 @@ pub(super) struct Pushed {
 pub(super) fn hurt_yaw(from: [f64; 3], to: [f64; 3], yaw: f32) -> f32 {
     let along = (from[2] - to[2]).atan2(from[0] - to[0]).to_degrees();
     along as f32 - yaw
-}
-
-/// What is left of a speed after one tick.
-fn a_tick_later([x, y, z]: [f64; 3], on_ground: bool) -> [f64; 3] {
-    let kept = kept(on_ground);
-    [x * kept, (y - GRAVITY) * AIR_DRAG, z * kept]
 }
 
 /// Vanilla armor mitigation formula (`minecraft.wiki/Armor`).
@@ -228,24 +230,29 @@ impl Game {
         };
         let (at, on_ground, speed) = (player.position, player.on_ground, player.speed());
         let struck = knocked(speed, from, (at, on_ground), PUSH);
+        // What the player is told at once, and the speed that they have for the server.
         let (now, later) = match push {
-            Push::ByMob => (None, a_tick_later(struck, on_ground)),
-            Push::ByTouch => (Some(struck), a_tick_later(struck, on_ground)),
+            Push::ByMob => (None, struck),
+            Push::ByTouch => (Some(struck), struck),
             Push::ByPlayer { further } => {
                 let whole = further.map_or(struck, |([x, z], force)| {
                     let behind = [at[0] - x, at[1], at[2] - z];
                     knocked(struck, behind, (at, on_ground), force)
                 });
+                // The server leaves it to the client.
                 (Some(whole), speed)
             }
             Push::ByBlast(push) => {
                 let blown = std::array::from_fn(|axis| speed[axis] + push[axis]);
-                (None, a_tick_later(blown, on_ground))
+                (None, blown)
             }
-            Push::Thrown(left) => (None, left),
+            Push::Thrown(speed) => (None, speed),
         };
+        if !matches!(push, Push::ByPlayer { .. }) {
+            player.drift = Drift::thrown(later, on_ground);
+        }
         player.pushed = Some(Pushed {
-            velocity: later,
+            when: Told::Next,
             is_known: now.is_some(),
         });
         // Explosions do not say from where they hit.
@@ -270,18 +277,18 @@ impl Game {
     pub(super) fn stop_player(&mut self, id: ConnectionId) {
         if let Some(player) = self.players.get_mut(&id) {
             player.pushed = Some(Pushed {
-                velocity: player.speed(),
+                when: Told::AfterDrift,
                 is_known: false,
             });
         }
     }
 
-    /// Tells how players move who were pushed in the last tick.
-    pub(super) fn tell_pushes(&mut self) {
+    /// Tells how players move who were hurt in the last tick and whose turn is `now`.
+    pub(super) fn tell_pushes(&mut self, now: Told) {
         let mut told = Vec::new();
         for (&id, player) in &mut self.players {
-            if let Some(pushed) = player.pushed.take() {
-                let packet = entity_motion_packet(player.entity_id, pushed.velocity);
+            if let Some(pushed) = player.pushed.take_if(|pushed| pushed.when == now) {
+                let packet = entity_motion_packet(player.entity_id, player.speed());
                 told.push((id, player.entity_id, Arc::new(packet), !pushed.is_known));
             }
         }

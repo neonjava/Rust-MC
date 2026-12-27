@@ -33,6 +33,10 @@ slanted and straight steps: fox 54 of 54, wolf 49 of 49, pig 49 of 53, sheep 39 
 - Wide mobs rub past corners for that reason, slowly at the end.
 - One that a leap or a blow took past a place does not go back to it. In RustMC a place is behind
   a mob that is nearer to the one after it than from that place, or than to that place.
+- A mob that does not get to the next place in time gives up, for example because a player stands
+  in its way. It has 60 ticks for each block that was left when it turned to that place, divided by
+  its speed attribute: 200 ticks a block for a cave spider with 0.3. 27 of 29 that pressed at a
+  player for 101 to 215 ticks gave up after 197 to 224 ticks a block.
 
 ## How spiders end a way
 
@@ -52,6 +56,10 @@ slanted and straight steps: fox 54 of 54, wolf 49 of 49, pig 49 of 53, sheep 39 
 - If it looks for a way again from the same cell, it gets the way it already went, and that is
   behind it. So it only runs on, and turns round at 0.90 blocks from the player where one on a new
   way comes as near as 0.70: 203 times of 213.
+
+- The pause until a spider looks for a way again begins when it sets off, not when it gets there.
+  Of 53 cave spiders that gave up, 13 came again within 5 ticks and half within 13. Those that got
+  there came again after 28 ticks in the middle.
 
 ## How it was compared
 

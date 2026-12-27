@@ -218,7 +218,9 @@ struct Player {
     struck_at: u64,
     /// The last tick in which they struck or swung an arm, and how often.
     blows: (u64, u8),
-    /// How a hit moves them, until all are told.
+    /// The speed that hits and mobs gave them, as far as the server knows.
+    drift: mobs::Drift,
+    /// Whether the others, and maybe they, still have to be told of it.
     pushed: Option<combat::Pushed>,
     /// Until when others see them lie dead.
     lies_until: Option<u64>,
@@ -673,6 +675,7 @@ impl Game {
                 last_hurt: 0.0,
                 struck_at: self.tick,
                 blows: (self.tick, 0),
+                drift: mobs::Drift::default(),
                 pushed: None,
                 lies_until: None,
                 feet: mobs::Voice::default(),
@@ -782,6 +785,7 @@ impl Game {
                     if player.awaiting_teleport == u32::try_from(confirmed.teleport_id).ok() {
                         player.awaiting_teleport = None;
                         player.pace.restart(player.position);
+                        player.drift = mobs::Drift::default();
                     }
                     Ok(())
                 }
@@ -861,7 +865,7 @@ impl Game {
         // Changes go to those who already see a player before new viewers
         // get the player whole.
         self.sync_entity_data();
-        self.tell_pushes();
+        self.tell_pushes(combat::Told::Next);
         self.tell_struck_mobs();
         self.bury_players();
         self.track_players();
@@ -878,9 +882,10 @@ impl Game {
         self.tick_xp_orbs();
         self.tick_animals();
         self.tick_monsters();
-        self.push_mobs_apart();
         self.tick_arrows();
         self.tick_bottles();
+        self.push_mobs_apart();
+        self.tell_pushes(combat::Told::AfterDrift);
         self.tick_later();
         self.tick_furnaces();
         self.tick_open_windows();

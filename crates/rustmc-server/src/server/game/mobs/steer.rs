@@ -35,6 +35,11 @@ pub(in crate::server::game) fn speed(attribute: f64, factor: f64) -> f64 {
     PACE * (attribute * factor).powi(2)
 }
 
+/// The speed attribute of a mob that goes so many blocks a tick, with its hurry.
+pub(in crate::server::game) fn attribute_of(pace: f64) -> f64 {
+    (pace / PACE).sqrt()
+}
+
 /// An angle from -180 up to 180 degrees. Half a turn is -180, so that a mob turns right
 /// around by its left.
 pub(super) fn wrapped(angle: f32) -> f32 {

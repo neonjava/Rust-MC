@@ -471,7 +471,8 @@ impl Game {
             Source::Creature(_) if fresh => {
                 // Wolves bite back.
                 if animal.wolf.is_some() {
-                    animal.halts = between(pack::TURNS_AFTER, &mut self.random);
+                    let after = self.random.next_int_bounded(pack::TURNS_AFTER.len() as u32);
+                    animal.halts = pack::TURNS_AFTER[after as usize];
                 } else if !rolls {
                     animal.panic_ticks = between(animal.kind.panic(), &mut self.random);
                     animal.halts = 0;

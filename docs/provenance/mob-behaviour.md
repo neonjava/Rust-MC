@@ -116,7 +116,7 @@ waterfalls that press down.
 - A drowned in the air falls faster than others, by another 0.008 in each tick.
 - Two bodies that overlap push each other. Along the longer side of the gap a push moves
   a mob 0.05 × √gap, at most 0.05, and along the other side in proportion. Two mobs push
-  each other twice per tick, a player pushes a mob once. 18 pairs of spiders at gaps from
+  each other twice per tick, and a player pushes a mob twice, see below. 18 pairs of spiders at gaps from
   0.2 to 1.2 blocks, straight and diagonal, and 24 pairs of zombies, spiders,
   cows and chickens gave these numbers.
 
@@ -154,37 +154,46 @@ waterfalls that press down.
   to do: it looks around, and about once in 250 ticks it strolls off and comes back. It strikes
   when it gets there and again when a round begins. So it follows a player who steps aside up to
   20 ticks later.
-- Wolves stand at their foe for 19 to 25 ticks after they got there. Four of five follow at once
-  when it steps more than a block aside, and the others within 24 ticks. With a foe who stands, 3
-  of 16 came near again within 40 ticks. RustMC lets them look for a better place in one of 75
-  ticks and find one in a third of these cases, which gives the same numbers.
+- Wolves stand at their foe. When it stepped more than a block aside, 79 % of 105 followed at once,
+  also those that had stood for 8 ticks only. The others did so 17 to 40 ticks after they got
+  there. With a foe who stands, one of three wolves came near once more, 8 to 81 ticks after it got
+  there, and all 32 stood still for the 220 ticks after that. When the foe had just stepped aside
+  it was one of four within 19 ticks.
 - Spiders follow within 10 ticks, and come near again after 20 ticks or more, 34 in the middle. After
   a leap they set off again 2 ticks after the landing: 27 of 27. How they end a way is in
   [mob-paths.md](mob-paths.md#how-spiders-end-a-way).
 - A wolf or a spider in a leap neither steers nor bites, and its head goes back to its body.
   After the landing it keeps its speed for one tick, in which it can bite, and walks from the
   next one: 0.107, 0.097, 0.088, 0.138 and 0.165 blocks in the ticks around it for wolves.
-  Wolves leap only on their way, or right after a blow, and turn back 11 to 26 ticks after it
-  without looking at who struck them before.
+  Wolves leap only on their way, or right after a blow. One that does not leap walks back 26 or
+  27 ticks after the blow in 24 of 28 cases and 22 to 24 in the others, without looking at who
+  struck it before. One that leaps walks 2 ticks after the landing: 11 of 11.
 
-Very near to a player who stands, a mob is pushed harder, by another 0.0394 blocks along the longer
-side of the gap, whatever the gap is. The share of the ticks in which that was so, by the gap:
+### Mobs next to a player
 
-| Gap | Endermen | Cave spiders | Wolves |
+The official server moves its own copy of a player as well, though the client decides where the
+player is. In each tick:
+
+1. A mob that overlaps the player is pushed from where the player is.
+2. The copy moves with the speed that hits and mobs gave it, and stops at walls. A mob that
+   still overlaps it is pushed once more, from there.
+3. The speed shrinks to 0.546 on the ground and to 0.91 in the air. The next tick begins at the
+   place that the client tells.
+
+A mob pushes the copy as hard as the copy pushes the mob. A hit halves the speed, adds 0.4 away from
+whoever struck, and throws the copy up for 5 to 8 ticks.
+
+This was found from the ways of mobs at players who stood still (27 December 2026). The share of
+ticks in which the rule gives the next place of the mob to within 0.004 blocks:
+
+| | Ticks | With both pushes | With the first alone |
 | --- | --- | --- | --- |
-| Up to 0.25 | 244 of 245 | | |
-| 0.25 to 0.30 | 125 of 199 | | 7 of 7 |
-| 0.30 to 0.35 | 65 of 217 | | 21 of 34 |
-| 0.35 to 0.45 | 21 of 341 | 179 of 181 | 50 of 180 |
-| 0.45 to 0.50 | 1 of 61 | 1,457 of 1,719 | 8 of 77 |
-| 0.50 to 0.55 | 0 of 40 | 400 of 766 | 7 of 78 |
-| 0.55 to 0.65 | 0 of 3 | 40 of 381 | 0 of 64 |
+| Cave spiders | 3,509 | 94 % | 33 % |
+| Spiders | 504 | 90 % | 75 % |
+| Endermen | 90 | 76 % | 54 % |
 
-Zombies, husks and drowned had it in 12 of 12 ticks below 0.25 blocks, in 1 of 22 up to 0.30, and in
-about one of ten between 0.4 and 0.5. They are nearer than 0.3 in only one of 200 ticks.
-
-Why is unknown. RustMC pushes harder below a gap of 0.52 blocks for cave spiders and of 0.3 for all
-others, where about half of the ticks are on either side.
+Harm that does not come from a hit, such as poison, tells the client this speed after the next
+step of the copy: 94 % of the told speeds were the same to the last digit.
 
 Entity data index 15, bit `04`, shows that a monster is angry.
 
