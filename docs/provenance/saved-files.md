@@ -28,10 +28,10 @@ decodes every chunk of the save's region `r.0.0` with the provisioned 26.3
 registry table and checks that re-encoding gives back the same blocks and
 biomes.
 
-A world of the official server went to RustMC and back on 28 December 2026. In it stood 57 blocks
+A world of the official server went to RustMC and back on 28 December 2026. In it stood 58 blocks
 with contents or odd states, among them chests with bundles, books and custom data, locked and
 unopened loot chests, spawners, beehives, command blocks and shelves, and every kind of entity that
-can be summoned but players, lightning, the wither and the dragon, most of which RustMC does not
+can be summoned but fishing bobbers, lightning, the wither and the dragon, most of which RustMC does not
 know. A player went through it on RustMC and placed a block in 23 chunks.
 
 - No entity and no block with contents was lost, neither in RustMC nor afterwards on the official

@@ -115,8 +115,6 @@ const BREED_DONE_RANGE: f64 = 3.0;
 /// Maximum eye-to-animal distance for `INTERACT`.
 pub const INTERACT_REACH: f64 = 4.5;
 
-/// Ticks without a push between two legs of a flight, after the one in which it arrived.
-const FLIGHT_HALTS: u32 = 2;
 /// How near a place an animal is there.
 const REACHED: f64 = 0.35;
 /// The most a body turns in one tick, in degrees.
@@ -591,6 +589,9 @@ impl Game {
             let mut is_eating = false;
             // What it cannot take its eyes off.
             let mut watches = None;
+            // In the tick of a blow its legs still push it the way it went. It looks for a
+            // new one when it is back on its feet.
+            let is_thrown = animal.panic_ticks > 0 && animal.protection.is_knocked();
             // A rabbit that already runs from somebody runs on.
             let runs = animal.rabbit.as_ref().is_some_and(rabbits::Rabbit::runs);
             if animal.panic_ticks > 0 && !runs {
@@ -598,15 +599,16 @@ impl Game {
                 animal.mind.idle.walks(rhythm, &mut self.random);
                 animal.wander_target = animal
                     .wander_target
-                    .filter(|place| !is_there(animal.position, *place));
+                    .filter(|place| !is_thrown && !is_there(animal.position, *place));
                 if animal.wander_target.is_some() {
-                    animal.halts = FLIGHT_HALTS;
+                    animal.halts = animal.kind.halts();
                 } else if animal.halts > 0 {
                     // It stops for a moment at each turn.
                     animal.halts -= 1;
-                } else {
+                } else if !is_thrown && (animal.on_ground || self.is_fluid_at(animal.position)) {
                     animal.wander_target = Some(flight_from(animal.position, &mut self.random));
                 }
+                animal.forget_refuge();
                 let place = animal.wander_target;
                 goal = place.map(|place| (level(animal.position, place), Doing::Flees));
                 aim = animal.kind.stroll();
@@ -708,6 +710,9 @@ impl Game {
                     animal.wander_target = None;
                 }
             }
+            if is_thrown && !runs {
+                (way, is_checked) = (animal.mind.way, true);
+            }
             if let Some(run) = animal.goat.as_ref().and_then(Goat::runs) {
                 let speed = animal.kind.pace(Doing::Bolts);
                 (way, is_checked) = (run.map(|part| part * speed), true);
@@ -731,6 +736,7 @@ impl Game {
                 animal.yaw = turned(animal.yaw, yaw, BODY_TURN);
                 way = ahead(way, animal.yaw);
             }
+            animal.mind.way = way;
             if leaps {
                 animal.mind.look.start(Gaze::Nothing, 0);
             } else if let Some(place) = watches {
@@ -875,22 +881,13 @@ impl Game {
             velocity: animal.velocity,
             on_ground: animal.on_ground,
         };
-        let knocked = animal.protection.is_knocked() || animal.mind.leaps;
+        let knocked = !animal.on_ground && animal.protection.is_knocked() || animal.mind.leaps;
         let (is_blocked, dip) = self.stride_in_world(&mut stance, legs, way, knocked);
         self.play_splash(Faller::Animal, stance.position, &dip);
         animal.mind.dip = dip;
         if is_blocked && made_no_way(before, &stance, way) {
             animal.wander_target = None;
-            // Who runs away looks for another way.
-            if let Some(cat) = &mut animal.cat {
-                cat.flees_to = None;
-            }
-            if let Some(rabbit) = &mut animal.rabbit {
-                rabbit.flees_to = None;
-            }
-            if let Some(fox) = &mut animal.fox {
-                fox.flees_to = None;
-            }
+            animal.forget_refuge();
             if let Some(route) = &mut animal.route {
                 route.give_up();
             }

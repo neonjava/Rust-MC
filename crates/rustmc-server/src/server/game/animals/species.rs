@@ -394,7 +394,17 @@ impl AnimalKind {
     pub(super) fn panic(self) -> [u32; 2] {
         match self {
             Self::Goat => [108, 148],
+            // Then it runs from whoever struck it.
+            Self::Fox => [44, 48],
             _ => [40, 64],
+        }
+    }
+
+    /// Ticks without a push between two legs of its flight, after the one in which it arrived.
+    pub(super) fn halts(self) -> u32 {
+        match self {
+            Self::Fox => 1,
+            _ => 2,
         }
     }
 
@@ -620,6 +630,16 @@ impl Animal {
         let is_free = self.kind == AnimalKind::Ocelot
             || pet.is_none_or(|pet| pet.owner.is_some() && !pet.sits);
         self.in_love_ticks > 0 && !self.is_baby() && is_free
+    }
+
+    /// Lets it look for another place to run to from somebody.
+    pub(super) fn forget_refuge(&mut self) {
+        let of_cat = self.cat.as_mut().map(|cat| &mut cat.flees_to);
+        let of_rabbit = self.rabbit.as_mut().map(|rabbit| &mut rabbit.flees_to);
+        let of_fox = self.fox.as_mut().map(|fox| &mut fox.flees_to);
+        for refuge in [of_cat, of_rabbit, of_fox].into_iter().flatten() {
+            *refuge = None;
+        }
     }
 
     /// It on its way somewhere at `speed`.

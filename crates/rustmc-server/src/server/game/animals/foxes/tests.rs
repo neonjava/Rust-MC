@@ -5,6 +5,7 @@
 use super::super::pounce::SEES;
 use super::*;
 use crate::server::game::animals::cats::tests::{FEET, end, person, with_one};
+use crate::server::game::falling::tests::add_player;
 use crate::server::game::harm::Striker;
 use crate::server::game::mobs::Gaze;
 use crate::server::game::paths::Aim;
@@ -433,6 +434,39 @@ fn the_last_blow_throws_it_as_far_as_any_other() {
     assert!((0.9..1.0).contains(&highest), "{highest}");
     let far = dead.position[0] - HERE[0];
     assert!(dead.on_ground && (1.8..2.2).contains(&far), "{far}");
+    end(game, dir);
+}
+
+#[test]
+fn one_that_is_struck_as_it_runs_flies_on_and_then_looks_for_a_new_way() {
+    let (mut game, dir, mut animal) = with_fox();
+    let id = animal.entity_id;
+    // At full speed, to a place far ahead.
+    let speed = 0.36;
+    (animal.velocity[0], animal.mind.way) = (speed * 0.546, [speed, 0.0]);
+    fox(&mut animal).flees_to = Some([HERE[0] + 12.0, HERE[2]]);
+    game.animals.insert(id, animal);
+    let from = [HERE[0] - 2.0, HERE[1], HERE[2]];
+    // Animals move only near players.
+    let _told = add_player(&mut game, 1, from);
+    game.strike_animal(id, 1.0, Striker::mob(1, from), 0.4, false);
+    game.tick_animals();
+    let struck = game.animals.get_mut(&id).expect("the fox");
+    // 0.4 from the blow, half of what it had, and one more push.
+    let far = struck.position[0] - HERE[0];
+    assert!((0.62..0.70).contains(&far), "{far}");
+    assert!(!struck.on_ground && struck.wander_target.is_none());
+    assert_eq!(fox(struck).flees_to, None);
+    let landed = (0..20).find_map(|_| {
+        game.tick_animals();
+        let struck = &game.animals[&id];
+        struck
+            .wander_target
+            .map(|place| (struck.position, place, struck.protection.is_knocked()))
+    });
+    let (at, [x, z], is_knocked) = landed.expect("it runs on");
+    assert!(!is_knocked && at[0] - HERE[0] > 2.0, "{at:?}");
+    assert!((x - at[0]).abs() < 7.0 && (z - at[2]).abs() < 7.0);
     end(game, dir);
 }
 

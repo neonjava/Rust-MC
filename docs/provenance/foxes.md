@@ -103,6 +103,25 @@ the pounce, and with `/data get`, `/attribute`, `/fillbiome`, roofs and berry bu
 | Ticks until the first bush was picked | 152 to 158 | 150 to 165 |
 | Ticks from one to the next | 246 to 442 | 240 to 440 by its constants |
 
+## After a blow (28 December 2026)
+
+48 foxes on a flat world, each struck once by a player who stands 2 blocks away, 18 seconds,
+twice on the official server and twice on RustMC. The foxes ran from the player already.
+
+- In the tick of the blow the legs still push: a fox that ran at 0.36 blocks a tick flies off at
+  about 0.68, which is 0.4 from the blow, half of what it had left, and one more push. One that
+  hardly moved flies off at 0.55. A cow that stands shows nothing of this.
+- It chooses where to run when it is back on the ground, about 12 ticks later: 25 of 48 first legs
+  led away from the player and 23 back. A place chosen at the blow would lie behind it.
+- It runs about until 44 to 48 ticks after the blow; other animals until 40 to 64. Between two
+  legs it stops for one tick, a cow for two.
+- Then it runs from the player to a new place, and forgets the one it had before the blow.
+
+Of 31 values, 9 differed before these changes, and 1 and 3 in the two runs afterwards. The one in
+both is the highest place seen, 0.91 instead of 0.97 blocks: places are told every third tick, and
+on RustMC all 48 foxes are told in the same one. The others are the highest speeds, 0.58 instead of
+0.63, and how often the head is turned. With 48 cows no value differed afterwards.
+
 ## World files
 
 A white fox with two friends and two eggs, a young one, and one with a stick went from the

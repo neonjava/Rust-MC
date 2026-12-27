@@ -52,6 +52,8 @@ pub(super) struct Mind {
     pub told: Option<Told>,
     /// It was hit or leapt: viewers are told at once.
     pub jolted: bool,
+    /// How its legs pushed it in the last tick.
+    pub way: [f64; 2],
     /// Whether it leapt at somebody and has not landed: it cannot steer or bite then.
     pub leaps: bool,
     /// Whether it came down from such a leap in the last tick.

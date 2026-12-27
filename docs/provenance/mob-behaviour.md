@@ -373,15 +373,23 @@ The other kinds were compared in the same way:
 
 After the changes to [fights](fights.md) the 182 scenes below gave 4,533 of 4,777 values that agree,
 and 96 scenes in full; there are more values because steps on soft paws and blows are now
-heard. With 48 copies the scenes of struck and killed foxes were the same as before those changes:
-a struck fox runs more than an official one.
+heard. With 48 copies a struck fox ran more than an official one; that was corrected later
+([foxes](foxes.md#after-a-blow-28-december-2026)).
 
 On 28 December 2026 all scenes, now 192, were recorded twice on the official server, because chance
 alone makes values differ. RustMC lies within what the two recordings show in 4,876 of 4,946 values
 (98.6 %). Against the first recording alone it agrees in 97.5 % of 5,136 values, and the second
 official recording in 99.3 %. After rabbits and the way monsters
 notice players were corrected, it is 5,016 of 5,063 (99.1 %). Weakest are rabbits that follow food,
-whose first turn of the head takes a tick longer, and silverfish that hunt.
+whose first turn of the head takes a tick longer, and silverfish that hunt. The 60 scenes with
+struck, killed and frightened mobs were replayed after the changes for struck foxes: 1,743 of 1,752.
+
+Monsters above a player: 48 zombies stood on platforms 5 blocks up, 4.5 blocks from the edge, with a
+player 12 blocks away below. Twice on each server, 26 and 27 of them reached the player within 20
+seconds on the official one and 21 and 27 on RustMC; 30 and 31 against 30 and 28 raised their arms.
+48 skeletons in closed corridors noticed a player through the same 16 kinds of gaps: over a slab,
+through short grass, water, a cobweb and an open door, but not through glass, leaves, a fence, bars,
+a gap at the feet or one above the head.
 
 The older rounds, against one recording:
 

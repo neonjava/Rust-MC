@@ -12,6 +12,7 @@
   - Foxes look at a stranger for a moment before they run, sit as long as on the official server, and screech only when nobody is near.
   - Zombies, endermen, silverfish and endermites hunt in rounds of one second, so that a step aside gets you out of their way for a moment. Wolves and spiders stay with you in their own ways.
   - Steps are heard in the right places, and mobs are silent for a while after a blow.
+  - A struck fox flies on the way it ran, runs about for a shorter time, and then runs away from you instead of back to a place it had chosen before.
   - New rabbits sit for half a second before their first hop, also when you stand beside them.
 - All other mobs were watched in the same way beside the official server, and changed:
   - Monsters set off after you to the beat of one second, so one that is new, or in the air, waits a moment. Zombies lower their arms between two rounds.
