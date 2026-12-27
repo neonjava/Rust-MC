@@ -7,8 +7,8 @@
 //! bodies, skeletons that circle, leaps of spiders, going for a mob that bit it,
 //! endermen after endermites, and pushing on against a raised shield.
 //! When it sets off after whom it noticed: `mobs::pursuit`.
-//! TODO: how long a monster looks for a player it lost, sneaking, invisible
-//! players and heads worn as a disguise.
+//! Who hides from it: `notice`. It gives up a player it has not seen for a while.
+//! TODO: nothing known.
 //!
 //! Sources: ten hunts of each kind on the official 26.3 server
 //! (docs/provenance/mob-behaviour.md).
@@ -23,6 +23,8 @@ use crate::vanilla::random::RandomSource;
 
 /// In one of how many ticks a monster notices a player in sight.
 const NOTICE_SELDOM: u32 = 10;
+/// Ticks after which it gives up a player whom it does not see.
+const FORGETS_AFTER: u32 = 60;
 /// Ticks before a new slime notices anybody.
 const FIRST_LOOK: u32 = 22;
 /// Ticks from when a zombie sets off until it raises its arms, and before its next bite
@@ -68,6 +70,8 @@ pub(in crate::server::game) struct Hunt {
     pub sees: bool,
     /// How long it has seen its target.
     seen_ticks: u32,
+    /// How long it has not seen it.
+    unseen_ticks: u32,
     /// Whether it swims at its target with all its might.
     pub hurries: bool,
     /// Whether a shield stopped its last blow, after which it keeps on pushing.
@@ -96,7 +100,8 @@ impl Hunt {
     pub fn start(&mut self, target: Option<ConnectionId>) {
         self.target = target;
         self.sees = target.is_some();
-        (self.seen_ticks, self.ticks, self.presses) = (0, 0, false);
+        (self.seen_ticks, self.unseen_ticks) = (0, 0);
+        (self.ticks, self.presses) = (0, false);
     }
 
     /// Goes for another mob from now on.
@@ -111,10 +116,10 @@ impl Hunt {
     /// free, if somebody looked.
     pub fn follow(&mut self, looks: Option<bool>) {
         self.sees = looks.unwrap_or(self.sees);
-        self.seen_ticks = if self.sees {
-            self.seen_ticks.saturating_add(1)
+        (self.seen_ticks, self.unseen_ticks) = if self.sees {
+            (self.seen_ticks.saturating_add(1), 0)
         } else {
-            0
+            (0, self.unseen_ticks.saturating_add(1))
         };
         self.ticks = self.ticks.saturating_add(1);
     }
@@ -122,6 +127,11 @@ impl Hunt {
     /// Whether it found its target in this tick.
     pub fn is_new(&self) -> bool {
         self.ticks == 0
+    }
+
+    /// Whether it has looked for its target in vain for long enough.
+    fn gives_up(&self) -> bool {
+        self.unseen_ticks > FORGETS_AFTER
     }
 
     /// Whether it has seen its target for so many ticks.
@@ -393,7 +403,9 @@ impl Game {
                 mob.hunt.sees = self.is_line_free(mob.eyes(), prey.eyes());
             }
             mob.hunt.follow(None);
-            return Some(prey);
+            if !mob.hunt.gives_up() {
+                return Some(prey);
+            }
         }
         mob.hunt.target = None;
         mob.hunt.look_in = mob.hunt.look_in.saturating_sub(1);
@@ -405,7 +417,12 @@ impl Game {
             return None;
         }
         let mut in_range: Vec<Prey> = players.iter().filter_map(near).collect();
-        in_range.retain(|prey| !mob.overlooks(prey.feet));
+        in_range.retain(|prey| {
+            let far = |id| self.noticed_within(id, mob.kind, range);
+            // Who hit it cannot hide.
+            let is_near = |id| was_hit || prey.distance <= far(id);
+            !mob.overlooks(prey.feet) && prey.player().is_none_or(is_near)
+        });
         in_range.sort_unstable_by(|a, b| a.distance.total_cmp(&b.distance));
         let prey = in_range
             .into_iter()
@@ -444,6 +461,20 @@ mod tests {
 
     fn prey(feet: [f64; 3], from: [f64; 3]) -> Prey {
         Prey::of(1, feet, from)
+    }
+
+    #[test]
+    fn a_monster_gives_up_who_was_out_of_sight_for_three_seconds() {
+        let mut hunt = Hunt::new(MonsterKind::Zombie);
+        hunt.start(Some(1));
+        let mut hidden_for = |ticks: u32| {
+            hunt.follow(Some(true));
+            (0..ticks).for_each(|_| hunt.follow(Some(false)));
+            hunt.gives_up()
+        };
+        assert!(!hidden_for(60));
+        assert!(!hidden_for(60), "a look in between starts it anew");
+        assert!(hidden_for(61));
     }
 
     #[test]

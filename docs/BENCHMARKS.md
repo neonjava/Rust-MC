@@ -521,6 +521,13 @@ Nor did fights and the sounds of steps as on the official server:
 | The player is in Creative | 1.42 and 1.21 ms | 1.29 and 1.33 ms |
 | The player is in Survival and is hunted | 1.29 and 1.17 ms | 1.25 and 1.42 ms |
 
+All changes of the night to 28 December together, in the same test:
+
+| Processor time per tick | Before | Now |
+| --- | --- | --- |
+| The player is in Creative | 1.17 and 1.12 ms | 1.21 and 1.17 ms |
+| The player is in Survival and is hunted | 1.08 and 1.12 ms | 1.21 and 1.17 ms |
+
 ## Growing plants (23 December 2026)
 
 Processor time per tick of release builds on the development machine, 8 seconds each, two

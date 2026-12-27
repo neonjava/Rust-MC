@@ -39,6 +39,7 @@ mod hopping;
 mod hunt;
 mod infesting;
 mod kinds;
+mod notice;
 mod packets;
 mod persist;
 mod shearing;

@@ -263,6 +263,33 @@ were sent again after one tick 87 % of the time, and cows put 0.3 blocks apart i
 they were apart. The official server also sends the speed with every other move; players do not see
 a difference, so RustMC does not.
 
+## Whom it notices, and when it gives up
+
+28 December 2026. Around each of ten players stood 40 monsters of a kind at distances up to a
+little over their range (zombies and husks 35 blocks; creepers, skeletons, strays and spiders 16).
+Those that came show from how far a player is noticed:
+
+| Player | Part of the range | Zombies: official | Zombies: RustMC |
+| --- | --- | --- | --- |
+| stands | 1 | 36 of 40 came | 38 |
+| sneaks | 0.8 | 28 | 30 |
+| invisible | 0.07, but at least 2 blocks | 6 | 5 |
+| invisible, four pieces of armor | 0.7 | 27 | 27 |
+| invisible, one piece | 0.7 × 1/4 | 7 | 8 |
+| invisible, sneaks, four pieces | 0.7 × 0.8 | 30 | 22 |
+| wears a zombie head | 0.5 | 22 | 19 |
+| wears a creeper head or a carved pumpkin | 1 | 37 | 36 |
+| sneaks with a zombie head | 0.5 × 0.8 | 18 | 17 |
+
+Some that wander come near by chance. Creepers are fooled by their own head as well; husks and
+strays are not by those of zombies and skeletons. That skeletons are is from minecraft.wiki (`Mob
+Head`), because they keep their distance and the way they go shows little.
+
+None of this helps against a monster that hunts already. It gives up when the player is out of its
+range, or when it has not seen them for 60 ticks: skeletons whose player was put behind a wall
+lowered their bows after 62 to 67 ticks, RustMC's after 61 to 65. Players who came back after 40 or
+55 ticks were still hunted.
+
 ## How close it is
 
 For each scene the spread of a value over all its places was compared: speed, share of
@@ -379,7 +406,7 @@ voice types, and 24 that the official server saved were there on RustMC.
 What still differs:
 
 - Hunted animals turn their heads a little faster.
-- Monsters still notice players who sneak or are invisible as if they were not.
+- Endermen and phantoms were not tried with players who sneak, are invisible or wear a head.
 
 ## Our own choices
 

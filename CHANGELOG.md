@@ -67,6 +67,8 @@
   - `time set day` and the other names go on to the next such time. `time query daytime` is now `time query time`, as in 26.3.
 - Players in Spectator mode are invisible to others.
 - Potions give their effects when drunk.
+- Monsters notice players later who sneak, are invisible or wear the head of their kind, and give
+  up those they have not seen for three seconds.
 - Taking a potion or another item with components from the Creative menu no longer disconnects
   the player.
 - Clicks work on repeaters, comparators, note blocks with all their instruments, bells, cakes, flower pots, daylight detectors, copper golem statues and dragon eggs. Blocks with a menu that is not there yet no longer let you place the block in your hand beside them by mistake.
