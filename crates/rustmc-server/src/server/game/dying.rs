@@ -444,8 +444,9 @@ fn fight_ends(ticks: u64) -> Packet {
 }
 
 impl Game {
-    /// Remembers a wound of a player, before they are told of it.
-    pub(super) fn note_wound(&mut self, id: ConnectionId, cause: &Cause) {
+    /// Remembers a wound of a player that takes `amount`, before they are told of it. What
+    /// absorption takes on itself is none.
+    pub(super) fn note_wound(&mut self, id: ConnectionId, amount: f32, cause: &Cause) {
         let now = self.tick;
         let Some(player) = self.players.get_mut(&id) else {
             return;
@@ -454,6 +455,9 @@ impl Game {
             && let Some(ticks) = player.fight.end(now)
         {
             player.handle.send(Outgoing::Packet(fight_ends(ticks)));
+        }
+        if amount <= player.health.absorption {
+            return;
         }
         let (by, fell) = match cause {
             Cause::World(hazard) => (None, *hazard == Hazard::Fall),

@@ -226,6 +226,18 @@ fn use_at(client: &mut Client, pos: (i32, i32, i32), seq: u32) {
     client.send(play::serverbound::USE_ITEM_ON, &body);
 }
 
+/// The next block that is told at `pos`. Others may change meanwhile: the grass under a chest
+/// turns to dirt sooner or later.
+fn next_state_at(client: &mut Client, pos: (i32, i32, i32)) -> u32 {
+    loop {
+        let update = receive_until(client, play::clientbound::BLOCK_UPDATE);
+        let place = i64::from_be_bytes(update.body[..8].try_into().unwrap());
+        if unpack_block_position(place) == pos {
+            return read_varint(&update.body[8..]).unwrap().unwrap().0;
+        }
+    }
+}
+
 #[test]
 fn chests_sync_between_two_players_block_lids_persist_and_drop_on_break() {
     let dir = temp_dir();
@@ -361,19 +373,14 @@ fn chests_sync_between_two_players_block_lids_persist_and_drop_on_break() {
         let open_bar = receive_until(&mut beta, play::clientbound::OPEN_SCREEN);
         let (wid_bar, _) = read_varint(&open_bar.body).unwrap().unwrap();
         let _ = next_content(&mut beta, wid_bar);
-        let upd_open = receive_until(&mut alpha, play::clientbound::BLOCK_UPDATE);
-        let pos_u =
-            unpack_block_position(i64::from_be_bytes(upd_open.body[..8].try_into().unwrap()));
-        let (state_u, _) = read_varint(&upd_open.body[8..]).unwrap().unwrap();
-        assert_eq!(pos_u, barrel_pos);
-        assert_eq!(state_u, ids["minecraft:barrel[facing=up,open=true]"]);
+        let opened = next_state_at(&mut alpha, barrel_pos);
+        assert_eq!(opened, ids["minecraft:barrel[facing=up,open=true]"]);
 
         let mut close_bar = Vec::new();
         put_varint(wid_bar, &mut close_bar);
         beta.send(play::serverbound::CONTAINER_CLOSE, &close_bar);
-        let upd_close = receive_until(&mut alpha, play::clientbound::BLOCK_UPDATE);
-        let (state_c, _) = read_varint(&upd_close.body[8..]).unwrap().unwrap();
-        assert_eq!(state_c, ids["minecraft:barrel[facing=up,open=false]"]);
+        let closed = next_state_at(&mut alpha, barrel_pos);
+        assert_eq!(closed, ids["minecraft:barrel[facing=up,open=false]"]);
     }
 
     // Restart server on the same world dir -> verify 12 stone persisted, then break and check drop!

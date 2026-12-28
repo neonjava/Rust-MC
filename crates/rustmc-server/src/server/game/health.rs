@@ -226,7 +226,10 @@ impl Game {
         if player.health.health <= 0.0 {
             self.die(id, cause);
         }
-        self.send_health(id);
+        let is_changed = |player: &Player| player.health.needs_health_sync();
+        if self.players.get(&id).is_some_and(is_changed) {
+            self.send_health(id);
+        }
     }
 
     fn die(&mut self, id: ConnectionId, cause: Cause) {

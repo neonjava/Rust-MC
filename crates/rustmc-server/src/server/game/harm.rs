@@ -742,7 +742,7 @@ impl Game {
         if fresh {
             player.hurt_ticks = super::combat::PLAYER_HURT_IMMUNITY_TICKS;
         }
-        self.note_wound(id, &cause);
+        self.note_wound(id, dealt, &cause);
         if fresh {
             match culprit {
                 Some(culprit) => self.show_spell(id, hazard, culprit),

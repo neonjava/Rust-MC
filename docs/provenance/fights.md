@@ -41,6 +41,9 @@ them too: `knockback` first for a sprinting blow, then one of `crit`, `sweep`, `
 | Armor | every piece wears by a quarter of the damage, rounded down, but at least by 1. Elytra do not |
 | Death | `Entity Event` 3 at once, 60 about 19 ticks later, then the body is gone |
 
+Damage that takes no health, because of Resistance V or because absorption takes it all, is told
+with `Damage Event` and the motion only: no `Set Health` and no `Enter Combat`.
+
 ## Mobs that strike
 
 The arm of a mob swings (`Swing Animation`) with each blow of zombies and their kin,
@@ -62,9 +65,4 @@ hit, and then bites back every 20 ticks. How long mobs wait between blows at a s
 | Sound of a fall that hurts | `entity.player.small_fall` up to 4 damage and `big_fall` above, for monsters `entity.hostile.*`, for animals and slimes `entity.generic.*`, together with the [fall sound of the block](block-sounds.md) |
 | Worn out armor | `Entity Event` 49 to 52 for head, chest, legs and feet |
 
-RustMC gave the same in the cases above, except for these:
-
-- Clients of others are told the jump of a player who jumps; RustMC does not send it.
-- Experience and drops of a mob lie at its feet; RustMC lets them fall from half a block
-  higher.
-- A death message is sent as a text that the client translates; RustMC sends English.
+RustMC gave the same in the cases above.

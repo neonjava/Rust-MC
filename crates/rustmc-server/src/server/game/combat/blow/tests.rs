@@ -340,3 +340,24 @@ fn a_struck_cow_is_told_as_on_the_official_server() {
     assert!(told.try_recv().is_err());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_blow_that_absorption_takes_begins_no_fight() {
+    let (mut game, dir, told) = fight();
+    let player = game.players.get_mut(&STRUCK).expect("player");
+    let _ = player.health.sync_packet();
+    player.health.absorption = 4.0;
+    strike(&mut game, STRIKER, STRUCK);
+    let ids: Vec<u32> = std::iter::from_fn(|| told[1].try_recv().ok())
+        .filter_map(|told| match told {
+            Outgoing::Packet(packet) => Some(packet.id),
+            Outgoing::Shared(packet) => Some(packet.id),
+            _ => None,
+        })
+        .collect();
+    assert!(ids.contains(&clientbound::DAMAGE_EVENT));
+    assert!(!ids.contains(&clientbound::PLAYER_COMBAT_ENTER));
+    assert!(!ids.contains(&clientbound::SET_HEALTH));
+    assert_eq!(game.players[&STRUCK].health.absorption, 3.0);
+    let _ = std::fs::remove_dir_all(dir);
+}

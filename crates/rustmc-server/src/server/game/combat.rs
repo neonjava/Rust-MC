@@ -226,7 +226,7 @@ impl Game {
         if is_new {
             player.hurt_ticks = PLAYER_HURT_IMMUNITY_TICKS;
         }
-        self.note_wound(id, &cause);
+        self.note_wound(id, left, &cause);
         if is_new {
             self.note_blow(striker.id, entity_id);
             let packet = self.blow_packet(entity_id, &striker);
