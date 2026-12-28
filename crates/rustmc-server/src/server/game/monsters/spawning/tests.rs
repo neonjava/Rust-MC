@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::super::super::falling::tests::test_game;
 use super::super::super::fluids::tests::fill_floor;
+use super::super::MonsterKind;
 use super::super::{Difficulty, MonsterTypeIds};
 use super::lists::SpawnLists;
 use super::place::Spot;
@@ -33,18 +34,20 @@ fn kinds_come_by_weight_and_unknown_ones_keep_their_share() {
     let mut random = RandomSource::from_world_seed(7);
     let mut seen = [0; 3];
     for _ in 0..10_000 {
-        match lists.draw(0, &mut random) {
-            Some((Some(MonsterKind::Zombie), 4)) => seen[0] += 1,
+        match lists.draw(Category::Monsters, 0, &mut random) {
+            Some((Some(Newcomer::Monster(MonsterKind::Zombie)), 4)) => seen[0] += 1,
             Some((None, 1)) => seen[1] += 1,
-            Some((Some(MonsterKind::Husk), 2 | 3)) => seen[2] += 1,
+            Some((Some(Newcomer::Monster(MonsterKind::Husk)), 2 | 3)) => seen[2] += 1,
             other => panic!("{other:?}"),
         }
     }
     for (seen, wanted) in seen.into_iter().zip([3_000_i32, 6_000, 1_000]) {
         assert!((seen - wanted).abs() < 200, "{seen} instead of {wanted}");
     }
-    assert!(lists.has(0, MonsterKind::Husk) && !lists.has(0, MonsterKind::Stray));
-    assert_eq!(lists.draw(1, &mut random), None);
+    let has = |kind| lists.has(0, Newcomer::Monster(kind));
+    assert!(has(MonsterKind::Husk) && !has(MonsterKind::Stray));
+    assert_eq!(lists.draw(Category::Monsters, 1, &mut random), None);
+    assert_eq!(lists.draw(Category::Animals, 0, &mut random), None);
 }
 
 #[test]
@@ -94,10 +97,10 @@ fn groups_of_at_most_four_stand_on_the_ground_at_night() {
         game.day_time = time;
         let mut most = 0;
         for _ in 0..500 {
-            let starts = game.starts((0, 0), &[(0, 0)]);
+            let starts = game.starts((0, 0), &[(0, 0)], TURNS);
             for (chunk, start) in starts {
                 assert_eq!(chunk, (0, 0));
-                most = most.max(game.spawn_from(start, &player));
+                most = most.max(game.spawn_from(Category::Monsters, start, &player));
             }
         }
         most

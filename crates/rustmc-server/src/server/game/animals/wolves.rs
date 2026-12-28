@@ -5,8 +5,8 @@
 //! lives through that.
 //! Done: all of that, with the tags they are saved by.
 //! Whom they fight, begging and shaking off water: `pack`. The way to their owner: `pets`.
-//! TODO: packs that appear by themselves in forests and taigas; the colors of armor are
-//! kept and shown but only an owner's crafting table can change them.
+//! TODO: the colors of armor are kept and shown but only an owner's crafting table can
+//! change them.
 //!
 //! Sources: wolves with a player who clicked, struck and dressed them on the official
 //! 26.3 server (docs/provenance/wolves.md); `wolf_variant/*.json`, `tags/item/wolf_food.json`

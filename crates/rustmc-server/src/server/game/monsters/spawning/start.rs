@@ -8,7 +8,7 @@
 //! Done: a random column and height of each chunk, and the places left out from
 //! which no group reaches any ground.
 
-use super::{CHUNK, CHUNKS_AWAY, TURNS};
+use super::{CHUNK, CHUNKS_AWAY};
 use crate::chunk_adapter::{OVERWORLD_MIN_Y, StateKind};
 use crate::server::game::Game;
 use crate::server::world::column::Column;
@@ -54,11 +54,12 @@ fn height(
 
 impl Game {
     /// The starting places worth trying in the `chunks` around `center` whose turn it
-    /// is.
+    /// is; each gets a try in every one of the `rounds`.
     pub(super) fn starts(
         &mut self,
         center: Chunk,
         chunks: &[Chunk],
+        rounds: u32,
     ) -> Vec<(Chunk, (i32, i32, i32))> {
         let (store, tables, tags) = (&self.store, &self.source.tables, &self.block_tags);
         let is_air = |state| tables.kind(state) == Some(StateKind::Air);
@@ -72,7 +73,7 @@ impl Game {
                 .get_or_insert_with(|| store.column((x + center.0 - REACH, z + center.1 - REACH)))
         };
         let mut starts = Vec::new();
-        for try_number in 0..TURNS as usize * chunks.len() {
+        for try_number in 0..rounds as usize * chunks.len() {
             // All chunks once and then again, so that no chunk has its tries in a row.
             let chunk = chunks[try_number % chunks.len()];
             let Some(own) = column(chunk) else {

@@ -71,7 +71,6 @@ health and `scute_time` were kept, as was one more from RustMC.
 
 ## Not done
 
-- Armadillos do not appear by themselves.
 - Players who ride count as danger, and armadillos on a leash do not roll up; RustMC has
   neither yet.
 - The advancement for brushing one.

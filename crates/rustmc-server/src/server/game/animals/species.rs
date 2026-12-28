@@ -291,8 +291,6 @@ impl AnimalKind {
         Self::Goat,
         Self::Armadillo,
     ];
-    /// Those of a farm, which appear on grass.
-    pub(super) const OF_FARMS: [Self; 4] = [Self::Cow, Self::Pig, Self::Sheep, Self::Chicken];
 
     /// Whether it is a cat or an ocelot.
     pub(super) fn is_feline(self) -> bool {

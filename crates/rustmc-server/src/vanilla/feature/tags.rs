@@ -242,6 +242,8 @@ impl BlockTags {
         Self::from_pairs(&[
             ("minecraft:air", &AIR),
             ("minecraft:climbable", &["minecraft:vine"]),
+            ("minecraft:animals_spawnable_on", &["minecraft:grass_block"]),
+            ("minecraft:rabbits_spawnable_on", &["minecraft:grass_block"]),
             ("minecraft:blocks_motion", &SOLID),
             ("minecraft:blocks_fluid_flow", &SOLID),
             (

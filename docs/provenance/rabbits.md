@@ -86,7 +86,6 @@ back: coat, age, health, name and attributes were kept, as was one more from Rus
 ## Not done
 
 - One of 16 rabbits that were just summoned hopped after 5 ticks instead of 12, also in flight.
-- Rabbits do not appear by themselves.
 - The killer rabbit (`RabbitType` 99), which only commands make, keeps its look and hunts
   nobody. On the official server it has 8 armor and bites for 8 health every 20 ticks.
 - How far they look for carrots was not measured; RustMC looks 8 blocks around.

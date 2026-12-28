@@ -67,7 +67,6 @@ and back: horns, voice, age and both breaks were kept, as was one more from Rust
 
 ## Not done
 
-- Goats do not appear by themselves.
 - Damage events name the wrong type of damage, as for all blows of mobs (issue 348).
 - Players cannot blow the horns.
 - Armor stands, which goats ram, do not exist in RustMC.

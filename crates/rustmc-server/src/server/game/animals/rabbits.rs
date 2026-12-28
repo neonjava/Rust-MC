@@ -210,11 +210,17 @@ impl Game {
             return;
         }
         let parent = parents[usize::from(self.random.next_bool())];
+        self.take_coat_of(parent, young);
+    }
+
+    /// Gives the rabbit `id` the coat of the rabbit `other`: those that come together
+    /// look the same.
+    pub(in crate::server::game) fn take_coat_of(&mut self, other: i32, id: i32) {
         let coat = self
             .animals
-            .get(&parent)
+            .get(&other)
             .and_then(|one| Some(one.rabbit.as_ref()?.coat));
-        let Some((animal, coat)) = self.animals.get_mut(&young).zip(coat) else {
+        let Some((animal, coat)) = self.animals.get_mut(&id).zip(coat) else {
             return;
         };
         if let Some(rabbit) = &mut animal.rabbit {

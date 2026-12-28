@@ -17,7 +17,7 @@
 //! common (`pets`), rabbits (`rabbits`), foxes (`foxes`, `pounce`), goats (`goats`,
 //! `ram`, `vault`) and armadillos (`armadillos`); the looks of cows, pigs and
 //! chickens from cold and warm places (`climates`);
-//! natural passive spawning; spawn eggs & `/summon`; kept in the world's entity files
+//! herds in new land (`herds`); spawn eggs & `/summon`; kept in the world's entity files
 //! (`entity_files`). Only animals somebody sees move.
 //! What the world does to them, and how they keep clear of it: `harm::mobs`.
 //! TODO: pig saddling/carrot-on-a-stick riding, looting enchantments.
@@ -40,6 +40,7 @@ mod family;
 mod foxes;
 mod goats;
 mod graze;
+pub(in crate::server::game) mod herds;
 mod nap;
 mod pack;
 mod packets;
@@ -144,10 +145,6 @@ const PANTS_SELDOM: u32 = 3;
 const FAMILY_RANGE: [f64; 2] = [8.0, 4.0];
 const FAMILY_NEAR: f64 = 3.0;
 
-/// Maximum naturally spawned passive animals kept per loaded world.
-const NATURAL_ANIMAL_CAP: usize = 20;
-const NATURAL_SPAWN_INTERVAL: u64 = 200;
-
 /// Whose voice is heard: its kind, its voice type and whether it is young.
 type Speaker = (AnimalKind, VoiceType, bool);
 
@@ -171,9 +168,21 @@ impl Game {
         baby: bool,
         wool_color: Option<u8>,
     ) -> Option<i32> {
-        self.animal_types.get(kind)?;
         let mut uuid = [0u8; 16];
         random_bytes(&mut uuid).ok()?;
+        self.spawn_animal_as(uuid, kind, position, baby, wool_color)
+    }
+
+    /// The same for one whose `uuid` is known.
+    fn spawn_animal_as(
+        &mut self,
+        uuid: [u8; 16],
+        kind: AnimalKind,
+        position: [f64; 3],
+        baby: bool,
+        wool_color: Option<u8>,
+    ) -> Option<i32> {
+        self.animal_types.get(kind)?;
         let yaw = (self.random.next_double() * 360.0 - 180.0) as f32;
         let color = wool_color.unwrap_or_else(|| {
             if kind == AnimalKind::Sheep {
@@ -461,7 +470,7 @@ impl Game {
         if !self.animal_types.any_registered() {
             return;
         }
-        self.maybe_spawn_natural_animal();
+        self.spawn_natural_animals();
         self.hear_blows();
 
         // Snapshot living players and their main/off-hand items for tempting.
@@ -865,13 +874,6 @@ impl Game {
         self.track_animals(Pass::AfterSteps);
     }
 
-    fn is_grass_block(&self, x: i32, y: i32, z: i32) -> bool {
-        self.store
-            .block(x, y, z)
-            .and_then(|s| self.source.tables.state_name(s))
-            .is_some_and(|n| n.starts_with("minecraft:grass_block"))
-    }
-
     /// Lets an animal that died fly on from the last blow, and fall.
     fn throw_dead_animal(&mut self, animal: &mut Animal) {
         let before = animal.position;
@@ -952,45 +954,6 @@ impl Game {
             .tables
             .state_name(state)
             .is_none_or(|name| !is_passable_block(name))
-    }
-
-    fn animal_can_stand_at(&self, x: i32, y: i32, z: i32) -> bool {
-        !self.is_solid_support(x, y, z) && !self.is_solid_support(x, y + 1, z)
-    }
-
-    fn maybe_spawn_natural_animal(&mut self) {
-        if self.tick == 0
-            || !self.tick.is_multiple_of(NATURAL_SPAWN_INTERVAL)
-            || !self.game_rules.is_on(GameRule::SpawnMobs)
-            || self.animals.len() >= NATURAL_ANIMAL_CAP
-            || self.players.is_empty()
-        {
-            return;
-        }
-        let Some(anchor) = self.players.values().next().map(|p| p.position) else {
-            return;
-        };
-        let kind =
-            AnimalKind::OF_FARMS[(self.random.next_int() as usize) % AnimalKind::OF_FARMS.len()];
-        if self.animal_types.get(kind).is_none() {
-            return;
-        }
-        let angle = self.random.next_double() * std::f64::consts::TAU;
-        let dist = 16.0 + self.random.next_double() * 16.0;
-        let x = (anchor[0] + angle.cos() * dist).floor() as i32;
-        let z = (anchor[2] + angle.sin() * dist).floor() as i32;
-        let base_y = anchor[1].floor() as i32;
-        for y in (base_y - 8..=base_y + 8).rev() {
-            if self.is_grass_block(x, y, z) && self.animal_can_stand_at(x, y + 1, z) {
-                let _ = self.spawn_animal(
-                    kind,
-                    [f64::from(x) + 0.5, f64::from(y + 1), f64::from(z) + 0.5],
-                    false,
-                    None,
-                );
-                break;
-            }
-        }
     }
 
     pub(super) fn drop_item_stack(&mut self, item: &str, count: u16, pos: [f64; 3]) {

@@ -130,7 +130,6 @@ kept, as was one more from RustMC.
 
 ## Not done
 
-- Foxes do not appear by themselves.
 - Fish and young turtles, which they hunt; polar bears, which they run from.
 - Glow berries on cave vines, and chorus fruit, which teleports a fox that eats it.
 - By day they do not look for a roof, and at night they do not visit villages.

@@ -545,7 +545,9 @@ impl Game {
                         self.containers.loaded_chunks.insert((cx, cz));
                     }
                 }
-                if !self.store.is_loaded((cx, cz)) {
+                let is_first = !self.store.is_loaded((cx, cz));
+                let is_new_land = is_first && !ready.saved && !ready.damaged;
+                if is_first {
                     self.add_saved_entities((cx, cz), &ready.entities);
                     self.load_chunk_ticks(
                         (cx, cz),
@@ -554,6 +556,9 @@ impl Game {
                     );
                 }
                 self.store.insert(*ready);
+                if is_new_land {
+                    self.settle_herds((cx, cz));
+                }
             }
             Event::Joined { handle, join } => self.join(handle, *join),
             Event::Packet { id, packet } => self.packet(id, packet),

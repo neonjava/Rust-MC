@@ -193,7 +193,7 @@ pub fn run(
             "biomes_missing",
             &[
                 ("path", &biomes.display()),
-                ("effect", &"no monsters appear by themselves"),
+                ("effect", &"no monsters and animals appear by themselves"),
             ],
         );
         None

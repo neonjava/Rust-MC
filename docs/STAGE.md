@@ -67,6 +67,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 - [x] Hunger, eating and experience
 - [x] Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers, and fighting them
 - [x] Monsters that appear by themselves, by biome and light
+- [x] Herds that come with new land, by biome
 - [x] Husks, zombie villagers, drowned, strays, bogged, parched, cave spiders and young zombies
 - [x] Slimes in three sizes, in swamps and in slime chunks
 - [x] Endermen that mind a gaze, teleport and carry blocks

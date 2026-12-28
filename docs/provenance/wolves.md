@@ -91,7 +91,6 @@ were kept, as was one more from RustMC.
 
 ## Not done
 
-- Packs do not appear by themselves.
 - Young turtles, which wolves hunt.
 - An angry wolf in a world file is calm when it is loaded.
 - Who else may shear or mend the armor of a wolf was not measured.

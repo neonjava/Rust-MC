@@ -1,7 +1,8 @@
 # Natural spawning
 
-How monsters appear by themselves on the official Java 26.3 server, measured on
-24 December 2026, and how RustMC compares.
+How monsters and animals appear by themselves on the official Java 26.3 server,
+measured on 24 and 28 December 2026, and how RustMC compares. The first parts are about
+monsters; animals have [their own](#animals-herds-in-new-land).
 
 A data pack logged the kind, place and tick of every monster the moment it appeared and
 then removed it. The place was a plateau of stone, 96 by 96 blocks at height 199, in a
@@ -110,7 +111,61 @@ seconds each:
 still being made: with 4,200 monsters spawning took 1 to 3 ms of a tick. A tick took 37
 to 39 ms, and 30 to 33 ms before with at most 24 monsters.
 
+## Animals: herds in new land
+
+Measured in six new worlds of the official server without structures, 2,304 chunks each,
+with time stopped so that every animal stands where it was made: 2,023 animals.
+
+- They are there as soon as the land is, also with nobody online, and not at all while
+  the game rule `spawn_mobs` is off.
+- The kinds, weights and sizes are in the biome files, category `creature`. All but 14 of
+  1,807 animals in five of the worlds are in the list of the biome at the corner of their
+  chunk; that of its middle misses 44.
+- `creature_world_gen_spawn_probability` tells how likely a chunk has a herd, and after it
+  another one. Where the file does not say, 0.1 fits.
+- Every animal stands on the highest block that is no leaf, exactly on the corner of the
+  block (12.0, not 12.5), with its whole body inside the chunk.
+- The next of a herd is a few steps from the one before: the difference of two numbers
+  from 0 to 4 along each side. Steps of 0, 1, 2, 3 and 4 blocks came in 24, 32, 23, 14 and
+  6 of 100 cases, and by the rule in 22, 33, 23, 14 and 7.
+- The ground is one of `animals_spawnable_on`, `wolves_spawnable_on` and so on, and no
+  block is where the body would be: true for 2,021 of the 2,023. Since they stand on a
+  corner, one block that is higher beside it is enough to stop them.
+- A herd ends at the first place that does not fit, which leaves many with one animal.
+  Its first place may be drawn twice. This rule, tried on the land of the six worlds,
+  gives 1,996 animals. Herds of 1, 2, 3 and 4:
+
+  | | 1 | 2 | 3 | 4 |
+  | --- | --- | --- | --- | --- |
+  | Official | 174 | 113 | 88 | 314 |
+  | The rule | 205 | 135 | 90 | 284 |
+
+- The first of a herd is grown. After it every rabbit is young, of foxes those from the
+  third on, no wolf (0 of 190), and about 1 of 20 of the others.
+- All rabbits of a herd have the same coat (35 of 35 herds).
+
+RustMC draws the herds of a chunk from the seed of the world and saves the chunk if it has
+any. The same tour through four new worlds on both servers, in the same 2,601 chunks each:
+
+| Seed | Official: animals, herds | RustMC: animals, herds |
+| --- | --- | --- |
+| 2026 | 395, 164 | 358, 159 |
+| 5 | 351, 135 | 377, 147 |
+| 77 | 385, 136 | 383, 144 |
+| 123 | 369, 157 | 262, 112 |
+| All | 1,500, 592 | 1,380, 562 |
+
+Only kinds that both have are counted.
+
+## Animals: later
+
+Once all animals around a player are gone, a few come back, by day on the official server
+100 in 34 rounds of about 23 seconds, up to 10 in one round. RustMC gives animals the
+tries of the monsters once in 400 ticks, while fewer than 10 are around a player, in a
+light of 9 or more (minecraft.wiki `Mob spawning`, oldid 3936841): 26 in 5 runs with two
+rounds each. Not compared: whether they come at night.
+
 ## Not done
 
-Patrols, spawners, `spawn_costs` (Nether only), and animals,
-which still appear by a rule of RustMC's own.
+Patrols, spawners, `spawn_costs` (Nether only), ocelots of jungles, cats of villages, and
+the animals RustMC does not have yet.

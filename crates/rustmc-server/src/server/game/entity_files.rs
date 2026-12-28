@@ -172,7 +172,7 @@ impl Game {
         }
     }
 
-    fn is_in_world(&self, uuid: &[u8; 16]) -> bool {
+    pub(super) fn is_in_world(&self, uuid: &[u8; 16]) -> bool {
         self.drops.values().any(|item| item.uuid() == *uuid)
             || self.arrows.values().any(|arrow| arrow.uuid() == *uuid)
             || self.xp_orbs.values().any(|orb| orb.uuid == *uuid)

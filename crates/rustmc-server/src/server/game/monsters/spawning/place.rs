@@ -166,9 +166,22 @@ impl Game {
         } else {
             1.0
         };
-        let room = Room::of_body(feet, half_width * times, height * times);
+        let is_swimmer = kind == MonsterKind::Drowned;
+        self.is_free(feet, half_width * times, height * times, is_swimmer)
+    }
+
+    /// Whether no wall is where a body with its `feet` there would be and, unless
+    /// it is a swimmer, no water or lava.
+    pub(in crate::server::game) fn is_free(
+        &mut self,
+        feet: [f64; 3],
+        half_width: f64,
+        height: f64,
+        is_swimmer: bool,
+    ) -> bool {
+        let room = Room::of_body(feet, half_width, height);
         let cells = |from: f64, to: f64| (from.floor() as i32)..=(to.floor() as i32);
-        let is_wet = kind != MonsterKind::Drowned
+        let is_wet = !is_swimmer
             && cells(feet[0] - half_width, feet[0] + half_width).any(|x| {
                 cells(feet[2] - half_width, feet[2] + half_width).any(|z| {
                     cells(feet[1], feet[1] + height).any(|y| self.fluid_at((x, y, z)).is_some())

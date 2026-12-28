@@ -60,7 +60,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Items on the ground](provenance/items-on-the-ground.md) | How items move, float, burn and merge, and what viewers are told |
 | [Movement checks](provenance/movement-checks.md) | Which moves are undone, and when hovering ends the connection |
 | [Commands](provenance/commands.md) | Teleporting with a direction; answers and mistakes |
-| [Natural spawning](provenance/natural-spawning.md) | Where, when and how many monsters appear by themselves |
+| [Natural spawning](provenance/natural-spawning.md) | Where, when and how many monsters and animals appear by themselves |
 | [Slimes](provenance/slimes.md) | Hops, sizes, hits, splitting, swamps by the moon and slime chunks |
 | [Endermen](provenance/endermen.md) | Gazes, teleports, and the blocks they carry |
 | [Witches](provenance/witches.md) | What they throw and drink, and what a splash does |
