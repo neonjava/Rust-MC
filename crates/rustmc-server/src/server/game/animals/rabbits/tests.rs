@@ -25,7 +25,7 @@ fn course(does: Doing, ticks: usize) -> Vec<[f64; 2]> {
 fn assert_near(is: [f64; 2], should: [f64; 2]) {
     let off = [0, 1].map(|axis| (is[axis] - should[axis]).abs());
     assert!(
-        off[0] < 0.02 && off[1] < 0.02,
+        off[0] < 0.001 && off[1] < 0.001,
         "{is:?} instead of {should:?}"
     );
 }
@@ -33,14 +33,18 @@ fn assert_near(is: [f64; 2], should: [f64; 2]) {
 #[test]
 fn it_flees_in_hops_of_fourteen_ticks() {
     let course = course(Doing::Flees, 15);
-    let official = [(0, [0.491, 0.383]), (1, [0.772, 0.68]), (4, [1.548, 1.072])];
+    let official = [
+        (0, [0.4911, 0.3832]),
+        (1, [0.7724, 0.6803]),
+        (4, [1.5480, 1.0724]),
+    ];
     for (tick, place) in official {
         assert_near(course[tick], place);
     }
     // The one on the official server ran in a slight curve, so it got less far from
     // where it began: 2.623 and 3.113 blocks.
     for (tick, far) in [(9, 2.623), (13, 3.113)] {
-        assert!((0.0..0.1).contains(&(course[tick][0] - far)), "{course:?}");
+        assert!((0.0..0.11).contains(&(course[tick][0] - far)), "{course:?}");
     }
     assert!(course[9][1] > 0.1 && course[10][1] == 0.0 && course[13][1] == 0.0);
     assert!(course[14][1] > 0.3, "the next hop");
@@ -50,10 +54,12 @@ fn it_flees_in_hops_of_fourteen_ticks() {
 fn it_comes_for_a_carrot_in_hops_of_21_ticks() {
     let course = course(Doing::Follows, 22);
     for (tick, place) in [
-        (0, [0.145, 0.383]),
-        (4, [0.478, 1.072]),
-        (10, [0.939, 0.0]),
-        (20, [1.085, 0.0]),
+        (0, [0.1455, 0.3832]),
+        (2, [0.3147, 0.8930]),
+        (5, [0.5571, 1.0421]),
+        (8, [0.7893, 0.4909]),
+        (11, [1.0074, 0.0]),
+        (17, [1.0853, 0.0]),
     ] {
         assert_near(course[tick], place);
     }

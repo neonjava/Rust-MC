@@ -34,6 +34,8 @@ slanted and straight steps: fox 54 of 54, wolf 49 of 49, pig 49 of 53, sheep 39 
   within 0.75 less half its width if it is narrower than 0.75: 0.45 for pigs and zombies, 0.55
   for chickens.
 - Wide mobs rub past corners for that reason, slowly at the end.
+- The height counts as well: less than one block may be missing. With 0.9 rabbits in flight turned
+  back in the air to places below them, and their hops were 0.1 to 0.2 blocks shorter.
 - One that a leap or a blow took past a place does not go back to it. In RustMC a place is behind
   a mob that is nearer to the one after it than from that place, or than to that place.
 - A mob that does not get to the next place in time gives up, for example because a player stands

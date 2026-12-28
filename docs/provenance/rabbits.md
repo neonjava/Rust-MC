@@ -25,10 +25,11 @@ which has a parent's coat at times.
 
 ## Hops
 
-- A hop begins with entity event 1 and `entity.rabbit.jump`. It rises with 0.383 blocks a
-  tick to a height of 1.07, on a stroll with 0.2832 to 0.635, and takes 10 ticks, or 8.
-- The push of the feet grows with the square of the pace, and each hop adds 0.056 blocks a
-  tick to it.
+- A hop begins with entity event 1 and `entity.rabbit.jump`. It rises with 0.3832 blocks a
+  tick to a height of 1.072, on a stroll with 0.2832 to 0.635, and takes 10 ticks, or 8.
+- The push of the feet grows with the square of the pace, and each hop adds 0.0555 blocks a
+  tick to it. In the air it speeds up by 0.02 times its speed attribute in every tick (28 December
+  2026, 32 rabbits that came for a carrot; all heights agree to 0.0003 blocks).
 - On the ground a rabbit rests 3 ticks in flight and 10 otherwise, and 11 after it
   appeared, also if somebody it fears is beside it.
 - As soon as a new rabbit stands, its body points at the middle of the world, x and z 0: 125 of
@@ -41,7 +42,10 @@ which has a parent's coat at times.
 | Blocks in a hop after a carrot | 1.085 | 1.085 |
 | Blocks in a hop in flight | 3.11 | 3.20 |
 
-One in flight steers a little in the air on the official server, which costs it that much.
+One in flight steers a little in the air on the official server, which costs it that much. Over all
+hops of 32 flights from a player who was there from the start, the middle is 2.94 to 3.06 there and
+3.01 to 3.05 in RustMC. What is left: those who had strolled before get 2.7 to 2.8 blocks far with
+their first hop, and 3.2 on the official server.
 
 ## Fear
 

@@ -108,7 +108,7 @@ impl Game {
         let at = match mind.look.gaze() {
             Gaze::Nothing => None,
             Gaze::Direction(yaw) => Some((yaw, 0.0)),
-            Gaze::Place(place) => Some(look::towards(eyes, place)),
+            Gaze::Place(place) | Gaze::Food(place, _) => Some(look::towards(eyes, place)),
             Gaze::Player(id) => self
                 .players
                 .get(&id)

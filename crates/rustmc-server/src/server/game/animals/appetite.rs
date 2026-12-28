@@ -60,6 +60,11 @@ impl AnimalKind {
     pub fn follows(self) -> Aim {
         self.ease().map_or(Aim::Closely, |ease| ease.aim)
     }
+
+    /// Whether its head is quick to turn to food.
+    pub fn turns_to_food(self) -> bool {
+        self.ease().is_none()
+    }
 }
 
 impl Appetite {

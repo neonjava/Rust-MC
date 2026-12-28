@@ -15,8 +15,10 @@ use crate::vanilla::random::RandomSource;
 
 /// Degrees a head turns in one tick.
 const TURN: f32 = 10.0;
-/// The same for one that watches its prey or its food.
+/// The same for one that watches its prey.
 const WATCHING_TURN: f32 = 30.0;
+/// The same for most that watch food in somebody's hand.
+const HUNGRY_TURN: f32 = 95.0;
 /// How far from the body the head of a walking mob points at most.
 pub(in crate::server::game) const WALKING_LIMIT: f32 = 75.0;
 /// In one of how many ticks an idle mob wants to look at a player.
@@ -55,6 +57,8 @@ pub(in crate::server::game) enum Gaze {
     Nothing,
     Player(ConnectionId),
     Place([f64; 3]),
+    /// The face of somebody with food in the hand; whether it is quick to turn there.
+    Food([f64; 3], bool),
     Direction(f32),
 }
 
@@ -172,6 +176,7 @@ impl Look {
             Some((yaw, up)) => {
                 let most = match self.gaze {
                     Gaze::Place(_) => WATCHING_TURN,
+                    Gaze::Food(_, true) => HUNGRY_TURN,
                     _ => TURN,
                 };
                 self.head = turned(self.head, yaw, most);
@@ -237,6 +242,19 @@ mod tests {
         // Its body turns away, and takes the head along.
         look.keeps_near(120.0, WALKING_LIMIT);
         assert_eq!(look.head, -165.0);
+    }
+
+    #[test]
+    fn a_head_turns_to_food_at_once_unless_the_mob_is_at_ease() {
+        // Each stood with its back to a player with food in the hand.
+        for (is_quick, expected) in [(true, [95.0, 170.0]), (false, [10.0, 20.0])] {
+            let mut look = Look::along(0.0);
+            for turned in expected {
+                look.start(Gaze::Food([0.0; 3], is_quick), 1);
+                look.turn(0.0, &mut 0.0, Some((170.0, 0.0)), false);
+                assert_eq!(wrapped(look.head), turned);
+            }
+        }
     }
 
     #[test]

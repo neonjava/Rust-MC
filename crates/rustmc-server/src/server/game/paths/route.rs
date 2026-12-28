@@ -37,7 +37,7 @@ const SAME_GOAL: f64 = 1.0;
 /// farther away than it wants to be.
 const STILL_THERE: f64 = 0.5;
 /// How near the height of a place counts as there.
-const REACHED_HEIGHT: f64 = 0.9;
+const REACHED_HEIGHT: f64 = 1.0;
 /// How far below a goal in the air its ground is looked for.
 const GOAL_ABOVE_GROUND: i32 = 6;
 

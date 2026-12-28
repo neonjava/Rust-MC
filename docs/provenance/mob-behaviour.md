@@ -80,7 +80,12 @@ waterfalls that press down.
 
 ## Heads
 
-- A head turns up to 10 degrees per tick, and up to 30 towards prey or food.
+- A head turns up to 10 degrees per tick, and up to 30 towards prey.
+- To food in somebody's hand it turns up to 95 degrees, but goats and armadillos turn it 10. Players
+  with food stood in front of 16 animals of each of 8 kinds and were then behind them: the heads
+  were 95 degrees round after one tick and there after two (28 December 2026).
+- In the tick in which a mob begins to walk back the way it came, its head gets 75 degrees round:
+  the neck holds it back before the body turns, and again after that.
 - A head goes back to its body while the mob walks, and also when it stops before the head is
   there. A mob that looked somewhere while it stood keeps its head that way.
 - The head of a mob that walks is never more than 75 degrees off its body, 32 for armadillos and

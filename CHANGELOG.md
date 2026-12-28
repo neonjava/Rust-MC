@@ -61,6 +61,8 @@
 - Sweet berry bushes prick players and mobs that move in them, except foxes, and wither roses make whoever touches them wither.
 - Cows, pigs and chickens of cold and warm biomes have their own looks, which their young inherit, and their chickens lay blue and brown eggs. Calves, piglets, chicks and kittens are born with the usual voice.
 - Flint and steel and fire charges light creepers.
+- Rabbits hop as far and as high as in vanilla, and flee faster.
+- Animals turn their heads to food at once, but goats and armadillos do so slowly.
 - Mobs walk exactly along the middle of their way instead of a little beside it, and silverfish and endermites push at a player every second instead of standing still.
 - The things of a dead player fly off to all sides from their chest, and others can take them after 2 seconds instead of half a second. What was on the cursor or in a crafting grid falls when the body goes or when a player leaves; before, it went back into the inventory.
 - Chests, beds, open doors, cauldrons, lanterns and all other blocks of a shape of their own stop changed clients and mobs exactly where they are; before, players could pass through them and mobs took them for whole blocks.

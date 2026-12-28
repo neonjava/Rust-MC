@@ -592,6 +592,7 @@ impl Game {
             let mut is_eating = false;
             // What it cannot take its eyes off.
             let mut watches = None;
+            let mut is_tempted = false;
             // In the tick of a blow its legs still push it the way it went. It looks for a
             // new one when it is back on its feet.
             let is_thrown = animal.panic_ticks > 0 && animal.protection.is_knocked();
@@ -666,6 +667,7 @@ impl Game {
                 animal.appetite.minds(who, food, tick, &mut self.random)
             } {
                 watches = Some([holder[0], holder[1] + EYE_HEIGHT, holder[2]]);
+                is_tempted = true;
                 animal.wander_target = None;
                 if comes {
                     goal = Some((holder, Doing::Follows));
@@ -743,7 +745,12 @@ impl Game {
             if leaps {
                 animal.mind.look.start(Gaze::Nothing, 0);
             } else if let Some(place) = watches {
-                animal.mind.look.start(Gaze::Place(place), 1);
+                let gaze = if is_tempted {
+                    Gaze::Food(place, animal.kind.turns_to_food())
+                } else {
+                    Gaze::Place(place)
+                };
+                animal.mind.look.start(gaze, 1);
             }
             let [x, y, z] = animal.position;
             let eyes = [x, y + animal.eye_height(), z];
@@ -764,6 +771,8 @@ impl Game {
                 let walks = heading.is_some() && !sits || leaps;
                 self.look_around(&mut animal.mind, eyes, head, (habits, walks));
                 if walks {
+                    // The neck holds it back before the body turns, and after.
+                    animal.mind.look.keeps_near(body, habits.neck);
                     animal.mind.look.keeps_near(animal.yaw, habits.neck);
                 }
             }

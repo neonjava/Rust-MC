@@ -33,11 +33,11 @@ const OWN_COAT_SELDOM: u32 = 20;
 
 /// How fast it leaves the ground, on a stroll and in all other cases.
 const LOW_HOP: f64 = 0.2832;
-const HOP: f64 = 0.383;
+const HOP: f64 = 0.3832;
 /// What a hop adds to the push of its feet, in blocks a tick.
-const SPRING: f64 = 0.056;
+const SPRING: f64 = 0.0555;
 /// What it adds to its speed in the air for each part of its speed attribute.
-const IN_AIR: f64 = 0.0196;
+const IN_AIR: f64 = 0.02;
 /// Slower than this it is on a stroll, and faster than that it runs for its life.
 const STROLL: f64 = 0.1;
 const FLIGHT: f64 = 0.5;
