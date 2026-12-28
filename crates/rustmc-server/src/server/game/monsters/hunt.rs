@@ -14,9 +14,10 @@
 //! (docs/provenance/mob-behaviour.md).
 
 use super::kinds::Family;
-use super::{Monster, MonsterKind, PROVOKED_TICKS};
+use super::{MELEE_COOLDOWN_TICKS, MeleeHit, Monster, MonsterKind, PROVOKED_TICKS};
 use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
+use crate::server::game::hunger::Difficulty;
 use crate::server::game::mobs::{Foe, LEAP_UP, Manner, leap_towards, speed};
 use crate::server::game::reach::EYE_HEIGHT;
 use crate::vanilla::random::RandomSource;
@@ -216,6 +217,19 @@ impl Monster {
         presses.then_some([dx * part, dz * part])
     }
 
+    /// Whether its arm is ready, and it sees prey at `feet` and gets there with it.
+    pub(super) fn can_strike(&self, feet: [f64; 3]) -> bool {
+        let is_ready = self.attack_cooldown == 0 && !self.mind.leaps;
+        is_ready && self.hunt.sees && self.reaches(feet)
+    }
+
+    /// Its blow at `prey`, after which its arm needs a while.
+    pub(super) fn strikes(&mut self, prey: Foe, difficulty: Difficulty) -> MeleeHit {
+        self.attack_cooldown = MELEE_COOLDOWN_TICKS;
+        let damage = self.kind.melee_damage(difficulty);
+        (prey, self.entity_id, self.position, self.kind, damage)
+    }
+
     /// Whether it can hit a player whose feet are at `feet`.
     pub(super) fn reaches(&self, feet: [f64; 3]) -> bool {
         let (half_width, height) = self.bounds();
@@ -276,7 +290,7 @@ impl Monster {
                     is_up && self.attack_cooldown <= BITES_SOON
                 }
                 Family::Skeleton => true,
-                Family::Spider => self.on_ground && !self.mind.pursuit.is_new(),
+                Family::Spider => self.mind.pursuit.is_on(),
                 Family::Creeper | Family::Enderman => runs_for.is_some(),
                 Family::Slime => !self.is_tiny_slime(),
                 Family::Witch | Family::Vermin | Family::Phantom => false,
@@ -294,7 +308,7 @@ impl Monster {
     /// Lets a spider leap at its target. Returns whether it did.
     pub(super) fn leap(&mut self, prey: &Prey, random: &mut RandomSource) -> bool {
         let is_spider = self.kind.family() == Family::Spider;
-        if !is_spider || !self.on_ground {
+        if !is_spider || !self.on_ground || self.mind.lands {
             return false;
         }
         let Some(leap) = leap_towards(self.position, self.velocity, (prey.feet, LEAP_UP), random)

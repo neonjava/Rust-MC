@@ -71,6 +71,8 @@ pub(in crate::server::game) struct Route {
     looked_at: Option<usize>,
     goal: [f64; 3],
     complete: bool,
+    /// Whether it began in the cell of its goal.
+    was_there: bool,
     /// The tick from which on it may look for a new one.
     again: u64,
     /// Until when it has to be at the next place.
@@ -105,6 +107,7 @@ impl Route {
             looked_at: None,
             goal,
             complete: found.complete,
+            was_there: false,
             again: tick + pause * times,
             lost_at: None,
             pace: 0.0,
@@ -200,7 +203,7 @@ impl Route {
 
     /// Whether the mob was there already when it looked for a way.
     pub fn leads_nowhere(&self) -> bool {
-        self.complete && self.places.is_empty()
+        self.was_there
     }
 
     fn is_over(&self) -> bool {
@@ -320,16 +323,32 @@ impl Game {
                 limit,
                 stops,
             };
-            let found = find(position, ground, walker, reach, &mut terrain);
+            let mut found = find(position, ground, walker, reach, &mut terrain);
             self.planner.used += found.looked_at.max(1);
-            let mut new = Route::new(walker.first_cell(position), found, goal, tick);
-            let same = |old: &Route| old.from == new.from && old.places == new.places;
-            let was_there = |old: &Route| old.is_over() && old.complete && same(old);
-            if who.climbs && route.as_ref().is_some_and(was_there) {
-                // The way it went before is behind it: it only runs on.
-                new.ends_here();
+            let from = walker.first_cell(position);
+            let was_there = found.complete && found.places.is_empty();
+            if was_there && who.aim == Aim::WHOLE_WAY {
+                // Already in that cell it still goes to its middle.
+                let [x, z] = [from[0], from[2]].map(|at| f64::from(at) + 0.5 + walker.lead());
+                found.places.push([x, ground[1], z]);
             }
-            *route = Some(new);
+            let mut new = Route::new(from, found, goal, tick);
+            new.was_there = was_there;
+            let same = |old: &Route| old.from == new.from && old.places == new.places;
+            match route {
+                // It is on that way already, and does not get more patient with it.
+                Some(old) if who.climbs && !old.is_over() && same(old) => {
+                    (old.goal, old.is_old, old.again) = (new.goal, false, new.again);
+                }
+                _ => {
+                    let was_there = |old: &Route| old.is_over() && old.complete && same(old);
+                    if who.climbs && route.as_ref().is_some_and(was_there) {
+                        // The way it went before is behind it: it only runs on.
+                        new.ends_here();
+                    }
+                    *route = Some(new);
+                }
+            }
         }
         let body = (position, who.speed);
         match route {

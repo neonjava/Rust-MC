@@ -18,11 +18,12 @@ use crate::vanilla::random::RandomSource;
 /// to go for, and until a new mob may begin its first.
 const ROUND: u32 = 20;
 const FIRST_ROUND: u32 = 22;
-/// Ticks after which one that clings may come near again, at least and at most, and in one of
-/// how many ticks after them it does. They begin when it sets off, so it comes again sooner
-/// if it was long on its way.
-const STANDS: [u32; 2] = [19, 25];
-const STIRS_SELDOM: u32 = 20;
+/// In one of how many ticks one that clings looks for a way again though its prey stands still,
+/// and for how many ticks it does not after that, at least and at most: when there was one, and
+/// when it had gone that way before.
+const LOOKS_SELDOM: u32 = 20;
+const LOOKS_AGAIN: [u32; 2] = [4, 10];
+const LOOKS_LATER: [u32; 2] = [19, 25];
 /// In one of how many cases one that stands at its prey comes near once more, and after how
 /// many ticks, at least and at most: when it had followed prey that stepped aside, and else.
 const AGAIN_AFTER_FOLLOWING: (u32, [u32; 2]) = (2, [8, 30]);
@@ -69,13 +70,14 @@ pub(in crate::server::game) struct Pursuit {
     is_new: bool,
     /// Whether it leapt, and goes on when it is down.
     leapt: bool,
-    /// Ticks for which it stands for sure, or until it comes near once more.
+    /// Ticks for which it stands for sure or does not look for a way, or until it comes near
+    /// once more.
     stands: u32,
     /// Whether it set off because its prey stepped aside.
     follows: bool,
     /// Ticks for which it does not follow prey that steps aside.
     dozes: u32,
-    /// Where its prey was when it got there.
+    /// Where its prey was when it got there, or looked for a way.
     at: [f64; 3],
 }
 
@@ -101,6 +103,11 @@ impl Pursuit {
         self.is_new
     }
 
+    /// Whether it set off after its prey, and no leap ended that.
+    pub fn is_on(&self) -> bool {
+        !self.is_new && !self.leapt
+    }
+
     /// For how many ticks it has been on its way, if it is.
     pub fn runs_for(&self) -> Option<u32> {
         (!self.rests).then_some(self.ran)
@@ -120,7 +127,10 @@ impl Pursuit {
     /// Its way to prey at `feet` is behind it.
     pub fn ends(&mut self, how: Manner, feet: [f64; 3], random: &mut RandomSource) {
         if !self.rests {
-            (self.rests, self.at) = (true, feet);
+            self.rests = true;
+            if how != Manner::Clings {
+                self.at = feet;
+            }
             if how == Manner::Stands {
                 let (seldom, when) = if self.follows {
                     AGAIN_AFTER_FOLLOWING
@@ -134,6 +144,11 @@ impl Pursuit {
                 self.dozes = draw(DOZES_SELDOM, DOZES).unwrap_or(0);
             }
         }
+    }
+
+    /// One that clings looked for a way, and had that one behind it.
+    pub fn finds_no_way(&mut self, random: &mut RandomSource) {
+        self.stands = between(LOOKS_LATER, random);
     }
 
     /// It leaps at its prey, which ends its way. When it is down again it sets off, unless it
@@ -150,25 +165,34 @@ impl Pursuit {
         (feet, cannot_go): ([f64; 3], bool),
         random: &mut RandomSource,
     ) -> Turn {
-        // The beat waits for one that leaps.
-        let is_time = self.is_time(self.rests && !(self.leapt && cannot_go));
+        // The beat waits for one that leaps. For one that clings the hunt goes on while it
+        // stands, so only its first way and those after leaps begin to the beat.
+        let begins = how != Manner::Clings || self.leapt || self.is_new;
+        let is_time = self.is_time(self.rests && begins && !(self.leapt && cannot_go));
         self.stands = self.stands.saturating_sub(1);
         self.dozes = self.dozes.saturating_sub(1);
-        if !self.rests {
-            self.ran = self.ran.saturating_add(1);
-            return Turn::Goes;
-        }
         let far = (feet[0] - self.at[0]).hypot(feet[2] - self.at[2]);
         let stepped_aside = far > STEPPED_ASIDE;
+        let looks = !begins && !cannot_go && self.stands == 0;
+        if !self.rests {
+            self.ran = self.ran.saturating_add(1);
+        }
+        if looks {
+            // It looks for a way again, also while it still goes.
+            if stepped_aside || random.next_int_bounded(LOOKS_SELDOM) == 0 {
+                (self.at, self.rests) = (feet, false);
+                self.stands = between(LOOKS_AGAIN, random);
+                return Turn::SetsOff;
+            }
+        }
+        if !self.rests {
+            return Turn::Goes;
+        }
         let sets_off = match how {
             _ if self.leapt => is_time,
             Manner::Rounds => is_time,
-            Manner::Clings if self.is_new => is_time,
+            Manner::Clings => self.is_new && is_time,
             Manner::Stands => stepped_aside && self.dozes == 0 || self.stands == 0,
-            Manner::Clings => {
-                let is_due = random.next_int_bounded(STIRS_SELDOM) == 0;
-                stepped_aside && random.next_bool() || self.stands == 0 && is_due
-            }
         };
         if !sets_off || cannot_go {
             return Turn::Rests;
@@ -177,7 +201,8 @@ impl Pursuit {
         (self.leapt, self.follows) = (false, stepped_aside);
         self.ready_in = ROUND;
         if how == Manner::Clings {
-            self.stands = between(STANDS, random);
+            // It may look again at once.
+            self.stands = 0;
         }
         Turn::SetsOff
     }
@@ -260,7 +285,9 @@ mod tests {
                     hunt.turn(how, (HERE, flies), &mut random) == Turn::SetsOff
                 })
                 .collect();
-            assert_eq!(begins, [62], "{how:?}");
+            // One that clings also looks for its way again.
+            assert_eq!(begins[0], 62, "{how:?}");
+            assert!(how == Manner::Clings || begins.len() == 1);
             assert_eq!(hunt.runs_for(), Some(38));
         }
     }
@@ -313,36 +340,75 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_spider_that_was_long_on_its_way_comes_again_at_any_time() {
-        let mut random = RandomSource::from_world_seed(11);
-        let mut waits: Vec<_> = (0..1_000)
-            .map(|_| {
-                let mut hunt = Pursuit::default();
-                let mut turn =
-                    |hunt: &mut Pursuit| hunt.turn(Manner::Clings, (HERE, false), &mut random);
-                (0..150).for_each(|_| assert_eq!(turn(&mut hunt), Turn::Goes));
-                hunt.ends(Manner::Clings, HERE, &mut RandomSource::from_world_seed(1));
-                (1..)
-                    .find(|_| turn(&mut hunt) == Turn::SetsOff)
-                    .expect("a tick")
-            })
-            .collect();
-        waits.sort_unstable();
-        // Of 53 official ones 13 waited for up to 5 ticks and 22 for up to 10; the middle is 13.
-        assert!(
-            waits[0] == 1 && (11..=17).contains(&waits[500]),
-            "{}",
-            waits[500]
-        );
+    /// A spider that came to prey at `HERE` a while ago, and whether there was a way when it
+    /// looked again just now.
+    fn clinging(found: bool, random: &mut RandomSource) -> Pursuit {
+        let mut hunt = Pursuit {
+            at: HERE,
+            ..Pursuit::default()
+        };
+        while hunt.turn(Manner::Clings, (HERE, false), random) != Turn::SetsOff {}
+        if !found {
+            hunt.finds_no_way(random);
+        }
+        hunt.ends(Manner::Clings, HERE, random);
+        hunt
     }
 
     #[test]
-    fn spiders_come_near_again_at_odd_times_and_follow_soon() {
-        let again = waits(Manner::Clings, 0, HERE);
-        assert!((32..=39).contains(&again[500]), "{}", again[500]);
-        assert!(again[0] >= STANDS[0] && again[999] > 80);
-        let after = waits(Manner::Clings, 0, ASIDE);
-        assert!(after[500] <= 2 && after[950] <= 6);
+    fn a_spider_looks_again_later_when_its_way_was_behind_it() {
+        let mut random = RandomSource::from_world_seed(11);
+        for (found, [least, _]) in [(true, LOOKS_AGAIN), (false, LOOKS_LATER)] {
+            let mut waits: Vec<_> = (0..1_000)
+                .map(|_| {
+                    let mut hunt = clinging(found, &mut random);
+                    let mut turn = || hunt.turn(Manner::Clings, (HERE, false), &mut random);
+                    (1..).find(|_| turn() == Turn::SetsOff).expect("a tick")
+                })
+                .collect();
+            waits.sort_unstable();
+            // Half of those that look in one of 20 ticks did so after 14.
+            let middle = least + 3 + 14;
+            assert_eq!(waits[0], least);
+            assert!(
+                (middle - 3..=middle + 3).contains(&waits[500]),
+                "{}",
+                waits[500]
+            );
+        }
+    }
+
+    #[test]
+    fn a_spider_follows_at_once_unless_it_just_looked() {
+        let mut random = RandomSource::from_world_seed(11);
+        for (stood, most) in [(0, LOOKS_AGAIN[1]), (LOOKS_AGAIN[1], 1)] {
+            for _ in 0..100 {
+                let mut hunt = clinging(true, &mut random);
+                hunt.stands = hunt.stands.saturating_sub(stood);
+                let mut turn = || hunt.turn(Manner::Clings, (ASIDE, false), &mut random);
+                let wait = (1..).find(|_| turn() == Turn::SetsOff).expect("a tick");
+                assert!(wait <= most, "{wait}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_spider_that_follows_and_leaps_goes_on_when_it_is_down() {
+        let mut random = RandomSource::from_world_seed(11);
+        let mut hunt = clinging(true, &mut random);
+        while hunt.turn(Manner::Clings, (ASIDE, false), &mut random) != Turn::SetsOff {}
+        assert!(hunt.is_on());
+        hunt.leaps();
+        for _ in 0..11 {
+            let turn = hunt.turn(Manner::Clings, (ASIDE, true), &mut random);
+            assert!(turn == Turn::Rests && !hunt.is_on());
+        }
+        let turn = hunt.turn(Manner::Clings, (ASIDE, false), &mut random);
+        assert!(turn == Turn::SetsOff && hunt.is_on());
+        // One that leaps again soon after that waits for the beat.
+        hunt.leaps();
+        let mut turn = |flies| hunt.turn(Manner::Clings, (ASIDE, flies), &mut random);
+        assert!((0..11).all(|_| turn(true) == Turn::Rests));
+        assert_eq!((1..).find(|_| turn(false) == Turn::SetsOff), Some(9));
     }
 }

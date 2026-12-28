@@ -75,8 +75,8 @@ use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, Striker};
 use super::mobs::{
-    Gaze, Habits, Look, Mind, STEP_VOLUME, Told, ahead, between, flight_from, knocked, pitch, show,
-    turned, yaw_along,
+    Gaze, Habits, Hurry, Look, Mind, STEP_VOLUME, Told, ahead, between, flight_from, knocked,
+    pitch, show, turned, yaw_along,
 };
 use super::paths::Aim;
 use super::reach::EYE_HEIGHT;
@@ -1067,13 +1067,13 @@ impl Game {
             };
             let pose = animal.pose();
             let tick = self.tick;
-            let jolted = std::mem::take(&mut animal.mind.jolted);
+            let hurry = Hurry::of(std::mem::take(&mut animal.mind.jolted), animal.meta_dirty);
             let told = animal
                 .mind
                 .told
                 .get_or_insert_with(|| Told::new(&pose, tick));
             let id = animal.entity_id;
-            let mut news = told.news(&pose, tick, jolted);
+            let mut news = told.news(&pose, tick, hurry);
             if std::mem::take(&mut animal.meta_dirty) {
                 news.push(animal_metadata_packet(animal));
             }

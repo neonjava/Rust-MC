@@ -51,14 +51,17 @@ slanted and straight steps: fox 54 of 54, wolf 49 of 49, pig 49 of 53, sheep 39 
   spiders, 0.7 for cave spiders. The height counts with half a block if it stands on that block. Of
   the corner itself a cave spider is 0.87 away, so it circles there with a radius of about 0.05.
 - One that got there and is pushed away stays where it is until it looks for a way again.
-- A leap ends the way as well. The body turns to that corner in the air, but nothing steers the
-  flight.
+- A leap ends the way as well. The body turns to that corner in the air, and its legs push it a
+  little that way: 0.12 blocks to the side in 12 ticks.
 - A spider goes for the middle of the two cells it is wide, but gets to a place when it is within
   half its width of the middle of the first of them: 7 of 7 had got there at 0.62 to 0.70 blocks
   and not at 0.70 to 0.77.
 - If it looks for a way again from the same cell, it gets the way it already went, and that is
   behind it. So it only runs on, and turns round at 0.90 blocks from the player where one on a new
   way comes as near as 0.70: 203 times of 213.
+- One that finds the way it is on goes on with it, and does not get more patient. A cave spider that
+  circled at the corner and then went for the middle pressed at the player for 147 to 156 ticks in 30
+  of 42 cases, and circled again.
 
 - The pause until a spider looks for a way again begins when it sets off, not when it gets there.
   Of 53 cave spiders that gave up, 13 came again within 5 ticks and half within 13. Those that got

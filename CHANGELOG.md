@@ -36,6 +36,8 @@
 - Mobs next to a player were watched tick by tick beside the official server:
   - The server knows that mobs push a player, and pushes them back from there. So spiders, wolves and endermen stand as far from you as on the official server.
   - Cave spiders press at you for up to 10 seconds, pause, and come again; they circled for too long before.
+  - Zombies strike as soon as a round begins and walk a tick later. Spiders leap farther, go on right after they land, and look for you more often.
+  - Mobs are shown at their place in the tick in which they change, for example when they get angry.
   - Wolves that you struck come back after 1.3 seconds, or as soon as they land from a leap, and mostly follow you at once when you walk away.
   - Skeletons draw their bow as soon as they notice you; before, they waited up to half a second. They and witches stop a block before you.
   - Harm from a splash potion pushes mobs away, also the witch who threw it.

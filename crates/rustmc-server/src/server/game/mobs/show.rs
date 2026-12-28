@@ -67,6 +67,27 @@ pub(in crate::server::game) struct Told {
     whole_at: u64,
 }
 
+/// Whether viewers hear of a mob before it is its turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::server::game) enum Hurry {
+    None,
+    /// They are told something else about it, and get its place with that.
+    Changed,
+    /// It was struck, pushed or leapt: they also get its speed.
+    Jolted,
+}
+
+impl Hurry {
+    /// That of a mob that was `jolted`, or of which something else `changed`.
+    pub fn of(jolted: bool, changed: bool) -> Self {
+        match (jolted, changed) {
+            (true, _) => Self::Jolted,
+            (false, true) => Self::Changed,
+            (false, false) => Self::None,
+        }
+    }
+}
+
 fn units(position: [f64; 3]) -> [i64; 3] {
     position.map(|part| (part * UNITS).round() as i64)
 }
@@ -119,10 +140,11 @@ impl Told {
         self.place.map(|part| part as f64 / UNITS)
     }
 
-    /// What to tell viewers in `tick`; more often for one that was `jolted`.
-    pub fn news(&mut self, pose: &Pose, tick: u64, jolted: bool) -> Vec<Packet> {
+    /// What to tell viewers in `tick`, which is not every one without a `hurry`.
+    pub fn news(&mut self, pose: &Pose, tick: u64, hurry: Hurry) -> Vec<Packet> {
         let age = tick.saturating_sub(self.since);
-        if !jolted && !age.is_multiple_of(EVERY) {
+        let jolted = hurry == Hurry::Jolted;
+        if hurry == Hurry::None && !age.is_multiple_of(EVERY) {
             return Vec::new();
         }
         let ticks = tick.saturating_sub(self.at).clamp(1, EVERY) as u32;
@@ -260,7 +282,7 @@ mod tests {
         // 39: a step in three ticks of -1217/4096 and -1161/4096.
         let mut told = Told::new(&pose([0.0; 3]), 0);
         let mut next = pose([-1217.0 / UNITS, 0.0, -1161.0 / UNITS]);
-        let packets = told.news(&next, 3, false);
+        let packets = told.news(&next, 3, Hurry::None);
         assert_eq!(ids(&packets), [clientbound::MOVE_ENTITY_POS]);
         let sent = [0x27, 0x03, 0x03, 0xfb, 0x3f, 0x00, 0x00, 0xfb, 0x77];
         assert_eq!(packets[0].body, sent);
@@ -268,7 +290,7 @@ mod tests {
         next.position[0] += -1091.0 / UNITS;
         next.position[2] += -755.0 / UNITS;
         next.yaw = angle_of(0x5e);
-        let packets = told.news(&next, 6, false);
+        let packets = told.news(&next, 6, Hurry::None);
         assert_eq!(ids(&packets), [clientbound::MOVE_ENTITY_POS_ROT]);
         let sent = [
             0x27, 0x03, 0x03, 0xfb, 0xbd, 0x00, 0x00, 0xfd, 0x0d, 0x5e, 0x00,
@@ -287,7 +309,7 @@ mod tests {
         let told_at: Vec<u64> = (101..111)
             .filter(|tick| {
                 now.position[0] += 0.1;
-                !told.news(&now, *tick, false).is_empty()
+                !told.news(&now, *tick, Hurry::None).is_empty()
             })
             .collect();
         assert_eq!(told_at, [103, 106, 109]);
@@ -297,11 +319,14 @@ mod tests {
     fn a_mob_that_stands_costs_nothing_and_its_head_little() {
         let mut told = Told::new(&pose([1.5; 3]), 0);
         let mut now = pose([1.5; 3]);
-        assert!((1..40).all(|tick| told.news(&now, tick, false).is_empty()));
+        assert!((1..40).all(|tick| told.news(&now, tick, Hurry::None).is_empty()));
         now.head = 90.0;
-        assert_eq!(ids(&told.news(&now, 42, false)), [clientbound::ROTATE_HEAD]);
+        assert_eq!(
+            ids(&told.news(&now, 42, Hurry::None)),
+            [clientbound::ROTATE_HEAD]
+        );
         now.pitch = -10.0;
-        let packets = told.news(&now, 45, false);
+        let packets = told.news(&now, 45, Hurry::None);
         assert_eq!(ids(&packets), [clientbound::MOVE_ENTITY_ROT]);
     }
 
@@ -312,7 +337,7 @@ mod tests {
         for tick in 1..1_000_u64 {
             let far = tick as f64 * 0.0877;
             let now = pose([0.1 + far, 64.0, -0.3 - far]);
-            for packet in told.news(&now, tick, false) {
+            for packet in told.news(&now, tick, Hurry::None) {
                 if packet.id == clientbound::ENTITY_POSITION_SYNC {
                     let part =
                         |at: usize| f64::from_be_bytes(packet.body[at..at + 8].try_into().unwrap());
@@ -343,23 +368,26 @@ mod tests {
             if glides {
                 expected.insert(0, clientbound::SET_ENTITY_MOTION);
             }
-            assert_eq!(ids(&told.news(&bird, tick, false)), expected);
+            assert_eq!(ids(&told.news(&bird, tick, Hurry::None)), expected);
         }
         // The same speed is not told again.
-        assert!(ids(&told.news(&bird, 9, false)).is_empty());
+        assert!(ids(&told.news(&bird, 9, Hurry::None)).is_empty());
     }
 
     #[test]
     fn a_blow_is_told_at_once_and_a_long_way_in_whole() {
         let mut told = Told::new(&pose([0.0; 3]), 0);
         let mut now = pose([0.0, 0.36, 0.4]);
-        assert!(told.news(&now, 1, false).is_empty());
+        assert!(told.news(&now, 1, Hurry::None).is_empty());
         let motion = clientbound::SET_ENTITY_MOTION;
-        let packets = told.news(&now, 1, true);
+        let packets = told.news(&now, 1, Hurry::Changed);
+        assert_eq!(ids(&packets), [clientbound::MOVE_ENTITY_POS]);
+        now.position[0] += 0.1;
+        let packets = told.news(&now, 1, Hurry::Jolted);
         assert_eq!(ids(&packets), [motion, clientbound::MOVE_ENTITY_POS]);
         assert_eq!(packets[1].body[2], 1, "after one tick");
         now.position[0] = 9.0;
-        let packets = told.news(&now, 3, false);
+        let packets = told.news(&now, 3, Hurry::None);
         assert_eq!(ids(&packets), [clientbound::ENTITY_POSITION_SYNC]);
     }
 }

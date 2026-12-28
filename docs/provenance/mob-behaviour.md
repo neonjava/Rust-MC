@@ -189,16 +189,27 @@ Each click was made on both servers with a second player 5 blocks away, 28 Decem
 - Zombies, creepers, endermen, silverfish and endermites hunt in rounds of 20 ticks. A round begins
   with a new way. One whose way ends stays there until the next round and behaves as if it had nothing
   to do: it looks around, and about once in 250 ticks it strolls off and comes back. It strikes
-  when it gets there and again when a round begins. So it follows a player who steps aside up to
-  20 ticks later.
+  when it gets there and again when a round begins, and takes its first step one tick after that.
+  So it follows a player who steps aside up to 20 ticks later. In the block of its foe it still
+  goes to the middle, until less than 0.45 blocks are missing.
+- It strikes after its step in a tick. Zombies struck first with 1.43 blocks between them and the
+  player, and came from 1.54.
 - Wolves stand at their foe. When it stepped more than a block aside, 79 % of 105 followed at once,
   also those that had stood for 8 ticks only. The others did so 17 to 40 ticks after they got
   there. With a foe who stands, one of three wolves came near once more, 8 to 81 ticks after it got
   there, and all 32 stood still for the 220 ticks after that. When the foe had just stepped aside
   it was one of four within 19 ticks.
-- Spiders follow within 10 ticks, and come near again after 20 ticks or more, 34 in the middle. After
-  a leap they set off again 2 ticks after the landing: 27 of 27. How they end a way is in
+- Spiders look for a way again and again, also while they go: at once when the player stepped more
+  than a block aside, and else in one of 20 ticks. After each look they wait for 4 to 10 ticks, or
+  19 to 25 when they had that way behind them.
+- After a leap they set off again 2 ticks after the landing, and look angry from that tick on, which
+  was 12 ticks after they took off for 258 of 330. They also do so when they had begun to follow the
+  player just before the leap, but one that leaps twice within 20 ticks and set off in between
+  waits for the rest of them. In the tick of a leap they do not set off. How they end a way is in
   [mob-paths.md](mob-paths.md#how-spiders-end-a-way).
+- The legs of a spider push on in a leap, to where its body points: with 0.1 blocks a tick in the one
+  in which it takes off, as on the ground, and with 0.006 in the air. It gets 1.99 blocks far in the
+  nine ticks after that one.
 - A wolf or a spider in a leap neither steers nor bites, and its head goes back to its body.
   After the landing it keeps its speed for one tick, in which it can bite, and walks from the
   next one: 0.107, 0.097, 0.088, 0.138 and 0.165 blocks in the ticks around it for wolves.
@@ -211,7 +222,8 @@ Each click was made on both servers with a second player 5 blocks away, 28 Decem
 The official server moves its own copy of a player as well, though the client decides where the
 player is. In each tick:
 
-1. A mob that overlaps the player is pushed from where the player is.
+1. A mob that overlaps the player is pushed from where the player is. It is the turn of mobs to
+   move before that, so a hit moves the copy from the next tick on.
 2. The copy moves with the speed that hits and mobs gave it, and stops at walls. A mob that
    still overlaps it is pushed once more, from there.
 3. The speed shrinks to 0.546 on the ground and to 0.91 in the air. The next tick begins at the
@@ -260,7 +272,8 @@ less than the official server for that reason: about 54 bytes per second instead
 for a zombie that hunts. The 3 ticks are counted from the tick in which the mob appeared. Blows,
 leaps and hops are sent at once, with the speed, and so are pushes: zombies that touched a player
 were sent again after one tick 87 % of the time, and cows put 0.3 blocks apart in each tick until
-they were apart. The official server also sends the speed with every other move; players do not see
+they were apart. A mob whose entity data changes, such as when it gets angry, is sent in that tick
+too: 596 times of 596 for cave spiders. The official server also sends the speed with every other move; players do not see
 a difference, so RustMC does not.
 
 ## Whom it notices, and when it gives up
@@ -391,16 +404,23 @@ seconds on the official one and 21 and 27 on RustMC; 30 and 31 against 30 and 28
 through short grass, water, a cobweb and an open door, but not through glass, leaves, a fence, bars,
 a gap at the feet or one above the head.
 
+Beside a player: 48 of each, twice on the official server, with a player 12 blocks away who stands,
+and one who steps 4 blocks aside six times. Values of 24 that agree:
+
+| | Stands: before | Now | Steps aside: before | Now |
+| --- | --- | --- | --- | --- |
+| Zombies | 24 | 24 | 19 | 23 |
+| Spiders | 20 | 23 | 20 | 23 |
+| Cave spiders | 22 | 24 | 17 | 24 |
+
+What is left: the heads of zombies point away from their bodies in 39 % of the ticks, and in 33 % on the
+official server.
+
 The older rounds, against one recording:
 
 All 182 scenes of both rounds together: 4,124 of 4,359 values agree, and 97 scenes in every value.
 What the others are:
 
-- How spiders and cave spiders turn and move beside a player. 48 spiders after a player who steps
-  aside turned by 54 degrees a second, official ones by 72.
-- Zombies that stand at a player step in once more about 10 ticks after each round began on the
-  official server. 48 of them after a player who steps aside agree in 19 of 24 values; they turned
-  by 66 degrees a second, official ones by 55.
 - Those that are killed: in which tick a place is told, which also changes the highest one.
 - Skeletons, strays, bogged and parched that are struck turn their heads a little more.
 - Arrows: in the official recording skeletons of another scene shot nearby.

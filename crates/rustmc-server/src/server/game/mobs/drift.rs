@@ -35,6 +35,8 @@ pub(in crate::server::game) struct Drift {
     is_thrown: bool,
     /// Whether they are off the ground since.
     is_up: bool,
+    /// Whether that was in this tick: they go from the next one on.
+    is_new: bool,
 }
 
 impl Drift {
@@ -44,6 +46,7 @@ impl Drift {
             speed,
             is_thrown: speed[1] > 0.0,
             is_up: !on_ground,
+            is_new: true,
         }
     }
 
@@ -79,7 +82,8 @@ impl Game {
             let Some(player) = self.players.get_mut(&id) else {
                 continue;
             };
-            if by.is_none() && player.drift.is_still() {
+            if std::mem::take(&mut player.drift.is_new) || (by.is_none() && player.drift.is_still())
+            {
                 continue;
             }
             player.drift.pushed(by.unwrap_or_default());
@@ -101,6 +105,7 @@ impl Game {
                     speed: stance.velocity,
                     is_thrown: is_thrown && !stance.on_ground,
                     is_up: is_thrown && !stance.on_ground,
+                    is_new: false,
                 };
                 let by = there.pushed_by_mobs(cells);
                 player.drift.pushed(by.unwrap_or_default());

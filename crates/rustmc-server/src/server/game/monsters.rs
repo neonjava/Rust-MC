@@ -88,8 +88,8 @@ use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, Striker, drop_dared};
 use super::health::takes_damage;
 use super::mobs::{
-    Foe, Gaze, Look, Manner, Mind, Pursuit, STEP_VOLUME, Told, Turn, ahead, knocked, pitch, show,
-    turned, yaw_along,
+    Foe, Gaze, Hurry, Look, Manner, Mind, Pursuit, STEP_VOLUME, Told, Turn, ahead, knocked, pitch,
+    show, turned, yaw_along,
 };
 use super::paths::Aim;
 use super::potions::bottle_of;
@@ -121,6 +121,11 @@ const REMEMBERED_TICKS: u32 = 100;
 /// How near a place a monster is there.
 const REACHED: f64 = 0.4;
 const MELEE_COOLDOWN_TICKS: u32 = 20;
+/// The part of its usual push that the legs of a spider give it in a leap.
+const LEGS_IN_AIR: f64 = 0.3;
+
+/// Who is struck, by which mob, from where, of which kind, and how hard.
+type MeleeHit = (Foe, i32, [f64; 3], MonsterKind, f32);
 const CREEPER_FUSE_TICKS: u32 = 30;
 const CREEPER_IGNITE_RANGE: f64 = 3.0;
 const CREEPER_CANCEL_RANGE: f64 = 7.0;
@@ -465,7 +470,7 @@ impl Game {
 
         let ids: Vec<i32> = self.monsters.keys().copied().collect();
         let mut to_remove = Vec::new();
-        let mut melee_hits: Vec<(Foe, i32, [f64; 3], MonsterKind, f32)> = Vec::new();
+        let mut melee_hits: Vec<MeleeHit> = Vec::new();
         let mut shots: Vec<Shot> = Vec::new();
         let mut explosions: Vec<Monster> = Vec::new();
         let mut sounds: Vec<([f64; 3], &'static str, f32, f32)> = Vec::new();
@@ -579,6 +584,7 @@ impl Game {
             let manner = mob.manner();
             let clings = manner == Some(Manner::Clings);
             let mut turn = Turn::Goes;
+            let mut leaps = false;
             if let Some(prey) = &prey
                 && let Some(how) = manner
                 && !mob.is_frozen()
@@ -586,13 +592,11 @@ impl Game {
             {
                 let cannot_go = !mob.plans_ways() && !self.is_fluid_at(mob.position);
                 mob.hunt.presses &= mob.reaches(prey.feet);
-                let pursuit = &mut mob.mind.pursuit;
+                // A spider that is near enough can leap, and does not set off then.
+                leaps = flight.is_none() && mob.leap(prey, &mut self.random);
                 if !mob.hunt.presses {
-                    turn = pursuit.turn(how, (prey.feet, cannot_go), &mut self.random);
-                }
-                if pursuit.is_new() && flight.is_none() {
-                    // Before it sets off, a spider that is near enough can leap.
-                    mob.leap(prey, &mut self.random);
+                    let goes = (prey.feet, cannot_go || leaps || mob.mind.lands);
+                    turn = mob.mind.pursuit.turn(how, goes, &mut self.random);
                 }
             } else {
                 mob.mind.pursuit.idles();
@@ -604,6 +608,8 @@ impl Game {
                 !waits && !mob.swelling
             });
             let mut way = [0.0; 2];
+            // Whom it strikes if it reaches them after its step, and where they are.
+            let mut strikes = None;
             // Whether the way it goes was already checked for dangers.
             let mut is_checked = false;
             // Whether it goes sideways or back, with its face to the target.
@@ -621,7 +627,14 @@ impl Game {
                 }
             } else if let Some(prey) = prey {
                 mob.wander_target = None;
-                mob.mind.look.start(Gaze::Place(prey.eyes()), 1);
+                // With a new round it only strikes, and walks from the next tick on.
+                let strikes_first = turn == Turn::SetsOff && !clings;
+                if clings && !mob.mind.pursuit.is_on() {
+                    // In a leap its head goes back to where its body points.
+                    mob.mind.look.start(Gaze::Nothing, 0);
+                } else if !strikes_first {
+                    mob.mind.look.start(Gaze::Place(prey.eyes()), 1);
+                }
                 let mut comes = true;
                 match mob.kind.family() {
                     Family::Enderman if mob.is_frozen() => comes = false,
@@ -633,16 +646,11 @@ impl Game {
                                 route.is_wanted_anew();
                             }
                         }
-                        if mob.attack_cooldown == 0
-                            && mob.hunt.sees
-                            && !mob.mind.leaps
-                            && mob.reaches(prey.feet)
-                        {
-                            mob.attack_cooldown = MELEE_COOLDOWN_TICKS;
-                            let damage = mob.kind.melee_damage(difficulty);
-                            melee_hits.push((prey.id, eid, mob.position, mob.kind, damage));
+                        if !clings {
+                            strikes = Some((prey.id, prey.feet));
+                        } else if mob.can_strike(prey.feet) {
+                            melee_hits.push(mob.strikes(prey.id, difficulty));
                         }
-                        let leaps = mob.leap(&prey, &mut self.random);
                         comes = turn != Turn::Rests && !leaps;
                         if comes && let Some(on) = mob.pushes_on(prey.feet) {
                             (way, comes) = (on, false);
@@ -667,7 +675,9 @@ impl Game {
                     Family::Creeper if turn == Turn::SetsOff => mob.route = None,
                     Family::Creeper => {}
                 }
-                if comes {
+                if strikes_first {
+                    // It stands for one more tick.
+                } else if comes {
                     let aim = match manner {
                         Some(_) => Aim::WHOLE_WAY,
                         // Skeletons and witches stop a block before it.
@@ -680,6 +690,9 @@ impl Game {
                         && step.is_stuck
                         && mob.route.is_some()
                     {
+                        if clings && turn == Turn::SetsOff {
+                            mob.mind.pursuit.finds_no_way(&mut self.random);
+                        }
                         mob.mind.pursuit.ends(how, prey.feet, &mut self.random);
                     }
                 } else if clings {
@@ -730,11 +743,13 @@ impl Game {
                 mob.turn_round();
             }
             if !mob.mind.steers() {
-                if mob.kind.climbs() {
-                    // In a leap a spider only turns to where it will run on.
-                    faces = yaw_along(way);
-                }
-                way = [0.0; 2];
+                // In a leap a spider runs on, but in the air its legs do little.
+                let part = match (mob.kind.climbs(), mob.on_ground) {
+                    (false, _) => 0.0,
+                    (true, true) => 1.0,
+                    (true, false) => LEGS_IN_AIR,
+                };
+                way = way.map(|by| by * part);
             }
             let heading = faces.or_else(|| yaw_along(way));
             // A head follows where the body was.
@@ -746,7 +761,7 @@ impl Game {
                     way = ahead(way, mob.yaw);
                 }
             }
-            let (eyes, walks) = (mob.eyes(), heading.is_some());
+            let (eyes, walks) = (mob.eyes(), heading.is_some() || mob.mind.leaps);
             let head = (body, &mut mob.pitch);
             let habits = mob.kind.habits();
             self.look_around(&mut mob.mind, eyes, head, (habits, walks));
@@ -757,6 +772,9 @@ impl Game {
             let before = mob.position;
             self.step_monster_physics(&mut mob, way);
             self.let_step(&mut mob, before);
+            if let Some((prey, _)) = strikes.filter(|(_, feet)| mob.can_strike(*feet)) {
+                melee_hits.push(mob.strikes(prey, difficulty));
+            }
             self.put_back(mob, before);
             stepped.push((eid, before));
         }
@@ -947,7 +965,7 @@ impl Game {
             velocity: mob.velocity,
             on_ground: mob.on_ground,
         };
-        let knocked = mob.protection.is_knocked() || mob.mind.leaps;
+        let knocked = mob.protection.is_knocked();
         let (is_blocked, dip) = self.stride_in_world(&mut stance, legs, way, knocked);
         self.play_splash(mob.sounds_like(), stance.position, &dip);
         mob.mind.dip = dip;
@@ -1053,9 +1071,9 @@ impl Game {
             };
             let pose = mob.pose();
             let tick = self.tick;
-            let jolted = std::mem::take(&mut mob.mind.jolted);
+            let hurry = Hurry::of(std::mem::take(&mut mob.mind.jolted), mob.meta_dirty);
             let told = mob.mind.told.get_or_insert_with(|| Told::new(&pose, tick));
-            let mut news = told.news(&pose, tick, jolted);
+            let mut news = told.news(&pose, tick, hurry);
             if std::mem::take(&mut mob.meta_dirty) {
                 news.push(monster_metadata_packet(mob));
             }
