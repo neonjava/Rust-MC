@@ -273,6 +273,35 @@ step of the copy: 94 % of the told speeds were the same to the last digit.
 
 Entity data index 15, bit `04`, shows that a monster is angry.
 
+## Burning animals and water
+
+Twelve of each kind were dropped into a fire on the official 26.3 server, with a pool of 2 by 3 blocks
+four blocks away, and cows beside one or two blocks of water at 40 other places (28 December 2026).
+
+| Kind | In the pool, official | After, in seconds | RustMC | After |
+| --- | --- | --- | --- | --- |
+| Cow | 12 | 0.8 | 12 | 0.6 |
+| Pig | 12 | 1.1 | 12 | 0.9 to 1.4 |
+| Sheep | 12 | 1.1 to 1.3 | 12 | 1.1 to 1.4 |
+| Chicken | 12 | 1.0 | 12 | 0.8 |
+| Cat, wolf | 12 | 0.7 | 12 | 0.6 |
+| Fox | 12 | 0.5 | 12 | 0.4 |
+| Goat | 12 | 0.8 to 2.2 | 12 | 0.6 |
+| Rabbit | 12 | 1.1 | 8 to 11 | 1.4 |
+| Armadillo | 12 | 1.3 to 3.5 | 12 | 1.1 to 1.4 |
+| Ocelot, zombie, creeper, spider | 0 | | 0 | |
+
+- At the start of each leg of its flight an animal that burns looks for water up to 5 blocks to each
+  side and 1 up or down. It takes the one with the fewest steps along the axes; among equals the one
+  farther west, then the lower one, then the one to the south.
+- Streams, seagrass and waterlogged blocks count. So does water that it cannot get to: it runs as
+  close as it can and stays there. RustMC takes the same water at all of these places.
+- Without water that near it runs about as after a blow.
+- Ocelots do not panic. One that burns stays where it is, and so does one that was struck by a player
+  in Creative. They only run from people.
+
+Rabbits differ: some of RustMC's hop past the pool, or burn before they reach it.
+
 ## What the ground does to them
 
 Measured on the official 26.3 server on 28 December 2026: zombies that hunted across strips of 14

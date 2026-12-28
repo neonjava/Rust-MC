@@ -35,6 +35,7 @@ mod armadillos;
 mod care;
 mod cats;
 mod climates;
+mod douse;
 mod family;
 mod foxes;
 mod goats;
@@ -78,8 +79,8 @@ use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, Striker};
 use super::mobs::{
-    Gaze, Habits, Hurry, Look, Mind, Pass, Pursuit, STEP_VOLUME, Told, ahead, between, flight_from,
-    knocked, pitch, put_before_head, show, turned, yaw_along,
+    Gaze, Habits, Hurry, Look, Mind, Pass, Pursuit, STEP_VOLUME, Told, ahead, flight_from, knocked,
+    pitch, put_before_head, show, turned, yaw_along,
 };
 use super::paths::Aim;
 use super::reach::EYE_HEIGHT;
@@ -227,6 +228,7 @@ impl Game {
             exposure,
             shown: exposure,
             panic_ticks: 0,
+            douses_at: None,
             halts: 0,
             appetite: Appetite::default(),
             dying_ticks: None,
@@ -359,14 +361,12 @@ impl Game {
             Source::Creature(striker) if fresh => {
                 // Wolves bite back.
                 if animal.wolf.is_none() && !rolls && !striker.is_block() {
-                    animal.panic_ticks = between(animal.kind.panic(), &mut self.random);
-                    animal.halts = 0;
+                    animal.panics(&mut self.random);
                 }
                 animal.mind.jolted = true;
             }
             Source::World(hazard) if hazard.scares() => {
-                animal.panic_ticks = between(animal.kind.panic(), &mut self.random);
-                animal.halts = 0;
+                animal.panics(&mut self.random);
                 if let Some(armadillo) = &mut animal.armadillo {
                     armadillo.startle();
                 }
@@ -538,6 +538,9 @@ impl Game {
             animal.protection.tick();
             animal.breed_cooldown = animal.breed_cooldown.saturating_sub(1);
             animal.panic_ticks = animal.panic_ticks.saturating_sub(1);
+            if animal.panic_ticks == 0 {
+                animal.douses_at = None;
+            }
             if animal.in_love_ticks > 0 {
                 animal.in_love_ticks -= 1;
             } else {
@@ -605,18 +608,26 @@ impl Game {
                 animal.mind.idle.walks(rhythm, &mut self.random);
                 animal.wander_target = animal
                     .wander_target
-                    .filter(|place| !is_thrown && !is_there(animal.position, *place));
+                    .filter(|place| !is_thrown && !animal.arrived(*place));
                 if animal.wander_target.is_some() {
                     animal.halts = animal.kind.halts();
                 } else if animal.halts > 0 {
                     // It stops for a moment at each turn.
                     animal.halts -= 1;
                 } else if !is_thrown && (animal.on_ground || self.is_fluid_at(animal.position)) {
-                    animal.wander_target = Some(flight_from(animal.position, &mut self.random));
+                    let burns = animal.exposure.is_burning();
+                    let water = burns.then(|| self.water_to_douse_in(animal.position));
+                    let water = water.flatten();
+                    animal.douses_at = water.map(|[_, y, _]| y);
+                    animal.wander_target = water
+                        .map(|[x, _, z]| [x, z])
+                        .or_else(|| Some(flight_from(animal.position, &mut self.random)));
                 }
                 animal.forget_refuge();
-                let place = animal.wander_target;
-                goal = place.map(|place| (level(animal.position, place), Doing::Flees));
+                goal = animal.wander_target.map(|place| {
+                    let [x, y, z] = level(animal.position, place);
+                    ([x, animal.douses_at.unwrap_or(y), z], Doing::Flees)
+                });
                 aim = animal.kind.stroll();
                 if animal.panic_ticks == 1 {
                     animal.wander_target = None;

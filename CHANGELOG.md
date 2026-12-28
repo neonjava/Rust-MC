@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Burning animals run to water up to 5 blocks away and save themselves, as on the official server; before, nearly all of them burned. Ocelots no longer run about after a blow or in a fire: they only keep away from people.
 - Experience orbs are saved with the world: what you lost by dying is still there after a restart, and orbs of a world from the official server appear. Fire, lava and cactus destroy them, lava makes them hop, and streams carry them.
 - Items and orbs catch fire: they show flames, burn on after they left a fire, and water and rain put them out. An item in a fire is gone after 3 ticks instead of 5.
 - Cats, ocelots, foxes, wolves, goats, rabbits and phantoms were watched again beside the official server, 16 of each while they stand, flee, are struck and hunt, and now behave as there. With them all mobs changed:

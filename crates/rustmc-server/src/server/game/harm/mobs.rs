@@ -16,9 +16,7 @@
 //! Own choice: how mobs keep clear of danger when they flee or go straight at
 //! something. They look half a block ahead; other ways are planned (`paths`).
 //! Done: everything above.
-//! TODO: burning animals that run to water, zombies that become drowned and
-//! skeletons that become strays, helmets against the sun, and weaker sun in the
-//! morning and evening.
+//! TODO: helmets against the sun, which no monster of RustMC wears yet.
 //!
 //! Sources: measurements on the official Java 26.3 server; its entity type tags
 //! `fall_damage_immune`, `can_breathe_under_water` and `burn_in_daylight` and

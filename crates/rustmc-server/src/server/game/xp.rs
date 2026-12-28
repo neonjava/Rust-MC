@@ -3,9 +3,10 @@
 //! Why: breeding animals, killing mobs, and dying all leave experience orbs that
 //! fly to a player, fill the bar, raise the level, and are kept in `player.dat`.
 //! Done: the points of each level; what a player loses by dying; orbs that split,
-//! merge, fall, bounce, slide, float in water, go with a stream, hop off lava, follow the player who came near
-//! first, burn, and are taken one after the other with the level-up sound; the packets
-//! that show them; despawn after five minutes; orbs in the saved world.
+//! merge, fall, bounce, slide, float in water, go with a stream, hop off lava, follow
+//! the player who came near first, burn, and are taken one after the other with the
+//! level-up sound; the packets that show them; despawn after five minutes; orbs in the
+//! saved world.
 //! TODO: `/experience`, spending levels.
 //!
 //! Sources: tracks of orbs on the official 26.3 server at eight distances from a

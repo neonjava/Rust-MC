@@ -26,9 +26,12 @@ use super::wolves::{self, Wolf};
 use crate::server::ProtocolIds;
 use crate::server::game::entity_files::ChunkPos;
 use crate::server::game::harm::{EASY_DROP, Exposure, Frailty, MobBody, Protection, Shape};
-use crate::server::game::mobs::{Glances, Habits, Mind, Pose, Rhythm, WALKING_LIMIT, speed};
+use crate::server::game::mobs::{
+    Glances, Habits, Mind, Pose, Rhythm, WALKING_LIMIT, between, speed,
+};
 use crate::server::game::paths::{Aim, Dares, Route, Traveller, Walker};
 use crate::storage::nbt::Tag;
+use crate::vanilla::random::RandomSource;
 
 /// Supported passive animal species.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -396,6 +399,8 @@ impl AnimalKind {
     /// How long it runs about after a blow at least and at most, in ticks.
     pub(super) fn panic(self) -> [u32; 2] {
         match self {
+            // It only keeps away from people.
+            Self::Ocelot => [0; 2],
             Self::Goat => [108, 148],
             // Then it runs from whoever struck it.
             Self::Fox => [44, 48],
@@ -577,6 +582,8 @@ pub(in crate::server::game) struct Animal {
     /// What those who see it were last told of that.
     pub shown: Exposure,
     pub panic_ticks: u32,
+    /// The height of the water that it runs to because it burns.
+    pub douses_at: Option<f64>,
     /// Ticks until it runs on after a leg of its flight, or walks up to who struck it.
     pub halts: u32,
     pub(super) appetite: Appetite,
@@ -647,6 +654,12 @@ impl Animal {
         }
     }
 
+    /// Something hurts it, so it runs about for a while.
+    pub(super) fn panics(&mut self, random: &mut RandomSource) {
+        self.panic_ticks = between(self.kind.panic(), random);
+        self.halts = 0;
+    }
+
     /// It on its way somewhere at `speed`.
     pub(super) fn traveller(&self, speed: f64, aim: Aim) -> Traveller {
         /// How far animals look for a way, and foxes, which see prey from so far.
@@ -667,7 +680,7 @@ impl Animal {
                 floats: true,
                 dares: Dares {
                     fire: false,
-                    water: self.kind == AnimalKind::Chicken,
+                    water: self.kind == AnimalKind::Chicken || self.douses_at.is_some(),
                 },
             },
             aim,
@@ -769,6 +782,7 @@ impl Animal {
             exposure: Exposure::of_mob(&BTreeMap::new(), position[1]),
             shown: Exposure::of_mob(&BTreeMap::new(), position[1]),
             panic_ticks: 0,
+            douses_at: None,
             halts: 0,
             appetite: Appetite::default(),
             dying_ticks: None,
