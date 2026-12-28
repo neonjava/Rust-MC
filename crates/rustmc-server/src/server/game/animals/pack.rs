@@ -23,17 +23,20 @@ use crate::server::game::monsters::MonsterKind;
 
 /// How far a wolf calls the others of its pack: to the sides, and up and down.
 const CALLS: [f64; 2] = [16.0, 10.0];
-/// It stays angry for so many ticks at least, and up to so many more.
+/// It stays angry for so many ticks at least, and fewer than so many more. This begins anew in
+/// every tick in which it has a foe.
 const ANGRY: u32 = 400;
-const ANGRY_MORE: u32 = 401;
-/// While it sees its foe it gets angry anew when fewer ticks than this are left.
-const RENEWS_AT: u64 = 200;
+const ANGRY_MORE: u32 = 381;
+/// For how many ticks it keeps a foe that it does not see: one that struck it, any other, an
+/// animal that it hunts, and a skeleton.
+const KEEPS_STRIKER: u32 = 300;
+const KEEPS: u32 = 60;
+const KEEPS_PREY: u32 = 0;
+const KEEPS_SKELETON: u32 = u32::MAX;
 
 /// How far it goes after a foe.
 const SEES: f64 = 16.0;
-/// Ticks before a new one looks for prey.
-const FIRST_LOOK: u32 = 22;
-/// In one of how many ticks it looks for prey, and at how many of them.
+/// In one of how many ticks it looks for a foe, and at how many of them.
 const LOOKS_SELDOM: u32 = 10;
 const SIGHT_LINES: usize = 4;
 /// The gap between two bodies over which it bites, how hard, how it pushes, and ticks
@@ -42,9 +45,6 @@ const REACH: f64 = 0.83;
 const DAMAGE: f32 = 4.0;
 const PUSH: f64 = 0.4;
 const BITES_EVERY: u32 = 20;
-/// Ticks from a blow until it walks back at whoever struck it, each as likely as the others.
-/// One that leaps before that walks on when it is down again.
-pub(super) const TURNS_AFTER: [u32; 8] = [22, 24, 24, 24, 25, 25, 25, 25];
 /// Ticks until one that a leap took to its foe looks whether it can come nearer.
 const STEPS_UP_AFTER: u32 = 6;
 
@@ -150,12 +150,10 @@ impl Game {
             animal.meta_dirty = true;
         }
         for (id, foe) in angry {
-            if let Some(wolf) = self
-                .animals
-                .get_mut(&id)
-                .and_then(|animal| animal.wolf.as_mut())
-            {
-                wolf.foe = Some(foe);
+            let animal = self.animals.get_mut(&id);
+            if let Some(wolf) = animal.and_then(|animal| animal.wolf.as_mut()) {
+                let keeps = if id == victim { KEEPS_STRIKER } else { KEEPS };
+                wolf.turn_on(foe, keeps);
             }
         }
     }
@@ -205,55 +203,108 @@ impl Game {
         animal: &mut Animal,
         people: &[Person],
     ) -> Option<Errand> {
-        if wolf.angry_until.is_some_and(|until| self.tick >= until) {
+        let is_over = wolf.angry_until.is_some_and(|until| self.tick >= until);
+        let is_gone = |foe| self.body_of(foe).is_none();
+        if is_over || wolf.foe.or(wolf.grudge).is_some_and(is_gone) {
             wolf.calm_down();
         }
         if wolf.pet.sits && wolf.foe.is_none() {
+            animal.mind.pursuit.idles();
             return Some(Errand::STAYS);
         }
-        wolf.age = wolf.age.saturating_add(1);
-        if wolf.age > FIRST_LOOK
-            && wolf.foe.is_none()
-            && !animal.is_baby()
-            && animal.in_love_ticks == 0
-        {
-            wolf.foe = self.look_for_game(wolf, animal);
+        if wolf.foe.is_none() && self.random.next_int_bounded(LOOKS_SELDOM) == 0 {
+            self.choose_foe(wolf, animal);
         }
-        if let Some(foe) = wolf.foe {
-            match self.body_of(foe) {
-                None => wolf.calm_down(),
-                Some(body) if distance(body.feet, animal.position) <= SEES => {
-                    self.stay_angry(wolf, foe);
-                    let whom = (foe, body, DAMAGE);
-                    // One that was struck, or leapt right up to its foe, waits. Until then it
-                    // may leap, but does not look at its foe.
-                    let is_struck = animal.halts > 0;
-                    let turn = self.keeps_up(animal, body.feet);
-                    let does = (turn != Turn::Rests).then_some(Doing::Walks);
-                    let does = (does, is_struck || turn == Turn::Goes);
-                    let errand = self.fight(&mut wolf.bites_in, animal, whom, does);
-                    return Some(if is_struck {
-                        errand.unwatched()
-                    } else {
-                        errand
-                    });
-                }
-                // It waits for a player whom it is angry with, and forgets the rest.
-                Some(_) if wolf.angry_until.is_none() => wolf.foe = None,
-                Some(_) => {}
+        if let Some((foe, body)) = self.kept_foe(wolf, animal) {
+            let ticks = ANGRY + self.random.next_int_bounded(ANGRY_MORE);
+            wolf.angry_until = Some(self.tick + u64::from(ticks));
+            let errand = self.go_for(wolf, animal, (foe, body));
+            if errand.is_some() {
+                return errand;
             }
+        } else {
+            animal.mind.pursuit.idles();
         }
         let owner = wolf.pet.owner?;
         let owner = people.iter().find(|person| person.uuid == owner)?;
         self.follow(&mut wolf.pet, animal, owner.feet, FOLLOWS_TO)
     }
 
-    /// Whether a wolf goes on towards its foe at `feet`. Not when it just was struck, nor for
-    /// a while once it was there.
-    fn keeps_up(&mut self, animal: &mut Animal, feet: [f64; 3]) -> Turn {
-        if animal.mind.lands {
-            animal.halts = 0;
+    /// Looks for the player it is angry with, or for prey.
+    fn choose_foe(&mut self, wolf: &mut Wolf, animal: &Animal) {
+        let angry_with = wolf.grudge.filter(|foe| {
+            let body = self.body_of(*foe);
+            body.is_some_and(|body| self.is_foe_in_sight(animal, &body))
+        });
+        if let Some(foe) = angry_with {
+            wolf.turn_on(foe, KEEPS);
+        } else if !animal.is_baby()
+            && animal.in_love_ticks == 0
+            && let Some(foe) = self.look_for_game(wolf, animal)
+        {
+            let keeps = match foe {
+                Foe::Monster(_) => KEEPS_SKELETON,
+                _ => KEEPS_PREY,
+            };
+            wolf.turn_on(foe, keeps);
         }
+    }
+
+    fn is_foe_in_sight(&mut self, animal: &Animal, body: &FoeBody) -> bool {
+        let [x, y, z] = animal.position;
+        distance(body.feet, animal.position) <= SEES
+            && self.is_line_free([x, y + animal.eye_height(), z], body.face())
+    }
+
+    /// The foe of a wolf. It forgets one that is too far away, or was hidden for too long.
+    fn kept_foe(&mut self, wolf: &mut Wolf, animal: &Animal) -> Option<(Foe, FoeBody)> {
+        let foe = wolf.foe?;
+        let body = self.body_of(foe)?;
+        wolf.unseen = if self.is_foe_in_sight(animal, &body) {
+            0
+        } else {
+            wolf.unseen.saturating_add(1)
+        };
+        if distance(body.feet, animal.position) > SEES || wolf.unseen > wolf.keeps {
+            wolf.foe = None;
+            return None;
+        }
+        Some((foe, body))
+    }
+
+    /// What a wolf does about its foe; none while it only waits until it sets off.
+    fn go_for(
+        &mut self,
+        wolf: &mut Wolf,
+        animal: &mut Animal,
+        (foe, body): (Foe, FoeBody),
+    ) -> Option<Errand> {
+        if !animal.mind.pursuit.is_on() && !animal.mind.lands {
+            // In the tick of a leap it does not set off.
+            self.may_leap(animal, body.feet, LEAP_UP);
+        }
+        let turn = self.keeps_up(animal, body.feet);
+        let is_on = animal.mind.pursuit.is_on();
+        let errand = (is_on || animal.mind.lands).then(|| {
+            let does = (is_on && turn != Turn::Rests).then_some(Doing::Walks);
+            let does = (does, turn == Turn::Goes);
+            self.fight(&mut wolf.bites_in, animal, (foe, body, DAMAGE), does)
+        });
+        if animal.mind.leaps {
+            // The leap ends its way.
+            animal.mind.pursuit.leaps();
+            animal.route = None;
+        }
+        animal.charges = animal.mind.pursuit.is_on();
+        errand
+    }
+
+    /// Whether a wolf goes on towards its foe at `feet`. It sets off to the beat of a second,
+    /// and stands for a while once it was there.
+    fn keeps_up(&mut self, animal: &mut Animal, feet: [f64; 3]) -> Turn {
+        let cannot_go = animal.mind.lands
+            || animal.mind.leaps
+            || !animal.on_ground && !self.is_fluid_at(animal.position);
         if animal.halts > 0 {
             animal.halts -= 1;
             return Turn::Rests;
@@ -270,24 +321,12 @@ impl Game {
                 .ends(Manner::Stands, feet, &mut self.random);
         }
         let hunt = &mut animal.mind.pursuit;
-        let turn = hunt.turn(Manner::Stands, (feet, false), &mut self.random);
+        let turn = hunt.turn(Manner::Stands, (feet, cannot_go), &mut self.random);
         if turn == Turn::SetsOff {
             // The old way ended here, also if its foe is where it was.
             animal.route = None;
         }
         turn
-    }
-
-    /// Renews the anger of a wolf that sees its foe. Hunting makes it not angry.
-    fn stay_angry(&mut self, wolf: &mut Wolf, foe: Foe) {
-        if !matches!(foe, Foe::Player(_)) {
-            return;
-        }
-        let left = wolf.angry_until.map_or(0, |until| until - self.tick);
-        if left < RENEWS_AT {
-            let ticks = ANGRY + self.random.next_int_bounded(ANGRY_MORE);
-            wolf.angry_until = Some(self.tick + u64::from(ticks));
-        }
     }
 
     /// Bites a foe. Returns whether it was hurt.
@@ -314,8 +353,7 @@ impl Game {
         let [dx, dy, dz] = [0, 1, 2].map(|axis| body.feet[axis] - animal.position[axis]);
         let is_level = (-body.height..=height).contains(&dy);
         let reaches = dx.abs() <= gap && dz.abs() <= gap && is_level;
-        let [x, y, z] = body.feet;
-        let face = [x, y + body.height * 0.85, z];
+        let face = body.face();
         if reaches && *bites_in == 0 && !animal.mind.leaps {
             let [x, y, z] = animal.position;
             if self.is_line_free([x, y + animal.eye_height(), z], face) {
@@ -347,12 +385,8 @@ impl Game {
         }
     }
 
-    /// The nearest sheep, rabbit, fox or skeleton in sight, once in a while. Tame wolves only
-    /// hunt skeletons.
+    /// The nearest sheep, rabbit, fox or skeleton in sight. Tame wolves only hunt skeletons.
     fn look_for_game(&mut self, wolf: &Wolf, animal: &Animal) -> Option<Foe> {
-        if self.random.next_int_bounded(LOOKS_SELDOM) != 0 {
-            return None;
-        }
         let away = |at: [f64; 3]| distance(at, animal.position);
         let sheep = self.animals.values().filter(|prey| {
             !wolf.is_tame()

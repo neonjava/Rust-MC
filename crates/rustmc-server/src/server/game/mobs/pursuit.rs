@@ -92,6 +92,14 @@ impl Pursuit {
         }
     }
 
+    /// That of a new animal, which sets off one or two ticks later, by its number.
+    pub fn of_animal(entity_id: i32) -> Self {
+        Self {
+            ready_in: FIRST_ROUND + 1 + entity_id.rem_euclid(2) as u32,
+            ..Self::waiting()
+        }
+    }
+
     /// One tick without prey, or in which something else keeps it.
     pub fn idles(&mut self) {
         (self.rests, self.is_new, self.leapt) = (true, true, false);
@@ -165,15 +173,15 @@ impl Pursuit {
         (feet, cannot_go): ([f64; 3], bool),
         random: &mut RandomSource,
     ) -> Turn {
-        // The beat waits for one that leaps. For one that clings the hunt goes on while it
-        // stands, so only its first way and those after leaps begin to the beat.
-        let begins = how != Manner::Clings || self.leapt || self.is_new;
+        // The beat waits for one that leaps. For one that clings or stands the hunt goes on
+        // when its way ends, so only its first way and those after leaps begin to the beat.
+        let begins = how == Manner::Rounds || self.leapt || self.is_new;
         let is_time = self.is_time(self.rests && begins && !(self.leapt && cannot_go));
         self.stands = self.stands.saturating_sub(1);
         self.dozes = self.dozes.saturating_sub(1);
         let far = (feet[0] - self.at[0]).hypot(feet[2] - self.at[2]);
         let stepped_aside = far > STEPPED_ASIDE;
-        let looks = !begins && !cannot_go && self.stands == 0;
+        let looks = how == Manner::Clings && !begins && !cannot_go && self.stands == 0;
         if !self.rests {
             self.ran = self.ran.saturating_add(1);
         }
@@ -189,17 +197,20 @@ impl Pursuit {
             return Turn::Goes;
         }
         let sets_off = match how {
-            _ if self.leapt => is_time,
+            _ if self.leapt || self.is_new => is_time,
             Manner::Rounds => is_time,
-            Manner::Clings => self.is_new && is_time,
+            Manner::Clings => false,
             Manner::Stands => stepped_aside && self.dozes == 0 || self.stands == 0,
         };
         if !sets_off || cannot_go {
             return Turn::Rests;
         }
+        self.follows = stepped_aside && !self.is_new;
         (self.rests, self.is_new, self.ran) = (false, false, 0);
-        (self.leapt, self.follows) = (false, stepped_aside);
-        self.ready_in = ROUND;
+        self.leapt = false;
+        if begins {
+            self.ready_in = ROUND;
+        }
         if how == Manner::Clings {
             // It may look again at once.
             self.stands = 0;
@@ -410,5 +421,27 @@ mod tests {
         let mut turn = |flies| hunt.turn(Manner::Clings, (ASIDE, flies), &mut random);
         assert!((0..11).all(|_| turn(true) == Turn::Rests));
         assert_eq!((1..).find(|_| turn(false) == Turn::SetsOff), Some(9));
+    }
+
+    #[test]
+    fn a_wolf_that_followed_somebody_goes_on_right_after_a_leap() {
+        let mut random = RandomSource::from_world_seed(12);
+        let mut hunt = Pursuit::default();
+        // It came to its prey long ago, follows it aside and leaps on the way.
+        hunt.ends(Manner::Stands, HERE, &mut random);
+        hunt.dozes = 0;
+        for _ in 0..ROUND {
+            hunt.turn(Manner::Stands, (HERE, false), &mut random);
+        }
+        let mut turn = |hunt: &mut Pursuit| hunt.turn(Manner::Stands, (ASIDE, false), &mut random);
+        while hunt.rests {
+            turn(&mut hunt);
+        }
+        hunt.leaps();
+        assert_eq!(turn(&mut hunt), Turn::SetsOff);
+        // One that leaps again soon after that waits for the beat.
+        hunt.leaps();
+        let waits = (1..).find(|_| turn(&mut hunt) == Turn::SetsOff);
+        assert_eq!(waits, Some(ROUND));
     }
 }

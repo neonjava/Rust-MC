@@ -1,6 +1,6 @@
 # Wolves
 
-Measured on the official Java 26.3 server on 24 December 2026, and how RustMC compares.
+Measured on the official Java 26.3 server on 24 and 28 December 2026, and how RustMC compares.
 They were summoned on a plateau of stone and followed by their packets, with `/data get`,
 `/attribute`, `/damage` and a player who clicked, struck, held food and went away.
 
@@ -18,13 +18,25 @@ They were summoned on a plateau of stone and followed by their packets, with `/d
 
 - A wolf that was struck, and wild ones 8 and 15 blocks away from it, go for the attacker.
   One 19 blocks away does not.
-- The anger lasts 400 to 800 ticks (438 to 766 in eight cases) and is renewed while the wolf
-  sees its foe. RustMC renews it when 200 ticks are left, to send fewer packets.
+- The anger lasts 400 to 780 ticks and begins anew in every tick in which the wolf has a foe,
+  a player as well as prey (within 379 ticks of each other in up to 78 ticks of a hunt). So viewers
+  hear of its anger, and with that of its place, in every tick.
+- A wolf forgets a foe who is hidden, but stays angry. One that was struck does so after 300
+  ticks (302 to 303 for six), the others of its pack after 60 (61 to 62 for six), and one that
+  hunts a sheep at once. One that went for a skeleton kept it for the 500 ticks it was watched. A foe
+  40 blocks away is forgotten at once. When the player was in sight again they went for them after
+  3 to 42 ticks, half of them within 5. When the player changed to Creative they were calm at once.
 - A bite every 20 ticks takes 3, 4 or 6 health from a player on Easy, Normal and Hard.
 - They leap from 2 to 4 blocks away, with 0.4 blocks a tick up and ahead, like spiders. How they
   keep up with a foe is in [mob-behaviour.md](mob-behaviour.md#hunts).
-- They hunt sheep, rabbits, foxes and skeletons, but no cows and chickens. A new wolf waits
-  about a second before it hunts.
+- They hunt sheep, rabbits, foxes and skeletons that they see, but no cows and chickens. A new
+  wolf notices them as soon as any other mob, with a chance of one in ten per tick: of 96 a quarter
+  were angry in tick 2, half by tick 8.
+- It sets off to the beat of a second from its first ticks on, whether it hunts, was struck or
+  was called: 77 of 96 in tick 22 or 23, 6 in 42 or 43. Until then it strolls and looks around
+  like any other, but may leap. It looks ready to attack from the tick in which it sets off until it leaps.
+- After a leap it sets off again 2 ticks after the landing, in 178 of 204 cases, or leaps again in
+  that tick, in 11. One that set off less than 20 ticks before waits for the rest of them.
 
 | | Official | RustMC |
 | --- | --- | --- |

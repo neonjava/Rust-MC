@@ -225,9 +225,8 @@ Each click was made on both servers with a second player 5 blocks away, 28 Decem
 - A wolf or a spider in a leap neither steers nor bites, and its head goes back to its body.
   After the landing it keeps its speed for one tick, in which it can bite, and walks from the
   next one: 0.107, 0.097, 0.088, 0.138 and 0.165 blocks in the ticks around it for wolves.
-  Wolves leap only on their way, or right after a blow. One that does not leap walks back 26 or
-  27 ticks after the blow in 24 of 28 cases and 22 to 24 in the others, without looking at who
-  struck it before. One that leaps walks 2 ticks after the landing: 11 of 11.
+  Wolves leap only on their way, or while they wait to set off. When they do that is in
+  [wolves.md](wolves.md#anger).
 
 ### Mobs next to a player
 

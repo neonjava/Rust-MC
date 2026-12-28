@@ -78,8 +78,8 @@ use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, Striker};
 use super::mobs::{
-    Gaze, Habits, Hurry, Look, Mind, Pass, STEP_VOLUME, Told, ahead, between, flight_from, knocked,
-    pitch, put_before_head, show, turned, yaw_along,
+    Gaze, Habits, Hurry, Look, Mind, Pass, Pursuit, STEP_VOLUME, Told, ahead, between, flight_from,
+    knocked, pitch, put_before_head, show, turned, yaw_along,
 };
 use super::paths::Aim;
 use super::reach::EYE_HEIGHT;
@@ -246,6 +246,7 @@ impl Game {
             armadillo: None,
             mind: Mind {
                 look: Look::along(mob.yaw),
+                pursuit: Pursuit::of_animal(entity_id),
                 ..Mind::default()
             },
             meta_dirty: false,
@@ -356,10 +357,7 @@ impl Game {
         match source {
             Source::Creature(striker) if fresh => {
                 // Wolves bite back.
-                if animal.wolf.is_some() {
-                    let after = self.random.next_int_bounded(pack::TURNS_AFTER.len() as u32);
-                    animal.halts = pack::TURNS_AFTER[after as usize];
-                } else if !rolls && !striker.is_block() {
+                if animal.wolf.is_none() && !rolls && !striker.is_block() {
                     animal.panic_ticks = between(animal.kind.panic(), &mut self.random);
                     animal.halts = 0;
                 }

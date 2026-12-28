@@ -62,6 +62,7 @@
 - Cows, pigs and chickens of cold and warm biomes have their own looks, which their young inherit, and their chickens lay blue and brown eggs. Calves, piglets, chicks and kittens are born with the usual voice.
 - Flint and steel and fire charges light creepers.
 - Worlds of the official server are whole at their edge. Before, chunks that it had only begun to generate had no ground, and mobs and players fell out of the world.
+- Wolves notice prey sooner, set off to the beat of a second also after a blow, and forget whom they do not see. Everybody sees at once that a hunting wolf is angry.
 - New slimes notice players sooner, and slimes change their way less often.
 - Armadillos glance at places beside them, also while a blow throws them.
 - Goats and armadillos stop at food and set off on walks as in vanilla.

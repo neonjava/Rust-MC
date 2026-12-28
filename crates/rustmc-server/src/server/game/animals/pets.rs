@@ -158,14 +158,6 @@ impl Errand {
         }
     }
 
-    /// The same, but it does not look at them.
-    pub fn unwatched(self) -> Self {
-        Self {
-            watches: None,
-            ..self
-        }
-    }
-
     pub fn parts(self) -> (Option<Goal>, Option<[f64; 3]>, Aim) {
         (self.goal, self.watches, self.aim)
     }

@@ -32,6 +32,9 @@ const HALF: f64 = 0.5;
 /// How fast a throw goes up.
 const HIGHEST_THROW: f64 = 0.4;
 
+/// How high the face is, as a part of the height.
+const FACE: f64 = 0.85;
+
 /// Where a foe stands, and how large it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::server::game) struct FoeBody {
@@ -41,6 +44,12 @@ pub(in crate::server::game) struct FoeBody {
 }
 
 impl FoeBody {
+    /// Where others look at it.
+    pub fn face(&self) -> [f64; 3] {
+        let [x, y, z] = self.feet;
+        [x, y + self.height * FACE, z]
+    }
+
     /// Its lowest and its highest corner.
     fn corners(&self) -> [[f64; 3]; 2] {
         let ([x, y, z], half) = (self.feet, self.half_width);

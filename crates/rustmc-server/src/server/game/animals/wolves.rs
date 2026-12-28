@@ -124,6 +124,11 @@ pub(super) struct Wolf {
     /// Whom it fights, and ticks until it can bite.
     pub foe: Option<Foe>,
     pub bites_in: u32,
+    /// For how many ticks it has not seen its foe, and after how many more it forgets them.
+    pub unseen: u32,
+    pub keeps: u32,
+    /// The player it is angry with, also when it lost sight of them.
+    pub grudge: Option<Foe>,
     /// The tick at which it calms down, and whether it was ever angry, so that viewers
     /// must hear that it is not.
     pub angry_until: Option<u64>,
@@ -132,8 +137,6 @@ pub(super) struct Wolf {
     pub begs: bool,
     pub begged: bool,
     pub notices_in: u32,
-    /// How long it has been here; a new one does not hunt at once.
-    pub age: u32,
     /// Whether it is wet, and shakes when it is out of the water.
     pub is_wet: bool,
 }
@@ -267,8 +270,14 @@ impl Wolf {
         self.angry_until.unwrap_or(u64::MAX)
     }
 
+    /// Fights `foe` from now on, and `keeps` them in mind for so many ticks out of sight.
+    pub fn turn_on(&mut self, foe: Foe, keeps: u32) {
+        (self.foe, self.unseen, self.keeps) = (Some(foe), 0, keeps);
+        self.grudge = matches!(foe, Foe::Player(_)).then_some(foe);
+    }
+
     pub fn calm_down(&mut self) {
-        (self.foe, self.angry_until) = (None, None);
+        (self.foe, self.grudge, self.angry_until) = (None, None, None);
     }
 
     /// `Update Attributes` and `Set Equipment` with what is not as every wolf's, or with
