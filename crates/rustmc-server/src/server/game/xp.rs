@@ -3,24 +3,28 @@
 //! Why: breeding animals, killing mobs, and dying all leave experience orbs that
 //! fly to a player, fill the bar, raise the level, and are kept in `player.dat`.
 //! Done: the points of each level; what a player loses by dying; orbs that split,
-//! merge, fall, bounce, slide, float in water, follow the player who came near
-//! first, and are taken one after the other with the level-up sound; the packets
-//! that show them; despawn after five minutes.
-//! TODO: `/experience`, spending levels, orbs in lava and in the saved world.
+//! merge, fall, bounce, slide, float in water, go with a stream, hop off lava, follow the player who came near
+//! first, burn, and are taken one after the other with the level-up sound; the packets
+//! that show them; despawn after five minutes; orbs in the saved world.
+//! TODO: `/experience`, spending levels.
 //!
 //! Sources: tracks of orbs on the official 26.3 server at eight distances from a
 //! player, falling from six heights, thrown, in water, beside a wall and in heaps
 //! (docs/provenance/hunger-and-experience.md); minecraft.wiki `Experience`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use super::Game;
 use super::combat::{SoundSource, entity_motion_packet};
+use super::drops::scorch::{Flames, Way};
 use super::drops::{DRAG, glide, in_pickup_box};
+use super::entity_files::{ChunkPos, Kept};
+use super::fluids::FluidKind;
 use super::health::is_in_void;
 use super::movement::room::Blocks;
 use super::stride::ground::PLAIN_SLIPS;
+use super::stride::{Legs, Wet};
 use super::tracking::LYING;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
@@ -31,6 +35,9 @@ use crate::protocol::entity_spawn::{
 };
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
+use crate::storage::entities::Placed;
+use crate::storage::nbt::Tag;
+use crate::storage::orbs::{SavedOrb, new_orb_tags};
 use crate::storage::players::PlayerData;
 
 /// Registry name of the experience orb entity type.
@@ -46,10 +53,8 @@ const PATH_LINEAR: u32 = 0;
 pub const ORB_SIZE: f64 = 0.5;
 /// Height of an orb's eyes, where explosions push it.
 pub const ORB_EYE_HEIGHT: f64 = 0.425;
-/// Health of an orb that appears.
-const ORB_HEALTH: f32 = 5.0;
 /// Orb despawn age in ticks (5 minutes).
-const ORB_MAX_AGE_TICKS: u32 = 6_000;
+const ORB_MAX_AGE_TICKS: i16 = 6_000;
 /// Range within which an orb accelerates toward a player.
 const ORB_ATTRACT_RANGE: f64 = 8.0;
 /// How much faster an orb gets in a tick beside the player it follows.
@@ -63,15 +68,31 @@ const ORB_BOUNCE: f64 = 0.4;
 const ORB_RISES: f64 = 5.0e-4;
 const ORB_RISES_MOST: f64 = 0.06;
 const ORB_IN_WATER: f64 = 0.99;
+/// The most speed with which lava tosses an orb to each side, and the speed upward.
+const ORB_TOSSED: f64 = 0.2;
+/// From what depth on a stream pushes it.
+const ORB_STREAM_FROM: f64 = 0.01;
+/// An orb as something that can be wet.
+const ORB_BODY: Legs = Legs {
+    half_width: ORB_SIZE / 2.0,
+    height: ORB_SIZE,
+    flaps: false,
+    floats: false,
+    hurries: false,
+    climbs: false,
+    heavier: 0.0,
+};
+/// Parts of a turn that clients count.
+const TURN_PARTS: f32 = 256.0;
 /// The most speed of a new orb to each side, and upward.
 const ORB_THROWN: [f64; 2] = [0.2, 0.4];
 /// Ticks between two updates of a moving orb; clients move it themselves meanwhile.
-const ORB_UPDATE_TICKS: u32 = 20;
+const ORB_UPDATE_TICKS: i16 = 20;
 /// Ticks until a player takes the next orb.
 const TAKES_AFTER: u8 = 2;
 /// Ticks between two looks for orbs to merge with, how near they are, and of how
 /// many successive ids only one may merge with another.
-const ORB_MERGE_TICKS: u32 = 20;
+const ORB_MERGE_TICKS: i16 = 20;
 const ORB_MERGE_WITHIN: f64 = 0.5;
 const ORB_KINDS: i32 = 40;
 /// The level-up sound comes every so many levels, not twice within so many ticks,
@@ -187,8 +208,11 @@ pub(super) struct XpOrb {
     pub value: u32,
     /// How many orbs of that value it is.
     count: u32,
-    age: u32,
-    health: f32,
+    age: i16,
+    health: i16,
+    flames: Flames,
+    /// The water or lava that it is in.
+    wet: Option<Wet>,
     /// How it is turned, as clients read it.
     yaw: u8,
     follows: Option<ConnectionId>,
@@ -197,21 +221,84 @@ pub(super) struct XpOrb {
     told: [f64; 3],
     /// An explosion pushed it.
     pushed: bool,
+    /// The tags that RustMC does not use.
+    other: BTreeMap<String, Tag>,
+    /// The chunk whose entity file has it.
+    saved_in: Option<ChunkPos>,
+}
+
+/// What moves an orb besides its own speed.
+#[derive(Debug, Clone, Copy, Default)]
+struct Pulls {
+    /// The middle of the player it follows.
+    to: Option<[f64; 3]>,
+    /// Whether its eyes are in water.
+    floats: bool,
+    /// What a stream adds to its speed.
+    stream: [f64; 3],
+    /// The speed that lava gives it.
+    tossed: Option<[f64; 3]>,
+}
+
+impl Kept for XpOrb {
+    fn uuid(&self) -> [u8; 16] {
+        self.uuid
+    }
+
+    fn position(&self) -> [f64; 3] {
+        self.position
+    }
+
+    fn saved_in(&mut self) -> &mut Option<ChunkPos> {
+        &mut self.saved_in
+    }
+
+    fn tag(&self) -> Option<Tag> {
+        let orb = SavedOrb {
+            placed: Placed {
+                uuid: self.uuid,
+                position: self.position,
+                velocity: self.velocity,
+                on_ground: self.on_ground,
+            },
+            yaw: f32::from(self.yaw) * 360.0 / TURN_PARTS,
+            value: i16::try_from(self.value).unwrap_or(i16::MAX),
+            count: i32::try_from(self.count).unwrap_or(i32::MAX),
+            age: self.age,
+            health: self.health,
+            fire: self.flames.left(),
+            other: self.other.clone(),
+        };
+        // One without orbs is about to vanish.
+        (self.count > 0).then(|| orb.tag())
+    }
 }
 
 impl XpOrb {
-    /// Moves it for one tick: `to` the middle of the player it follows, `wet` if
-    /// its eyes are in water.
-    fn advance(&mut self, to: Option<[f64; 3]>, wet: bool, blocks: &mut impl Blocks) {
+    /// Takes `damage` from its health. Returns whether anything is left of it.
+    fn hurt(&mut self, damage: f32) -> bool {
+        // What is left of a point is lost.
+        self.health = (f32::from(self.health) - damage) as i16;
+        self.health > 0
+    }
+
+    /// Moves it for one tick.
+    fn advance(&mut self, pulls: Pulls, blocks: &mut impl Blocks) {
         let velocity = &mut self.velocity;
-        if wet {
+        for (speed, part) in velocity.iter_mut().zip(pulls.stream) {
+            *speed += part;
+        }
+        if pulls.floats {
             velocity[0] *= ORB_IN_WATER;
             velocity[1] = (velocity[1] + ORB_RISES).min(ORB_RISES_MOST);
             velocity[2] *= ORB_IN_WATER;
         } else {
             velocity[1] -= ORB_GRAVITY;
         }
-        if let Some(to) = to {
+        if let Some(tossed) = pulls.tossed {
+            *velocity = tossed;
+        }
+        if let Some(to) = pulls.to {
             let way: [f64; 3] = std::array::from_fn(|axis| to[axis] - self.position[axis]);
             let away = way.iter().map(|part| part * part).sum::<f64>().sqrt();
             if away < ORB_ATTRACT_RANGE && away > 0.0 {
@@ -243,12 +330,13 @@ impl XpOrb {
     }
 }
 
-fn orb_metadata_packet(entity_id: i32, value: u32) -> Packet {
+fn orb_metadata_packet(entity_id: i32, value: u32, flames: Flames) -> Packet {
     let mut body = Vec::with_capacity(10);
     put_varint(entity_id as u32, &mut body);
     body.push(META_ORB_VALUE);
     put_varint(META_TYPE_VARINT, &mut body);
     put_varint(value, &mut body);
+    flames.put(&mut body);
     body.push(METADATA_TERMINATOR);
     Packet {
         id: clientbound::SET_ENTITY_DATA,
@@ -276,7 +364,7 @@ fn orb_spawn_packets(orb: &XpOrb, entity_type: i32) -> Option<[Packet; 2]> {
             id: clientbound::ADD_ENTITY,
             body,
         },
-        orb_metadata_packet(orb.entity_id, orb.value),
+        orb_metadata_packet(orb.entity_id, orb.value, orb.flames),
     ])
 }
 
@@ -338,16 +426,47 @@ impl Game {
             value,
             count: 1,
             age: 0,
-            health: ORB_HEALTH,
+            health: SavedOrb::HEALTH,
+            flames: Flames::default(),
+            wet: None,
             yaw: self.random.next_int() as u8,
             follows: None,
             on_ground: false,
             told: pos,
             pushed: false,
+            other: new_orb_tags(),
+            saved_in: None,
         };
+        self.entity_work.note(entity_id, orb.chunk());
         self.xp_orbs.insert(entity_id, orb);
         // Seen where it appears, before it flies.
         self.track_orbs(Some(entity_id));
+    }
+
+    /// Puts an orb of an entity file into the world.
+    pub(super) fn add_saved_orb(&mut self, orb: SavedOrb, saved_in: Option<ChunkPos>) {
+        let entity_id = self.take_entity_id();
+        let turn = (orb.yaw / 360.0).rem_euclid(1.0);
+        let orb = XpOrb {
+            entity_id,
+            uuid: orb.placed.uuid,
+            position: orb.placed.position,
+            velocity: orb.placed.velocity,
+            value: orb.value.max(0).unsigned_abs().into(),
+            count: orb.count.max(1).unsigned_abs(),
+            age: orb.age,
+            health: orb.health,
+            flames: Flames::saved(orb.fire),
+            wet: None,
+            yaw: (turn * TURN_PARTS) as u8,
+            follows: None,
+            on_ground: orb.placed.on_ground,
+            told: orb.placed.position,
+            pushed: false,
+            other: orb.other,
+            saved_in,
+        };
+        self.xp_orbs.insert(entity_id, orb);
     }
 
     /// Hurts and pushes an orb in an explosion, which may destroy it.
@@ -355,13 +474,14 @@ impl Game {
         let Some(orb) = self.xp_orbs.get_mut(&entity_id) else {
             return;
         };
-        // What is left of a point is lost.
-        orb.health = (orb.health - damage).trunc();
         for (speed, push) in orb.velocity.iter_mut().zip(push) {
             *speed += push;
         }
         orb.pushed = true;
-        if orb.health <= 0.0 {
+        let chunk = orb.chunk();
+        if orb.hurt(damage) {
+            self.entity_work.note(entity_id, chunk);
+        } else {
             self.remove_orb(entity_id);
         }
     }
@@ -377,23 +497,85 @@ impl Game {
         self.take_orbs();
         let mut gone = Vec::new();
         let mut orbs = std::mem::take(&mut self.xp_orbs);
+        let mut watched = BTreeMap::new();
         for (entity_id, orb) in &mut orbs {
-            orb.age = orb.age.saturating_add(1);
-            if orb.age >= ORB_MAX_AGE_TICKS || is_in_void(orb.position[1]) {
-                gone.push(*entity_id);
+            let chunk = orb.chunk();
+            if !self.is_watched(chunk, &mut watched) {
                 continue;
             }
-            let [x, y, z] = orb.position;
-            let wet = self.is_wet_at([x, y + ORB_EYE_HEIGHT, z]);
-            let to = self.followed_by(orb);
-            orb.advance(to, wet, &mut self.walls());
+            self.entity_work.note_age(chunk);
+            if !self.tick_orb(orb) {
+                gone.push(*entity_id);
+            } else if orb.chunk() != chunk {
+                self.entity_work
+                    .note_crossing(*entity_id, chunk, orb.chunk());
+            }
         }
-        gone.extend(merge(&mut orbs));
+        let merged = merge(&mut orbs);
+        for id in merged.grown {
+            if let Some(orb) = orbs.get(&id) {
+                self.entity_work.note(id, orb.chunk());
+            }
+        }
+        gone.extend(merged.gone);
         self.xp_orbs = orbs;
         for entity_id in gone {
             self.remove_orb(entity_id);
         }
         self.track_orbs(None);
+    }
+
+    /// Moves an orb that somebody could see, and returns whether it is still there.
+    fn tick_orb(&mut self, orb: &mut XpOrb) -> bool {
+        orb.age = orb.age.saturating_add(1);
+        if orb.age >= ORB_MAX_AGE_TICKS || is_in_void(orb.position[1]) {
+            return false;
+        }
+        let from = orb.position;
+        let [x, y, z] = from;
+        if orb.wet.is_none() && self.is_fluid_at(from) {
+            orb.wet = self.wet_at(from, ORB_BODY);
+        }
+        let was = orb.wet;
+        let stream = was
+            .filter(|wet| wet.depth > ORB_STREAM_FROM)
+            .map(|wet| wet.stream.map(|part| part * wet.pushes()));
+        let pulls = Pulls {
+            to: self.followed_by(orb),
+            floats: self.is_wet_at([x, y + ORB_EYE_HEIGHT, z]),
+            stream: stream.unwrap_or_default(),
+            tossed: self.tosses(from),
+        };
+        orb.advance(pulls, &mut self.walls());
+        orb.wet = self.wet_at(orb.position, ORB_BODY);
+        let way = Way {
+            entity_id: orb.entity_id,
+            from,
+            to: orb.position,
+            half_width: ORB_SIZE / 2.0,
+            height: ORB_SIZE,
+            wet: [was, orb.wet],
+            is_fireproof: false,
+        };
+        let scorched = self.scorch(&mut orb.flames, &way);
+        if scorched.in_lava {
+            self.play_scorched_thing(orb.position);
+        }
+        let is_left = scorched.damage == 0.0 || orb.hurt(scorched.damage);
+        if let Some(news) = scorched.news.filter(|_| is_left) {
+            self.tell_who_sees(orb.entity_id, news);
+        }
+        is_left
+    }
+
+    /// The speed that lava around the feet of an orb at `position` gives it.
+    fn tosses(&mut self, position: [f64; 3]) -> Option<[f64; 3]> {
+        let [x, y, z] = position.map(|part| part.floor() as i32);
+        let fluid = self.fluid_at((x, y, z))?;
+        (fluid.kind == FluidKind::Lava).then(|| {
+            let mut to_a_side = || (self.random.next_double() * 2.0 - 1.0) * ORB_TOSSED;
+            [to_a_side(), ORB_TOSSED, to_a_side()]
+        })
     }
 
     /// The middle of the player whom an orb follows: the nearest one when it began,
@@ -443,6 +625,7 @@ impl Game {
             if heard.is_some() {
                 player.orbs.chimed = Some(tick);
             }
+            self.entity_work.note(orb.entity_id, orb.chunk());
             taken.push((*id, orb.entity_id, orb.count == 0, heard));
         }
         for (id, orb, is_last, heard) in taken {
@@ -474,7 +657,7 @@ impl Game {
             None => (None, Some(self.xp_orbs.values_mut())),
         };
         for orb in one.into_iter().chain(all.into_iter().flatten()) {
-            let is_due = orb.age > 0 && orb.age.is_multiple_of(ORB_UPDATE_TICKS);
+            let is_due = orb.age > 0 && orb.age % ORB_UPDATE_TICKS == 0;
             let moved = orb.pushed || is_due && orb.position != orb.told;
             let moves = moved.then(|| {
                 let motion = entity_motion_packet(orb.entity_id, orb.velocity);
@@ -508,7 +691,10 @@ impl Game {
 
     /// Takes an orb out of the world and the view of players.
     fn remove_orb(&mut self, entity_id: i32) {
-        self.xp_orbs.remove(&entity_id);
+        let Some(mut orb) = self.xp_orbs.remove(&entity_id) else {
+            return;
+        };
+        self.entity_work.note_gone(entity_id, &mut orb);
         let packet = Arc::new(remove_orb_packet(entity_id));
         for viewer in self.players.values_mut() {
             if viewer.seen.remove(&entity_id) {
@@ -518,19 +704,25 @@ impl Game {
     }
 }
 
-/// Merges orbs that lie together, and returns which are gone. Big heaps of them, as
-/// below a mob farm, become a few.
-fn merge(orbs: &mut HashMap<i32, XpOrb>) -> Vec<i32> {
+/// Orbs that took in others, and those others.
+#[derive(Debug, Default)]
+struct Merged {
+    grown: Vec<i32>,
+    gone: Vec<i32>,
+}
+
+/// Merges orbs that lie together. Big heaps of them, as below a mob farm, become a few.
+fn merge(orbs: &mut HashMap<i32, XpOrb>) -> Merged {
     let looks = |orb: &XpOrb| orb.age % ORB_MERGE_TICKS == 1 % ORB_MERGE_TICKS;
     if !orbs.values().any(looks) {
-        return Vec::new();
+        return Merged::default();
     }
     let kind_of = |orb: &XpOrb| (orb.value, orb.entity_id.rem_euclid(ORB_KINDS));
     let mut heaps: HashMap<_, Vec<i32>> = HashMap::new();
     for orb in orbs.values() {
         heaps.entry(kind_of(orb)).or_default().push(orb.entity_id);
     }
-    let mut gone = Vec::new();
+    let mut merged = Merged::default();
     for heap in heaps.values_mut().filter(|heap| heap.len() > 1) {
         heap.sort_unstable();
         for (at, id) in heap.iter().enumerate() {
@@ -548,7 +740,8 @@ fn merge(orbs: &mut HashMap<i32, XpOrb>) -> Vec<i32> {
                 }
                 let (count, age) = (other.count, other.age);
                 other.count = 0;
-                gone.push(other.entity_id);
+                merged.gone.push(other.entity_id);
+                merged.grown.push(*id);
                 if let Some(orb) = orbs.get_mut(id) {
                     orb.count = orb.count.saturating_add(count);
                     orb.age = orb.age.min(age);
@@ -556,7 +749,7 @@ fn merge(orbs: &mut HashMap<i32, XpOrb>) -> Vec<i32> {
             }
         }
     }
-    gone
+    merged
 }
 
 #[cfg(test)]
@@ -610,12 +803,16 @@ mod tests {
             value: 1,
             count: 1,
             age: 0,
-            health: ORB_HEALTH,
+            health: SavedOrb::HEALTH,
+            flames: Flames::default(),
+            wet: None,
             yaw: 0,
             follows: None,
             on_ground: false,
             told: position,
             pushed: false,
+            other: new_orb_tags(),
+            saved_in: None,
         }
     }
 
@@ -631,12 +828,22 @@ mod tests {
     }
 
     /// Where an orb over flat ground is after 20 and 40 ticks.
-    fn track(position: [f64; 3], velocity: [f64; 3], to: Option<[f64; 3]>, wet: bool) -> [f64; 4] {
+    fn track(
+        position: [f64; 3],
+        velocity: [f64; 3],
+        to: Option<[f64; 3]>,
+        floats: bool,
+    ) -> [f64; 4] {
+        let pulls = Pulls {
+            to,
+            floats,
+            ..Pulls::default()
+        };
         let mut orb = orb(1, position, velocity);
         let mut told = Vec::new();
         for _ in 0..2 {
             for _ in 0..ORB_UPDATE_TICKS {
-                orb.advance(to, wet, &mut Rock(|_, y| y < 0));
+                orb.advance(pulls, &mut Rock(|_, y| y < 0));
             }
             told.extend([orb.position[0], orb.position[1]]);
         }
@@ -677,11 +884,11 @@ mod tests {
     fn a_wall_stops_an_orb() {
         let mut orb = orb(1, [4.0, 0.0, 0.0], [0.0; 3]);
         for _ in 0..ORB_UPDATE_TICKS {
-            orb.advance(
-                Some([0.0, 0.81, 0.0]),
-                false,
-                &mut Rock(|x, y| y < 0 || x < 3),
-            );
+            let pulls = Pulls {
+                to: Some([0.0, 0.81, 0.0]),
+                ..Pulls::default()
+            };
+            orb.advance(pulls, &mut Rock(|x, y| y < 0 || x < 3));
         }
         assert!((3.25..3.3).contains(&orb.position[0]), "{:?}", orb.position);
     }
@@ -695,23 +902,54 @@ mod tests {
         for orb in orbs.values_mut() {
             orb.age = 1;
         }
-        let gone = merge(&mut orbs);
+        let gone = merge(&mut orbs).gone;
         assert_eq!(gone.len(), 20);
         orbs.retain(|id, _| !gone.contains(id));
         assert_eq!(orbs.values().map(|orb| orb.count).sum::<u32>(), 61);
-        assert!(merge(&mut orbs).is_empty());
+        assert!(merge(&mut orbs).gone.is_empty());
         for orb in orbs.values_mut() {
             orb.age = 2;
         }
-        assert!(merge(&mut orbs).is_empty(), "they look only every second");
+        assert!(
+            merge(&mut orbs).gone.is_empty(),
+            "they look only every second"
+        );
     }
 
     #[test]
     fn orb_metadata_and_value_splitting_match_official_26_3() {
         // Verified live on Official 26.3: index 8, serializer 1 (VarInt), value 5 -> `08 01 05 ff`.
-        let meta = orb_metadata_packet(1, 5);
+        let meta = orb_metadata_packet(1, 5, Flames::default());
         assert_eq!(&meta.body[1..], &[0x08, 0x01, 0x05, 0xff]);
         assert_eq!(split_xp_values(10), vec![7, 3]);
         assert_eq!(split_xp_values(5), vec![3, 1, 1]);
+    }
+
+    #[test]
+    fn streams_and_lava_move_orbs_as_on_the_official_server() {
+        let mut orb = orb(1, [0.5, 0.0, 0.5], [0.0; 3]);
+        let stream = Pulls {
+            floats: true,
+            stream: [0.014, 0.0, 0.0],
+            ..Pulls::default()
+        };
+        let mut told = Vec::new();
+        for _ in 0..10 {
+            orb.advance(stream, &mut Rock(|_, y| y < 0));
+            told.push(orb.position[0]);
+        }
+        // The official server's after five and ten ticks.
+        assert!((told[4] - 0.6998).abs() < 0.003, "{told:?}");
+        assert!((told[9] - 1.198).abs() < 0.01, "{told:?}");
+
+        let tossed = Pulls {
+            tossed: Some([0.1, ORB_TOSSED, 0.0]),
+            ..Pulls::default()
+        };
+        orb.velocity = [0.0, -0.2193, 0.0];
+        let from = orb.position;
+        orb.advance(tossed, &mut Rock(|_, y| y < -5));
+        assert!((orb.position[1] - from[1] - 0.2).abs() < 1.0e-9);
+        assert!((orb.velocity[1] - 0.196).abs() < 1.0e-9);
     }
 }

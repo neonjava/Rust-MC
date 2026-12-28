@@ -2,7 +2,7 @@
 //!
 //! Why: water carries what a farm drops to its chest, and what falls into lava is lost.
 //! Done: falls and slides among blocks of every shape, ice, soul sand and honey; items that
-//! float, go with a stream, burn, are pricked by cactus, and merge with others of their
+//! float, go with a stream, burn (`scorch`), and merge with others of their
 //! kind; what viewers are told of all that.
 //! TODO: slime that throws items up, bubble columns, hoppers.
 //!
@@ -13,19 +13,19 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::scorch::Way;
 use super::{DRAG, Dropped, GRAVITY, ITEM_HALF_SIZE, NEVER_DESPAWNS};
 use crate::net::framing::Packet;
 use crate::server::game::Game;
 use crate::server::game::block_sounds::Faller;
-use crate::server::game::combat::{SoundSource, entity_motion_packet};
+use crate::server::game::combat::entity_motion_packet;
 use crate::server::game::entity_files::Kept;
-use crate::server::game::falling::split_state;
 use crate::server::game::fluids::FluidKind;
 use crate::server::game::mobs::step_packet;
 use crate::server::game::movement::room::{Blocks, Room, walls_in};
 use crate::server::game::splashes::Dip;
-use crate::server::game::stride::Legs;
 use crate::server::game::stride::ground::{BELOW, Ground};
+use crate::server::game::stride::{Legs, Wet};
 
 /// The height of an item.
 const HEIGHT: f64 = 0.25;
@@ -67,13 +67,6 @@ const UNSEEN_SPEED: f64 = 1.0e-7;
 const JOLT: f64 = 0.01;
 /// Parts of a block in which moves are counted.
 const UNITS: f64 = 4096.0;
-/// The damage of a tick in fire, soul fire, lava and at a cactus.
-const FIRE: f32 = 1.0;
-const SOUL_FIRE: f32 = 2.0;
-const LAVA: f32 = 4.0;
-const CACTUS: f32 = 1.0;
-/// The sound of what lava burns: its volume, least pitch and how much higher it can be.
-const BURNS: [f32; 3] = [0.4, 2.0, 0.4];
 /// What fire does not harm.
 const FIREPROOF: [&str; 2] = ["minecraft:netherite_", "minecraft:ancient_debris"];
 
@@ -235,12 +228,12 @@ impl Game {
         let is_wet = self.is_fluid_at([x, y, z]);
         let tries = (self.tick as i64 + i64::from(item.entity_id)).rem_euclid(TRIES_EVERY) == 0;
         if item.resting && !tries && !is_wet {
-            return !self.harms_item(item);
+            return !self.harms_item(item, [x, y, z], None);
         }
         if is_wet && item.wet.is_none() {
             item.wet = self.wet_at([x, y, z], BODY);
         }
-        let was_dry = item.wet.is_none();
+        let was = item.wet;
         let below = cell([x, y - BELOW, z]);
         let below = self.state_name_at((below[0], below[1], below[2]));
         let ground = below.map_or(Ground::PLAIN, Ground::of);
@@ -248,7 +241,7 @@ impl Game {
         item.advance(ground, &mut self.walls());
         let at = item.item.position;
         item.wet = self.wet_at(at, BODY);
-        if was_dry && item.wet.is_some_and(|wet| wet.kind == FluidKind::Water) {
+        if was.is_none() && item.wet.is_some_and(|wet| wet.kind == FluidKind::Water) {
             let dip = Dip {
                 speed: [speed[0], speed[1] - GRAVITY, speed[2]],
                 is_in: true,
@@ -258,46 +251,32 @@ impl Game {
         }
         item.drift();
         item.has_crossed = cell(at) != cell([x, y, z]);
-        !self.harms_item(item)
+        !self.harms_item(item, [x, y, z], was)
     }
 
-    /// Hurts an item by what it lies in; whether that was its end.
-    fn harms_item(&mut self, item: &mut Dropped) -> bool {
+    /// Hurts an item by what it came through from `from`, where it was in `wet`; whether
+    /// that was its end.
+    fn harms_item(&mut self, item: &mut Dropped, from: [f64; 3], wet: Option<Wet>) -> bool {
         let at = item.item.position;
-        let mut damage = 0.0_f32;
-        let is_proof = FIREPROOF
+        let is_fireproof = FIREPROOF
             .iter()
             .any(|name| item.item.stack.item().starts_with(name));
-        let cells = |from: f64, to: f64| from.floor() as i32..=to.floor() as i32;
-        let half = ITEM_HALF_SIZE;
-        for y in cells(at[1], at[1] + HEIGHT) {
-            for x in cells(at[0] - half, at[0] + half) {
-                for z in cells(at[2] - half, at[2] + half) {
-                    let Some(state) = self.state_name_at((x, y, z)) else {
-                        continue;
-                    };
-                    let harm = match split_state(state).0 {
-                        "minecraft:fire" if !is_proof => FIRE,
-                        "minecraft:soul_fire" if !is_proof => SOUL_FIRE,
-                        "minecraft:cactus" => CACTUS,
-                        _ => 0.0,
-                    };
-                    damage = damage.max(harm);
-                }
-            }
-        }
-        let in_lava = item.wet.is_some_and(|wet| wet.kind == FluidKind::Lava);
-        if in_lava && !is_proof {
-            damage = LAVA;
-        }
-        if damage == 0.0 || item.item.hurt(damage) {
+        let way = Way {
+            entity_id: item.entity_id,
+            from,
+            to: at,
+            half_width: ITEM_HALF_SIZE,
+            height: HEIGHT,
+            wet: [wet, item.wet],
+            is_fireproof,
+        };
+        let scorched = self.scorch(&mut item.flames, &way);
+        item.news.extend(scorched.news.map(Arc::new));
+        if scorched.damage == 0.0 || item.item.hurt(scorched.damage) {
             return false;
         }
-        if in_lava {
-            let [volume, low, more] = BURNS;
-            let pitch = low + self.random.next_float() * more;
-            let sound = "minecraft:entity.generic.burn";
-            self.play_sound(SoundSource::Ambient, at, sound, volume, pitch);
+        if scorched.in_lava {
+            self.play_scorched_thing(at);
         }
         true
     }

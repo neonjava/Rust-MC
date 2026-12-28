@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Experience orbs are saved with the world: what you lost by dying is still there after a restart, and orbs of a world from the official server appear. Fire, lava and cactus destroy them, lava makes them hop, and streams carry them.
+- Items and orbs catch fire: they show flames, burn on after they left a fire, and water and rain put them out. An item in a fire is gone after 3 ticks instead of 5.
 - Cats, ocelots, foxes, wolves, goats, rabbits and phantoms were watched again beside the official server, 16 of each while they stand, flee, are struck and hunt, and now behave as there. With them all mobs changed:
   - Blows throw mobs as far as on the official server; before, those that stood still flew too far.
   - A blow only pushes a mob that is in the air, and no longer lifts it higher. The last blow throws a mob too: before, the dead stopped where they were, even in the air.

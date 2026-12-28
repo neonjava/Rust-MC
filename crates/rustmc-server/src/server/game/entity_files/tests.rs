@@ -82,3 +82,36 @@ fn an_animal_is_in_the_file_of_the_chunk_it_walked_into() {
     assert_eq!(saved(&game, (1, 0)), []);
     std::fs::remove_dir_all(dir).expect("clean up");
 }
+
+#[test]
+fn orbs_come_back_after_a_restart_and_a_crash() {
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    game.xp_orb_entity_type = Some(1);
+    game.spawn_orb([8.5, 70.0, 8.5], 149);
+    let edits = game.take_entity_edits();
+    let [
+        Edit::Entity {
+            uuid,
+            chunk,
+            tag: Some(tag),
+            ..
+        },
+    ] = edits.as_slice()
+    else {
+        panic!("one record: {edits:?}");
+    };
+    // After a crash the journal has it.
+    game.xp_orbs.clear();
+    game.replay_entity(uuid, *chunk, None, Some(tag));
+    assert_eq!(game.xp_orbs.len(), 1);
+    // After a save the file has it, once.
+    game.save_all();
+    game.xp_orbs.clear();
+    let saved = saved(&game, (0, 0));
+    game.add_saved_entities((0, 0), &saved);
+    game.add_saved_entities((0, 0), &saved);
+    let orbs: Vec<_> = game.xp_orbs.values().map(|orb| orb.value).collect();
+    assert_eq!(orbs, [149]);
+    drop(game);
+    std::fs::remove_dir_all(dir).expect("clean up");
+}

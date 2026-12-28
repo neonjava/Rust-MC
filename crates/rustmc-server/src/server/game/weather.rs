@@ -141,6 +141,12 @@ impl Weather {
         self.clocks
     }
 
+    /// Full rain at once.
+    #[cfg(test)]
+    pub(super) fn pour(&mut self) {
+        self.rain = 1.0;
+    }
+
     /// Whether it rains or snows wherever it can.
     pub(super) fn is_raining(&self) -> bool {
         self.rain > RAINS_ABOVE

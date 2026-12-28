@@ -654,7 +654,7 @@ impl Game {
     }
 
     /// Water or snow puts out someone who burned.
-    fn play_extinguished(&mut self, position: [f64; 3]) {
+    pub(super) fn play_extinguished(&mut self, position: [f64; 3]) {
         let pitch = 1.6 + (self.random.next_float() - self.random.next_float()) * 0.4;
         let sound = "minecraft:entity.generic.extinguish_fire";
         self.play_combat_sound(position, sound, 0.7, pitch);

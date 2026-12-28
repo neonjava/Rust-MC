@@ -14,6 +14,7 @@ pub mod items;
 pub mod journal;
 pub mod mobs;
 pub mod nbt;
+pub mod orbs;
 pub mod players;
 pub mod region;
 pub mod region_file;

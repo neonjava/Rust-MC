@@ -27,9 +27,27 @@ repeated in `server/game/drops/moving/tests.rs`.
 
 ## Burning
 
-- Fire takes 1 of the 5 health of an item in a tick, soul fire 2, lava 4 and a cactus 1.
-  An item that burned out is gone; in lava others hear `entity.generic.burn` at volume 0.4
-  and a pitch from 2.0 to 2.4.
+Items and experience orbs were summoned in, above and beside fire, soul fire, lava, a cactus
+and water, and stepped tick by tick with `/tick step`; `/data get entity` told their health
+and `Fire` after each (28 December 2026). Both burn in the same way:
+
+| In | Health it takes, of 5 | Burns on for |
+| --- | --- | --- |
+| fire | 1 each tick | 160 ticks |
+| soul fire | 2 each tick | 160 ticks |
+| lava | 4 each tick | 300 ticks |
+| a cactus | 1 each tick | |
+
+- What burns loses 1 more in each tick in which the time left is a multiple of 20. So fire
+  destroys it in the third tick, soul fire and lava in the second. What flew through a fire
+  in two ticks is gone in the 23rd.
+- It counts what it touched on its way through a tick, not only where that ends.
+- Water puts it out in the first tick, with `entity.generic.extinguish_fire` at volume 0.7.
+  Rain does so without a sound, and what falls into a fire in the rain lasts five ticks.
+- Viewers see flames, entity flag `0x01`, from the tick after it caught fire until the tick
+  after it was put out.
+- In lava others hear `entity.generic.burn` at volume 0.4 and a pitch from 2.0 to 2.4: at the
+  end of an item, and in every tick in which lava hurts an orb.
 - Netherite and ancient debris do not burn, but a cactus destroys them.
 
 ## Becoming one

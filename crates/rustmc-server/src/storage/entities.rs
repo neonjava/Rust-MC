@@ -3,9 +3,9 @@
 //! Why: what players drop and breed has to be there after a restart, and a world
 //! has to open on the official server with the same items and animals in it.
 //! Done: reading and writing `entities/r.X.Z.mca`; items with all their tags
-//! (animals and monsters: `mobs`). An entity RustMC cannot read is written back
+//! (animals and monsters: `mobs`; `arrows`; experience: `orbs`). An entity RustMC cannot read is written back
 //! unchanged.
-//! TODO: experience orbs, arrows and falling blocks.
+//! TODO: falling blocks.
 //!
 //! Sources: the files the official 26.3 server wrote for thrown, summoned and
 //! unmoving items (docs/provenance/saved-files.md).
@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use super::chunk::DATA_VERSION;
 use super::items::{read_stack, stack_tag};
 use super::nbt::{Tag, compound, parse_root, write_root};
+use super::orbs::FIRE;
 use super::players::MAX_SAVED_COORDINATE;
 use super::region_file::REGION_SIDE;
 use super::region_file::{compress, read_chunk, save_chunks};
@@ -42,7 +43,7 @@ fn new_item_tags() -> BTreeMap<String, Tag> {
         ("Air", Tag::Short(300)),
         ("PortalCooldown", Tag::Int(0)),
         ("Rotation", Tag::List(vec![Tag::Float(0.0); 2])),
-        ("Fire", Tag::Short(0)),
+        (FIRE, Tag::Short(0)),
     ];
     tags.map(|(name, tag)| (name.to_owned(), tag)).into()
 }
@@ -153,6 +154,18 @@ impl GroundItem {
         let left = (f32::from(health) - damage) as i16;
         self.other.insert(HEALTH.to_owned(), Tag::Short(left));
         left > 0
+    }
+
+    /// Ticks for which it burns on.
+    pub fn burns_for(&self) -> i16 {
+        match self.other.get(FIRE) {
+            Some(Tag::Short(ticks)) => *ticks,
+            _ => 0,
+        }
+    }
+
+    pub fn set_burns_for(&mut self, ticks: i16) {
+        self.other.insert(FIRE.to_owned(), Tag::Short(ticks));
     }
 
     /// The entity as it stands in a file.

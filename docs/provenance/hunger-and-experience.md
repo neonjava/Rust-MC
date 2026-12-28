@@ -172,6 +172,15 @@ every 20 ticks; the rules below give every recorded place to a thousandth of a b
 - **Merging.** Of 60 orbs of the same value in one place 40 were left a second later: orbs
   merge if they are of one value and their ids differ by a multiple of 40. Each looks for
   others every 20 ticks. A merged orb is taken as often as it had orbs.
+- **Lava.** An orb whose feet are in a block of lava gets a speed of 0.2 upward and of up to
+  0.2 to each side, instead of what it had. The surface of lava is lower than its block, so
+  one that falls from one block above hops off unhurt, 13 or 14 ticks from hop to hop; from
+  three blocks above it sinks in and burns. Fire, cactus and burning are those of
+  [items](items-on-the-ground.md).
+- **Streams.** A stream adds 0.014 to its speed once in a tick, to that of an item twice.
+- **In the world.** An orb in an entity file has `Value`, `Age` and `Health` as shorts and
+  `Count` as an int. RustMC reads and writes them, and leaves an orb that is worth nothing in
+  its file.
 - **Level up.** `entity.player.levelup` is heard at the player, at every fifth level, with
   a volume of `min(level / 30, 1) × 0.75`. An orb worth 2,000 points, which passes several,
   is heard once, with the volume of level 5.

@@ -2,13 +2,13 @@
 //!
 //! Sources: docs/provenance/items-on-the-ground.md.
 
+use super::super::scorch::Flames;
 use super::*;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::server::game::explosion::shapes::Cuboid;
 use crate::server::game::falling::tests::{add_player, test_game};
 use crate::server::game::fluids::tests::fill_floor;
-use crate::server::game::stride::Wet;
 use crate::server::items::ItemTable;
 use crate::storage::entities::GroundItem;
 use std::path::PathBuf;
@@ -46,6 +46,7 @@ fn dropped(position: [f64; 3], velocity: [f64; 3]) -> Dropped {
         item: GroundItem::new([0; 16], stone(1), position, velocity, 0),
         resting: false,
         wet: None,
+        flames: Flames::default(),
         has_crossed: false,
         known: Known::new(position, velocity, 0),
         news: Vec::new(),
@@ -270,7 +271,7 @@ fn netherite_does_not_burn() {
         let mut item = dropped([2.5, 70.0, 2.5], [0.0; 3]);
         item.item.stack = stack;
         item.wet = lava;
-        let gone = (0..9).any(|_| game.harms_item(&mut item));
+        let gone = (0..9).any(|_| game.harms_item(&mut item, [2.5, 70.0, 2.5], lava));
         assert_eq!(gone, burns);
     }
     drop(game);

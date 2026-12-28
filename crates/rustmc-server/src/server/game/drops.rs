@@ -51,9 +51,11 @@ use crate::storage::nbt::Tag;
 
 mod moving;
 mod ores;
+pub(super) mod scorch;
 
 use moving::Known;
 pub(super) use moving::glide;
+use scorch::Flames;
 
 /// A tool's item name and enchantment levels.
 pub(super) type Tool = (String, BTreeMap<String, u8>);
@@ -131,6 +133,8 @@ pub struct Dropped {
     resting: bool,
     /// The water or lava that it is in.
     wet: Option<Wet>,
+    /// How it burns.
+    flames: Flames,
     /// Whether it came into another block in the last tick.
     has_crossed: bool,
     /// What viewers know of it.
@@ -157,6 +161,7 @@ impl Kept for Dropped {
     fn tag(&self) -> Option<Tag> {
         let mut item = self.item.clone();
         item.on_ground = self.resting;
+        item.set_burns_for(self.flames.left());
         Some(item.tag())
     }
 }
@@ -179,6 +184,7 @@ impl Game {
     /// Puts an item from a file or the journal into the world.
     pub(super) fn add_saved_item(&mut self, item: GroundItem, saved_in: Option<ChunkPos>) {
         let still = |axis: usize| item.velocity[axis].abs() < RESTING_SPEED;
+        let flames = Flames::saved(item.burns_for());
         let entity_id = self.take_entity_id();
         let item = Dropped {
             entity_id,
@@ -186,6 +192,7 @@ impl Game {
             known: Known::new(item.position, item.velocity, item.age),
             item,
             wet: None,
+            flames,
             has_crossed: false,
             news: Vec::new(),
             saved_in,
@@ -398,6 +405,7 @@ impl Game {
                 item: GroundItem::new(uuid, stack, position, velocity, pickup_delay),
                 resting: false,
                 wet: None,
+                flames: Flames::default(),
                 has_crossed: false,
                 known: Known::new(position, velocity, 0),
                 news: Vec::new(),
@@ -692,7 +700,10 @@ fn spawn_packets(
     .with_velocity(item.item.velocity);
     let mut spawn_body = Vec::new();
     spawn.encode_payload(&mut spawn_body);
-    let metadata = item_metadata_packet(item.entity_id, &item.item.stack, ids, dynamic)?;
+    let mut metadata = item_metadata_packet(item.entity_id, &item.item.stack, ids, dynamic)?;
+    metadata.body.pop();
+    item.flames.put(&mut metadata.body);
+    metadata.body.push(METADATA_TERMINATOR);
     Some([
         Packet {
             id: clientbound::ADD_ENTITY,
