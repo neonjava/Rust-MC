@@ -15,7 +15,8 @@
 //! knockback, panic, death animation, and vanilla adult-only loot drops;
 //! cats and ocelots (`cats`), wolves (`wolves`, `pack`), what both have in
 //! common (`pets`), rabbits (`rabbits`), foxes (`foxes`, `pounce`), goats (`goats`,
-//! `ram`, `vault`) and armadillos (`armadillos`);
+//! `ram`, `vault`) and armadillos (`armadillos`); the looks of cows, pigs and
+//! chickens from cold and warm places (`climates`);
 //! natural passive spawning; spawn eggs & `/summon`; kept in the world's entity files
 //! (`entity_files`). Only animals somebody sees move.
 //! What the world does to them, and how they keep clear of it: `harm::mobs`.
@@ -33,6 +34,7 @@ mod appetite;
 mod armadillos;
 mod care;
 mod cats;
+mod climates;
 mod family;
 mod foxes;
 mod goats;
@@ -56,6 +58,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use appetite::Appetite;
+use climates::Climate;
 use foxes::Fox;
 use goats::Goat;
 pub(super) use pack::Blow;
@@ -188,6 +191,7 @@ impl Game {
             animal.wool_color = color;
             self.entity_work.note(entity_id, animal.chunk());
         }
+        self.dress_for_climate(entity_id);
         self.dress_cat(entity_id);
         self.dress_wolf(entity_id);
         self.dress_rabbit(entity_id);
@@ -232,7 +236,8 @@ impl Game {
             route: None,
             wool_color: 0,
             sheared: false,
-            voice_type: self.voice_of_newborn(kind),
+            voice_type: self.voice_of_newcomer(kind),
+            climate: Climate::default(),
             meal_ticks: 0,
             egg_ticks: EGG_LAY_MIN_TICKS + self.random.next_int() % EGG_LAY_RANGE_TICKS,
             cat: None,
@@ -495,7 +500,7 @@ impl Game {
         let people = self.people_of_pets();
         let dangers = self.dangers();
         let threats = self.threats();
-        let mut eggs: Vec<[f64; 3]> = Vec::new();
+        let mut eggs: Vec<([f64; 3], Climate)> = Vec::new();
         // Those that moved, and from where.
         let mut stepped = Vec::new();
 
@@ -572,7 +577,7 @@ impl Game {
             // Adult chicken periodic egg laying.
             if animal.kind == AnimalKind::Chicken && !animal.is_baby() {
                 if animal.egg_ticks <= 1 {
-                    eggs.push(animal.position);
+                    eggs.push((animal.position, animal.climate));
                     animal.egg_ticks =
                         EGG_LAY_MIN_TICKS + self.random.next_int() % EGG_LAY_RANGE_TICKS;
                 } else {
@@ -819,6 +824,12 @@ impl Game {
             }
             self.broadcast_animal_event(a, ENTITY_EVENT_LOVE_HEARTS);
             if let Some(young) = self.spawn_animal(kind, place, true, Some(color)) {
+                self.inherit_climate(young, [a, b]);
+                if kind != AnimalKind::Wolf
+                    && let Some(animal) = self.animals.get_mut(&young)
+                {
+                    animal.voice_type = VoiceType::default();
+                }
                 self.inherit(young, [a, b]);
                 self.inherit_from_wolves(young, [a, b]);
                 self.inherit_from_rabbits(young, [a, b]);
@@ -829,9 +840,9 @@ impl Game {
             self.spawn_orb(place, xp);
         }
 
-        for pos in eggs {
+        for (pos, climate) in eggs {
             self.play_animal_sound(pos, "minecraft:entity.chicken.egg", 1.0, 1.0);
-            self.drop_item_stack("minecraft:egg", 1, [pos[0], pos[1] + 0.3, pos[2]]);
+            self.drop_item_stack(climate.egg(), 1, [pos[0], pos[1] + 0.3, pos[2]]);
         }
         for (pos, voice, what) in heard {
             if what == "step" && voice.0.walks_softly() {
@@ -1062,6 +1073,10 @@ impl Game {
     pub(super) fn track_animals(&mut self, pass: Pass) {
         let types = self.animal_types;
         for animal in self.animals.values_mut() {
+            let is_changed = animal.mind.jolted || animal.meta_dirty;
+            if !pass.tells(is_changed && animal.mind.told.is_some()) {
+                continue;
+            }
             let Some(entity_type) = types.get(animal.kind).and_then(|t| i32::try_from(t).ok())
             else {
                 continue;
@@ -1073,10 +1088,6 @@ impl Game {
                 .mind
                 .told
                 .get_or_insert_with(|| Told::new(&pose, tick));
-            let is_changed = animal.mind.jolted || animal.meta_dirty;
-            if !pass.tells(is_changed && animal.mind.told.is_some()) {
-                continue;
-            }
             let id = animal.entity_id;
             let mut news = told.news(&pose, tick, hurry);
             if std::mem::take(&mut animal.meta_dirty) {
@@ -1179,8 +1190,9 @@ impl Game {
         (sound, volume, high)
     }
 
-    /// The voice of an animal that comes into the world.
-    fn voice_of_newborn(&mut self, kind: AnimalKind) -> VoiceType {
+    /// The voice of an animal that comes into the world. Young ones of parents get theirs when
+    /// they are born.
+    fn voice_of_newcomer(&mut self, kind: AnimalKind) -> VoiceType {
         let types = kind.voice_types();
         types[self.random.next_int_bounded(types.len() as u32) as usize]
     }

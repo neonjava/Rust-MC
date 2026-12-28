@@ -6,7 +6,7 @@
 //! the AI tick loop keeps both files concise and readable.
 //! Done: `AnimalKind`, `AnimalTypeIds`, `Animal`, wool/dye helpers, and
 //! `weapon_damage`.
-//! TODO: variants (cold/temperate/warm) and pig saddling.
+//! TODO: pig saddling.
 //!
 //! Sources: entity type IDs (`cow=30`, `pig=101`, `sheep=114`, `chicken=26`)
 //! and sound names from Official Java 26.3 `registries.json`; bounds and food
@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use super::appetite::Appetite;
 use super::armadillos::Armadillo;
 use super::cats::Cat;
+use super::climates::Climate;
 use super::foxes::Fox;
 use super::goats::Goat;
 use super::pounce;
@@ -585,6 +586,8 @@ pub(in crate::server::game) struct Animal {
     pub wool_color: u8,
     pub sheared: bool,
     pub voice_type: VoiceType,
+    /// What a cow, pig or chicken looks like.
+    pub climate: Climate,
     /// For how many more ticks a sheep eats.
     pub meal_ticks: u32,
     /// Ticks until adult chicken lays an egg.
@@ -712,10 +715,10 @@ impl Animal {
                     AnimalKind::Goat => GOAT_FALLS,
                     _ => 0.0,
                 },
+                is_pricked: self.kind != AnimalKind::Fox,
                 ..Frailty::default()
             },
             exposure: self.exposure,
-                is_pricked: self.kind != AnimalKind::Fox,
             health: self.health,
         }
     }
@@ -772,6 +775,7 @@ impl Animal {
             wool_color,
             sheared,
             voice_type: VoiceType::Classic,
+            climate: Climate::default(),
             meal_ticks: 0,
             egg_ticks: 6_000,
             cat: Cat::read(kind, &BTreeMap::new()),

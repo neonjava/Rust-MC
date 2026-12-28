@@ -190,6 +190,7 @@ pub(super) fn animal_metadata_packet(animal: &Animal) -> Packet {
         put_varint(META_ROLLED_UP.1, &mut body);
         put_varint(armadillo.state as u32, &mut body);
     }
+    animal.climate.put_entry(animal.kind, &mut body);
     let voice = match animal.kind {
         AnimalKind::Cow => Some(META_COW_VOICE),
         AnimalKind::Pig => Some(META_PIG_VOICE),

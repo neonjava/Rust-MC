@@ -291,6 +291,15 @@ These rules give the same values, and RustMC follows them:
   classic, big or mini, and classic or picky. The entity data shows it unless it is
   classic: index 19 with type 24 for cows, 20 with 29 for pigs and 19 with 31 for
   chickens.
+- Calves, piglets, chicks and kittens are born classic: 12 of 12 of each of two pairs, also when
+  both parents had another voice. Puppies get any voice, whatever their parents have.
+- Cows, pigs and chickens have a look, saved as `variant`: `cold`, `temperate` or `warm`. A new one
+  has that of its biome, by the biome tags `spawns_cold_variant_farm_animals` and
+  `spawns_warm_variant_farm_animals`. The entity data shows it unless it is temperate: index 18
+  with type 23 for cows, 19 with 28 for pigs and 18 with 30 for chickens, 0 for cold and 2 for
+  warm. A young one has the look of one of its parents: of 144 calves, piglets and chicks of a
+  cold and a warm one, 69 were cold. Cold chickens lay blue eggs and warm ones brown eggs
+  (`loot_table/gameplay/chicken_lay.json`).
 - Young pigs and chickens have sounds of their own, such as `entity.baby_pig.ambient`.
 
 ## Packets

@@ -4,8 +4,6 @@
 //! their farms to survive server restarts instead of vanishing.
 //! Done: what each kind adds to the tags all mobs have; animals of the
 //! `animals.json` of earlier versions move into the entity files once.
-//! TODO: the look of cows, pigs and chickens from warm and cold places is kept
-//! but not shown.
 //!
 //! Sources: the files the official 26.3 server wrote (docs/provenance/saved-files.md).
 
@@ -16,6 +14,7 @@ use serde_json::Value;
 
 use super::armadillos::Armadillo;
 use super::cats::Cat;
+use super::climates::{Climate, has_climates};
 use super::foxes::Fox;
 use super::goats::{self, Goat};
 use super::rabbits::Rabbit;
@@ -95,6 +94,9 @@ impl Kept for Animal {
         if self.kind.voice_types().len() > 1 {
             set(VOICE, Tag::String(self.voice_type.name().to_owned()));
         }
+        if has_climates(self.kind) {
+            self.climate.write(&mut mob.other);
+        }
         if let Some(cat) = &self.cat {
             cat.write(self.kind, &mut mob.other);
         }
@@ -141,6 +143,7 @@ impl Animal {
         if let Some(voice) = voice.and_then(|name| types.find(|voice| voice.name() == name)) {
             self.voice_type = *voice;
         }
+        self.climate = Climate::read(&tags);
         self.cat = Cat::read(self.kind, &tags);
         self.rabbit = Rabbit::read(self.kind, &tags);
         self.wolf = Wolf::read(self.kind, &tags, &max_stack);
