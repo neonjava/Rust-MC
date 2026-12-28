@@ -8,7 +8,6 @@
 //! leaves, the drop keys, the off-hand key, and putting
 //! armor on by using it; the part of a chest or furnace window click that is
 //! the same for both (running it and applying the player's side).
-//! TODO: equip sounds.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Click Container,
 //! Close Container, Use Item, Player Action) and `Java Edition protocol/Slot
@@ -16,6 +15,7 @@
 //! clicks and the speed of thrown items (docs/PROVENANCE.md).
 
 use super::crafting::{CraftingGrid, OUTPUT_SLOT, apply_crafting_click};
+use super::gear::place_of;
 use super::inventory::PLAYER_WINDOW;
 use super::windows::{OpenKind, PLAYER_OFF_HAND_WINDOW_SLOT};
 use super::{Game, Player, reason};
@@ -26,13 +26,8 @@ use crate::recipes::Recipes;
 use crate::server::connection::ConnectionId;
 use crate::server::items::ItemTable;
 use crate::server::join::GameMode;
-use crate::world::container::{
-    Click, Drag, EquipmentSlot, Facts, FurnaceFacts, Layout, PLAYER_STORAGE, Window,
-};
-use crate::world::inventory::{
-    CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT, OFF_HAND_SLOT, PlayerInventory,
-    WINDOW_GRID as GRID,
-};
+use crate::world::container::{Click, Drag, Facts, FurnaceFacts, Layout, PLAYER_STORAGE, Window};
+use crate::world::inventory::{OFF_HAND_SLOT, PlayerInventory, WINDOW_GRID as GRID};
 
 /// Most changed slots a click may list (the protocol's limit).
 const MAX_CHANGED_SLOTS: u32 = 128;
@@ -445,13 +440,7 @@ impl Game {
                 || self.try_start_consuming(id, hand, slot, &stack);
             return Ok(());
         };
-        let place = match worn.slot {
-            EquipmentSlot::Head => HEAD_SLOT,
-            EquipmentSlot::Chest => CHEST_SLOT,
-            EquipmentSlot::Legs => LEGS_SLOT,
-            EquipmentSlot::Feet => FEET_SLOT,
-            EquipmentSlot::OffHand => OFF_HAND_SLOT,
-        };
+        let place = place_of(worn.slot);
         let creative = player.game_mode == GameMode::Creative;
         let old = player.inventory.get_slot(place).cloned();
         let bound = old.as_ref().is_some_and(ItemStack::is_bound) && !creative;

@@ -209,6 +209,8 @@ official server.
   all wooden buttons (including cherry, bamboo, crimson, warped, pale oak and
   poplar) release after 30 ticks. Clicking an already-powered button consumes the
   click without placing a held block or replaying the sound.
+  The release is one of the chunk's `block_ticks`, named by the button, so it outlives a restart
+  (RustMC since 28 December 2026).
 - **Side-by-side check.** 610 cases covering all 22 doors (both halves, iron left
   closed), 22 trapdoors, 13 fence gates (both sides), levers (floor/wall/ceiling),
   15 buttons, sounds, timing and sneaking: 0 of 610 differed.

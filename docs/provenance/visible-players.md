@@ -50,6 +50,22 @@ Onlooker packets for remote player appearance were captured live on the official
     swap `Entity Event 55`, late-joining viewer spawn metadata and equipment):
     **10 / 10 matched (0 differences)**.
 
+## Putting armor on (28 December 2026)
+
+A player put items on in 28 ways while a second one stood 3 blocks away, on both servers.
+
+- The one who puts it on and everybody near get the same `Sound Effect`: category `7`, volume and
+  pitch `1.0`, at the feet of the player.
+- The sound is `equip_sound` of the item's `minecraft:equippable`, or
+  `minecraft:item.armor.equip_generic` without one: carved pumpkins, heads, and shields in the off
+  hand.
+- Every way counts: using the item, a click, shift-click, a number key, the off-hand key, and the
+  Creative inventory. Only the slot that the item is worn in counts: a torch in the off hand is
+  silent.
+- Silent: taking armor off, putting on the same item again, damage to it, coming back after death,
+  joining, and spectators.
+- RustMC sent the same in all of them that it can do; it has no commands that put armor on.
+
 ## Poses, moves, latency and spectators (28 December 2026)
 
 Two or three scripted clients on a flat world with a pool, the same steps on both servers, every

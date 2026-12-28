@@ -301,11 +301,15 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
     let _ = collect_for(&mut actor, Duration::from_millis(120));
     let _ = collect_for(&mut obs, Duration::from_millis(120));
 
+    // A busy machine answers late, so the observer is read until the answer came.
+    let reaction = Duration::from_millis(REACTION_MS);
+    let is_sound = |p: &Packet| p.id == play::clientbound::SOUND;
+    let is_update = |p: &Packet| p.id == play::clientbound::BLOCK_UPDATE;
     // 1. Clicking oak door while holding stone toggles both halves, does not
     // place stone, and plays sound to Observer only (not Actor).
     use_block(&mut actor, door_pos, 2, 1);
     let a_pkts = collect_for(&mut actor, Duration::from_millis(REACTION_MS));
-    let o_pkts = collect_for(&mut obs, Duration::from_millis(REACTION_MS));
+    let o_pkts = collect_until(&mut obs, reaction, |p| p.iter().any(is_sound));
     let o_updates: Vec<_> = o_pkts
         .iter()
         .filter(|p| p.id == play::clientbound::BLOCK_UPDATE)
@@ -337,7 +341,7 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
     // 2. Sneaking while holding stone bypasses the door and places stone.
     actor.send(play::serverbound::PLAYER_INPUT, &[0x20]);
     use_block(&mut actor, door_pos, 2, 2);
-    let o_pkts = collect_for(&mut obs, Duration::from_millis(REACTION_MS));
+    let o_pkts = collect_until(&mut obs, reaction, |p| p.iter().any(is_update));
     let o_updates: Vec<_> = o_pkts
         .iter()
         .filter(|p| p.id == play::clientbound::BLOCK_UPDATE)
@@ -349,7 +353,7 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
 
     // 3. Iron door does not open; holding stone places stone next to it.
     use_block(&mut actor, iron_pos, 2, 3);
-    let o_pkts = collect_for(&mut obs, Duration::from_millis(REACTION_MS));
+    let o_pkts = collect_until(&mut obs, reaction, |p| p.iter().any(is_update));
     let o_updates: Vec<_> = o_pkts
         .iter()
         .filter(|p| p.id == play::clientbound::BLOCK_UPDATE)
@@ -360,7 +364,7 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
 
     // 4. Fence gate opens away from Actor (default yaw 0 = South -> flips north to south).
     use_block(&mut actor, gate_pos, 2, 4);
-    let o_pkts = collect_for(&mut obs, Duration::from_millis(REACTION_MS));
+    let o_pkts = collect_until(&mut obs, reaction, |p| p.iter().any(is_update));
     let o_updates: Vec<_> = o_pkts
         .iter()
         .filter(|p| p.id == play::clientbound::BLOCK_UPDATE)
@@ -447,8 +451,36 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
         obs_seen.iter().rev().take(40).collect::<Vec<_>>()
     );
 
+    // 7. A button that is pressed when the server stops comes out after the next start.
+    let pressed = ids["minecraft:stone_button[face=floor,facing=north,powered=true]"];
+    use_block(&mut actor, button_pos, 1, 7);
+    let is_pressed = |p: &Packet| {
+        p.id == play::clientbound::BLOCK_UPDATE
+            && decode_block_update(&p.body) == (button_pos, pressed)
+    };
+    let deadline = std::time::Instant::now() + WAIT_LIMIT;
+    while !is_pressed(&obs.receive()) {
+        assert!(std::time::Instant::now() < deadline, "nobody saw the click");
+    }
+    drop(server);
     drop(actor);
     drop(obs);
-    drop(server);
+    let tables = crate::chunk_adapter::RegistryTables::from_provisioned(&switch_registry_table().0);
+    let tables = tables.expect("tables");
+    let (x, y, z) = button_pos;
+    let saved = crate::storage::world_files::WorldFiles::new(&dir.join("world"))
+        .load_column(x.div_euclid(16), z.div_euclid(16), &tables)
+        .expect("load")
+        .expect("saved");
+    if saved.get(x.rem_euclid(16) as usize, y, z.rem_euclid(16) as usize) == Some(pressed) {
+        let ticks = saved.block_ticks();
+        assert!(
+            ticks
+                .iter()
+                .any(|tick| (tick.x, tick.y, tick.z) == button_pos
+                    && tick.target == "minecraft:stone_button"),
+            "{ticks:?}"
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

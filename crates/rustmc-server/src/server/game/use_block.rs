@@ -5,7 +5,8 @@
 //! viewers and play the matching sound.
 //! Done: wooden and copper doors (both halves together), wooden and copper
 //! trapdoors, wooden fence gates (opening away from the player's facing yaw),
-//! levers, wooden and stone buttons with delayed release (30 and 20 ticks),
+//! levers, wooden and stone buttons with delayed release (30 and 20 ticks, also across a
+//! restart),
 //! iron doors and trapdoors left closed to hand clicks, sneak bypass via
 //! `Player Input`, sound packets with actor exclusion matching vanilla.
 //! TODO: redstone signals, and arrows that press wooden buttons. Chests,
@@ -20,7 +21,7 @@
 use std::sync::Arc;
 
 use super::blocks::within_reach;
-use super::later::Action;
+use super::ticks::NORMAL_PRIORITY;
 use super::{Game, reason};
 use crate::discovery_java::actions::UseItemOn;
 use crate::java_packets::play::clientbound;
@@ -604,11 +605,7 @@ impl Game {
         } else {
             WOOD_BUTTON_TICKS
         };
-        self.later.schedule(
-            self.tick.saturating_add(delay),
-            action.pos,
-            Action::ReleaseButton,
-        );
+        self.schedule_block_tick(action.pos, base, delay, NORMAL_PRIORITY);
         self.play_block_sound(
             sound_name(kind, true),
             action.pos,
@@ -619,17 +616,8 @@ impl Game {
         true
     }
 
-    /// Runs any delayed block actions due on the current tick.
-    pub(super) fn tick_later(&mut self) {
-        let due = self.later.take_due(self.tick);
-        for (pos, action) in due {
-            match action {
-                Action::ReleaseButton => self.release_button(pos),
-            }
-        }
-    }
-
-    fn release_button(&mut self, pos: (i32, i32, i32)) {
+    /// Lets the button at `pos` out again, if it is pressed.
+    pub(super) fn release_button(&mut self, pos: (i32, i32, i32)) {
         let Some(current) = self.store.block(pos.0, pos.1, pos.2) else {
             return;
         };

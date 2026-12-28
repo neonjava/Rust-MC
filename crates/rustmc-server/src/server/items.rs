@@ -45,6 +45,9 @@ impl fmt::Display for ItemTableError {
     }
 }
 
+/// What an item sounds like when it is put on, if its data do not say.
+const EQUIP_SOUND: &str = "minecraft:item.armor.equip_generic";
+
 /// Where an item is worn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Worn {
@@ -273,6 +276,8 @@ struct Item {
     max_stack: u16,
     max_damage: Option<u32>,
     worn: Option<Worn>,
+    /// The sound with which it is put on, unless that is [`EQUIP_SOUND`].
+    equip_sound: Option<Box<str>>,
     tool: Option<ToolInfo>,
     food: Option<FoodInfo>,
     consumable: Option<ConsumableInfo>,
@@ -303,6 +308,7 @@ impl Item {
             max_stack,
             max_damage: None,
             worn: None,
+            equip_sound: None,
             tool: None,
             food: None,
             consumable: None,
@@ -377,6 +383,15 @@ impl ItemTable {
     /// Where `item` is worn by players, if it is.
     pub fn worn(&self, item: &str) -> Option<Worn> {
         self.items.get(item)?.worn
+    }
+
+    /// What `item` sounds like when somebody puts it on.
+    pub fn equip_sound(&self, item: &str) -> &str {
+        let own = self
+            .items
+            .get(item)
+            .and_then(|data| data.equip_sound.as_deref());
+        own.unwrap_or(EQUIP_SOUND)
     }
 
     /// The `minecraft:tool` component of `item`, if it is a tool.
@@ -737,6 +752,10 @@ fn parse_item(text: &str) -> Result<Item, &'static str> {
             by_use: worn.get("swappable").and_then(serde_json::Value::as_bool) != Some(false),
         })
     });
+    let equip_sound = components
+        .get("minecraft:equippable")
+        .and_then(|worn| worn.get("equip_sound")?.as_str())
+        .map(Box::from);
     let tool = components.get("minecraft:tool").and_then(parse_tool);
     let food = components.get("minecraft:food").and_then(parse_food);
     let consumable = components.get("minecraft:consumable").map(parse_consumable);
@@ -779,6 +798,7 @@ fn parse_item(text: &str) -> Result<Item, &'static str> {
         max_stack,
         max_damage,
         worn,
+        equip_sound,
         tool,
         food,
         consumable,
@@ -815,7 +835,16 @@ mod tests {
     }
 
     #[test]
-    fn reads_where_an_item_is_worn() {
+    fn reads_where_an_item_is_worn_and_its_sound() {
+        let sound = |equippable: &str| {
+            let text = format!(
+                r#"{{"components":{{"minecraft:max_stack_size":1,"minecraft:equippable":{equippable}}}}}"#
+            );
+            parse_item(&text).expect("item").equip_sound
+        };
+        let iron = sound(r#"{"slot":"head","equip_sound":"minecraft:item.armor.equip_iron"}"#);
+        assert_eq!(iron.as_deref(), Some("minecraft:item.armor.equip_iron"));
+        assert_eq!(sound(r#"{"slot":"offhand"}"#), None);
         let worn = |equippable: &str| {
             let text = format!(
                 r#"{{"components":{{"minecraft:max_stack_size":1,"minecraft:equippable":{equippable}}}}}"#

@@ -43,12 +43,12 @@ mod fire;
 mod fluids;
 mod furnaces;
 mod game_rules;
+mod gear;
 mod growing;
 mod harm;
 mod health;
 mod hunger;
 mod inventory;
-mod later;
 mod lightning;
 mod mobs;
 pub mod monsters;
@@ -327,7 +327,6 @@ pub struct Game {
     arrows: HashMap<i32, arrows::Arrow>,
     bottles: HashMap<i32, bottles::Bottle>,
     xp_orbs: HashMap<i32, xp::XpOrb>,
-    later: later::Later,
     item_entity_type: Option<u32>,
     falling_block_entity_type: Option<u32>,
     lightning: lightning::Lightning,
@@ -452,7 +451,6 @@ impl Game {
             arrows: HashMap::new(),
             bottles: HashMap::new(),
             xp_orbs: HashMap::new(),
-            later: later::Later::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
             lightning: lightning::Lightning::new(&source.tables),
             fluid_states: fluids::FluidStates::new(&source.tables),
@@ -763,6 +761,7 @@ impl Game {
 
     fn packet(&mut self, id: ConnectionId, packet: Packet) {
         let body = packet.body.as_slice();
+        let gear = self.gear_before(id, packet.id);
         let routed = match packet.id {
             serverbound::SET_CREATIVE_MODE_SLOT => Some(self.creative_slot(id, body)),
             serverbound::SET_CARRIED_ITEM => Some(self.carried_item(id, body)),
@@ -797,8 +796,10 @@ impl Game {
             _ => None,
         };
         if let Some(result) = routed {
-            if let Err(text) = result {
-                self.remove_player(id, text);
+            match (result, gear) {
+                (Err(text), _) => self.remove_player(id, text),
+                (Ok(()), Some(before)) => self.hear_new_gear(id, &before),
+                (Ok(()), None) => {}
             }
             return;
         }
@@ -937,7 +938,6 @@ impl Game {
         self.tell_pushes(combat::Told::AfterDrift);
         // After all whom a block may hit, who are older than it.
         self.tick_falling();
-        self.tick_later();
         self.tick_furnaces();
         self.tick_open_windows();
         self.tick_effects();

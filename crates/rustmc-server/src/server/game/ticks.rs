@@ -525,6 +525,8 @@ impl Game {
             self.measure_leaves(scheduled.pos);
         } else if crate::server::placement::surfaces::is_soft_ground(&scheduled.target) {
             self.pack_ground(scheduled.pos);
+        } else if scheduled.target.ends_with("_button") {
+            self.release_button(scheduled.pos);
         } else if super::lightning::is_rod(&scheduled.target) {
             self.tick_rod(scheduled.pos);
         } else if crate::server::placement::growths::breaks_later(&scheduled.target) {
