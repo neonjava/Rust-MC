@@ -53,7 +53,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 
 - [x] A start on land in new worlds, players spread around it, and compasses that point at it
 - [x] Health, fall damage, death and respawning
-- [x] Lava, fire, drowning, suffocation, powder snow, magma blocks, cactus and campfires
+- [x] Lava, fire, drowning, suffocation, powder snow, magma blocks, cactus, campfires, berry bushes and wither roses
 - [x] The same dangers for animals and monsters, which keep clear of them
 - [x] Mobs that find their way around walls, over bridges and up steps
 - [x] Mobs that sink, swim and drift in water

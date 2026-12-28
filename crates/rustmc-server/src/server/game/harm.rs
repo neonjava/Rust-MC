@@ -21,11 +21,10 @@
 //!   One who cannot even crawl stays as they are.
 //! - Within 10 ticks of a hit only a larger one counts, and only by the
 //!   difference.
+//! - A berry bush pricks who moves in it, and a wither rose gives Wither again and again.
 //!
 //! Done: everything above, and campfires, magma blocks and cactus.
-//! TODO: the same dangers
-//! for dropped items; sweet berry bushes and wither roses; Fire Resistance, Water
-//! Breathing, Respiration and fire protection.
+//! TODO: Respiration and fire protection.
 //!
 //! Sources: measurements on the official Java 26.3 server; the damage type and
 //! tag files of its data report; minecraft.wiki `Damage` (sneaking on magma).
@@ -46,12 +45,12 @@ pub use mobs::{Frailty, MobBody, Protection, Source, Striker};
 use super::combat::damage_after_armor;
 use super::digging::entity_event_packet;
 use super::dying::{Beast, Cause, How, Who};
-use super::effects::EffectKind;
+use super::effects::{Effect, EffectKind};
 use super::explosion::shapes::cuboids;
 use super::falling::split_state;
 use super::fluids::{FluidKind, fluid_state_of_name};
 use super::health::takes_damage;
-use super::hunger;
+use super::hunger::{self, Difficulty};
 use super::{Game, Player};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
@@ -67,6 +66,11 @@ const ENTITY_EVENT_DROWNS: u8 = 67;
 const SOUL_FIRE_DAMAGE: f32 = 2.0;
 const CAMPFIRE_DAMAGE: f32 = 1.0;
 const SOUL_CAMPFIRE_DAMAGE: f32 = 2.0;
+
+/// The way along x or z in a tick from which on a berry bush pricks.
+const PRICKED_FROM: f64 = 0.003;
+/// For how many ticks a wither rose gives Wither.
+const ROSE_TICKS: u32 = 40;
 
 const HALF_WIDTH: f64 = 0.3;
 const STANDING_HEIGHT: f64 = 1.8;
@@ -116,6 +120,7 @@ pub enum Hazard {
     HotFloor,
     Campfire,
     Cactus,
+    BerryBush,
     Freeze,
     /// Too many others in the same place.
     Cramming,
@@ -133,6 +138,7 @@ impl Hazard {
         match self {
             Self::Drown => "minecraft:entity.player.hurt_drown",
             Self::Freeze => "minecraft:entity.player.hurt_freeze",
+            Self::BerryBush => "minecraft:entity.player.hurt_sweet_berry_bush",
             _ if self.is_fire() => "minecraft:entity.player.hurt_on_fire",
             _ => super::combat::HURT,
         }
@@ -153,6 +159,7 @@ impl Hazard {
             Self::HotFloor => "minecraft:hot_floor",
             Self::Campfire => "minecraft:campfire",
             Self::Cactus => "minecraft:cactus",
+            Self::BerryBush => "minecraft:sweet_berry_bush",
             Self::Freeze => "minecraft:freeze",
             Self::Cramming => "minecraft:cramming",
             Self::Magic => "minecraft:magic",
@@ -170,6 +177,7 @@ impl Hazard {
             | Self::HotFloor
             | Self::Campfire
             | Self::Cactus
+            | Self::BerryBush
             | Self::Lightning => 0.1,
             _ => 0.0,
         }
@@ -184,6 +192,7 @@ impl Hazard {
                 | Self::HotFloor
                 | Self::Campfire
                 | Self::Cactus
+                | Self::BerryBush
                 | Self::Lightning
         )
     }
@@ -279,12 +288,22 @@ pub struct Surroundings {
     pub fire: Option<f32>,
     pub campfire: Option<f32>,
     pub cactus: bool,
+    /// Whether there is a berry bush that pricks who moves.
+    pub bush: bool,
+    pub rose: bool,
     pub magma: bool,
     pub in_wall: bool,
     /// The column of the nearest powder snow touched.
     pub powder_snow: Option<(i32, i32)>,
     /// Whether there is a block, of any kind, right below the feet.
     pub over_block: bool,
+}
+
+/// Whether who was at `from` and is at `to` a tick later moved enough to be pricked.
+fn is_pricked(from: [f64; 3], to: [f64; 3]) -> bool {
+    [0, 2]
+        .iter()
+        .any(|axis| (to[*axis] - from[*axis]).abs() >= PRICKED_FROM)
 }
 
 /// The part of a hit of `amount` that counts while `protected` ticks remain
@@ -375,6 +394,10 @@ pub(super) fn surroundings<'a>(
                     "fire" => at.fire = at.fire.or(Some(FIRE_DAMAGE)),
                     "soul_fire" => at.fire = Some(SOUL_FIRE_DAMAGE),
                     "cactus" => at.cactus = true,
+                    "sweet_berry_bush" => {
+                        at.bush |= !properties.split(',').any(|pair| pair == "age=0");
+                    }
+                    "wither_rose" => at.rose = true,
                     "powder_snow" => {
                         let away = away_squared((x, z), (cx, cz));
                         if away < snow_away {
@@ -552,6 +575,8 @@ impl Game {
             };
             let mut at = surroundings(position, body.shape(), sneaking, &self.block_tags, state_at);
             at.in_rain = self.rains_on(position, body.height());
+            let stood = player.health.stood.unwrap_or(position);
+            at.bush &= is_pricked(stood, position);
             let [x, y, z] = position.map(|at| at.floor() as i32);
             let feet_in_water = matches!(
                 state_at(x, y, z).and_then(fluid_in),
@@ -575,6 +600,7 @@ impl Game {
             };
             player.swims = swims;
             player.health.body = next_body.unwrap_or(body);
+            player.health.stood = Some(position);
             if at.in_lava {
                 player.health.exposure.slow_fall(position[1]);
             }
@@ -614,6 +640,9 @@ impl Game {
                 if self.hurt_by_world(id, amount, hazard) && hazard == Hazard::Lava {
                     self.play_scorched(position);
                 }
+            }
+            if at.rose && vulnerable && self.difficulty != Difficulty::Peaceful {
+                self.give_effect(id, EffectKind::Wither, Effect::plain(ROSE_TICKS));
             }
         }
     }

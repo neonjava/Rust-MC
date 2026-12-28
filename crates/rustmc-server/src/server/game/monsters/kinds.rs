@@ -595,6 +595,7 @@ impl MonsterKind {
             burns_in_sunlight: self.traits().burns_by_day,
             hates_water: self.family() == Family::Enderman,
             is_poisoned: !self.is_undead() && self.family() != Family::Spider,
+            is_pricked: true,
         }
     }
 

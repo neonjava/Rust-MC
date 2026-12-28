@@ -305,3 +305,38 @@ fn swimming_begins_below_the_water_and_ends_out_of_it() {
     );
     assert!(!swims_on(true, true, &dry, false));
 }
+
+#[test]
+fn a_berry_bush_pricks_and_only_who_moves() {
+    let bush = Surroundings {
+        bush: true,
+        ..Surroundings::default()
+    };
+    let mut exposure = Exposure::default();
+    assert_eq!(run(&mut exposure, &bush, 1), [(1, 1.0, Hazard::BerryBush)]);
+    // Official: 0.002 blocks a tick do not hurt, 0.004 do, and neither does a jump.
+    let here = [0.5, 64.0, 0.5];
+    assert!(!is_pricked(here, here));
+    assert!(!is_pricked(here, [0.502, 64.0, 0.5]));
+    assert!(!is_pricked(here, [0.5, 64.4, 0.5]));
+    assert!(is_pricked(here, [0.504, 64.0, 0.5]));
+    assert!(is_pricked(here, [0.5, 64.0, 0.496]));
+}
+
+#[test]
+fn young_berry_bushes_have_no_thorns() {
+    let around = |plant: &'static str| {
+        surroundings(
+            [0.5, 64.0, 0.5],
+            Body::Standing.shape(),
+            false,
+            &BlockTags::default(),
+            |_, y, _| Some(if y == 64 { plant } else { "minecraft:air" }),
+        )
+    };
+    assert!(!around("minecraft:sweet_berry_bush[age=0]").bush);
+    assert!(around("minecraft:sweet_berry_bush[age=1]").bush);
+    assert!(around("minecraft:sweet_berry_bush[age=3]").bush);
+    let rose = around("minecraft:wither_rose");
+    assert!(rose.rose && !rose.bush);
+}

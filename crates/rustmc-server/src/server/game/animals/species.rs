@@ -715,6 +715,7 @@ impl Animal {
                 ..Frailty::default()
             },
             exposure: self.exposure,
+                is_pricked: self.kind != AnimalKind::Fox,
             health: self.health,
         }
     }

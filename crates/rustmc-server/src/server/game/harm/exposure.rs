@@ -6,7 +6,7 @@
 //!
 //! Done: air, burning and falling (the frost moves on in `freeze`), and how a
 //! mob's are kept in its tags.
-//! TODO: Water Breathing, Respiration and Fire Resistance.
+//! TODO: Respiration.
 //!
 //! Sources: docs/provenance/harmful-blocks.md.
 
@@ -33,7 +33,7 @@ const BURN_INTERVAL: i32 = 20;
 const BURN_DAMAGE: f32 = 1.0;
 const DROWN_DAMAGE: f32 = 2.0;
 const LAVA_DAMAGE: f32 = 4.0;
-/// Magma blocks, cactus and walls.
+/// Magma blocks, cactus, berry bushes and walls.
 const BLOCK_DAMAGE: f32 = 1.0;
 
 const AIR_TAG: &str = "Air";
@@ -102,6 +102,9 @@ impl Exposure {
         }
         if at.cactus {
             harmed.hits.push((BLOCK_DAMAGE, Hazard::Cactus));
+        }
+        if at.bush {
+            harmed.hits.push((BLOCK_DAMAGE, Hazard::BerryBush));
         }
         if let Some(damage) = at.campfire {
             harmed.hits.push((damage, Hazard::Campfire));

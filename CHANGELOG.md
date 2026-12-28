@@ -58,6 +58,7 @@
 - Digging goes on when a slow connection lets the client finish early, when you look at a block out of reach or when you change the held item; before, the block came back. After every click the server shows the clicked block again, so none stays wrong.
 - A struck mob starts to fly from where you hit it. Before, it was shown up to 0.4 blocks further on at once.
 - Ores, spawners and sculk give experience when you mine them without Silk Touch.
+- Sweet berry bushes prick players and mobs that move in them, except foxes, and wither roses make whoever touches them wither.
 - Mobs slide on ice, are slow on soul sand, honey and slime, hang in cobwebs, sink into powder snow, and bounce on slime and beds, each as measured on the official server.
 - Mobs, players and items appear in their final look at once. Before, a colored sheep could flash up in white, or a player without armor.
 - Falling anvils hurt whoever is below by the height of their fall, wear and break, and are heard. Stalactites fall when they lose their hold and hurt even more. Helmets take a quarter off.

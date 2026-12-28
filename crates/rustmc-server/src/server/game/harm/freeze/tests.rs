@@ -15,6 +15,8 @@ const IN_SNOW: Surroundings = Surroundings {
     fire: None,
     campfire: None,
     cactus: false,
+    bush: false,
+    rose: false,
     magma: false,
     in_wall: false,
     powder_snow: Some((0, 0)),

@@ -251,6 +251,7 @@ impl Hazard {
             Self::Wall => "inWall",
             Self::HotFloor => "hotFloor",
             Self::Cactus => "cactus",
+            Self::BerryBush => "sweetBerryBush",
             Self::Freeze => "freeze",
             Self::Cramming => "cramming",
             Self::Magic => "magic",

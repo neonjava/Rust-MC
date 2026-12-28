@@ -85,6 +85,8 @@ pub struct Health {
     pub exposure: Exposure,
     /// The room the player took up last tick.
     pub(super) body: Body,
+    /// Where the player was a tick ago.
+    pub stood: Option<[f64; 3]>,
 }
 
 impl Default for Health {
@@ -105,6 +107,7 @@ impl Default for Health {
             dead: false,
             exposure: Exposure::default(),
             body: Body::Standing,
+            stood: None,
         }
     }
 }
@@ -128,6 +131,7 @@ impl Health {
             dead: saved.health <= 0.0,
             exposure: Exposure::of_player(saved, y),
             body: Body::Standing,
+            stood: None,
         }
     }
 

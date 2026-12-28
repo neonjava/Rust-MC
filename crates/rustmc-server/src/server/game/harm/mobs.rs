@@ -29,10 +29,14 @@ use super::super::animals::physics::is_passable_block;
 use super::super::block_sounds::Faller;
 use super::super::falling::split_state;
 use super::super::health::{VOID_DAMAGE, is_in_void};
+use super::super::hunger::Difficulty;
 use super::super::monsters::Monster;
 use super::exposure::FIRE_BURN_TICKS;
 use super::landing::{SAFE_DISTANCE, mob_fall};
-use super::{Exposure, Hazard, Shape, Surroundings, cells, counted, fluid_in, short, surroundings};
+use super::{
+    Exposure, Hazard, Shape, Surroundings, cells, counted, fluid_in, is_pricked, short,
+    surroundings,
+};
 use crate::server::game::fluids::FluidKind;
 use crate::vanilla::feature::BlockTags;
 
@@ -44,6 +48,8 @@ const KNOCKED_TICKS: u32 = 6;
 const POISON_EVERY: u32 = 25;
 const POISON_DAMAGE: f32 = 1.0;
 const POISON_LEAVES: f32 = 1.0;
+/// What a wither rose does to a mob that is in it.
+const WITHER_DAMAGE: f32 = 1.0;
 /// What water does to a mob that cannot stand it.
 const WET_DAMAGE: f32 = 1.0;
 /// How bright it has to be before the sun sets an undead mob on fire, and the
@@ -70,6 +76,8 @@ pub struct Frailty {
     pub hates_water: bool,
     /// Whether poison does.
     pub is_poisoned: bool,
+    /// Whether berry bushes prick it.
+    pub is_pricked: bool,
 }
 
 impl Default for Frailty {
@@ -82,6 +90,7 @@ impl Default for Frailty {
             burns_in_sunlight: false,
             hates_water: false,
             is_poisoned: true,
+            is_pricked: true,
         }
     }
 }
@@ -410,6 +419,7 @@ impl Game {
             let around = surroundings(position, shape, false, &self.block_tags, state_at);
             let mut at = body.frailty.spared(around);
             at.in_rain = self.rains_on(position, shape.height);
+            at.bush &= is_pricked(from, position);
             let mut exposure = body.exposure;
             let landing = mob_fall(
                 &mut exposure,
@@ -443,6 +453,9 @@ impl Game {
             }
             if body.frailty.hates_water && (at.in_water || at.in_rain) {
                 harmed.hits.push((WET_DAMAGE, Hazard::Drown));
+            }
+            if at.rose && self.difficulty != Difficulty::Peaceful {
+                harmed.hits.push((WITHER_DAMAGE, Hazard::Wither));
             }
             harmed.hits.extend(exposure.tick_poison(body.health));
             let warm = !body.frailty.freezes;
@@ -517,6 +530,7 @@ impl Frailty {
     /// What of its surroundings can hurt such a mob.
     fn spared(self, mut at: Surroundings) -> Surroundings {
         at.eyes_in_water &= self.drowns;
+        at.bush &= self.is_pricked;
         at
     }
 }

@@ -27,6 +27,8 @@ the same time. The player had 1,024 health and natural healing was off.
 | Campfire, soul campfire | 1 or 2 damage every 10 ticks, no `Fire`; unlit: none |
 | Magma block underfoot | 1 damage every 10 ticks; also on its edge over air; not when a nearer block holds the player |
 | Cactus | 1 damage every 10 ticks |
+| Sweet berry bush of age 1, 2 or 3 | 1 damage every 10 ticks to a player who moves by 0.004 blocks a tick or more; none to one who stands or moves by 0.002. Age 0: none |
+| Wither rose | Wither I for 40 ticks, told anew every tick, also to one who stands; 1 damage at the 5th tick and every 10 after |
 | Stone at feet and head height | 1 damage every 10 ticks |
 | Block at head height only, or beside the head | 1 damage once: the player then drops to a crawl, clear of the block. A block beside counts from 0.24 before its face |
 | Lava beside the player | counts when the 0.6 wide box reaches into its cell |
@@ -121,6 +123,8 @@ spider and creeper of 1,000 health each, tick by tick as above.
 | 60 ticks in fire, then out | hits at 1, 11 ... 51, then at 81, 101 ... : 13 in all |
 | 30 ticks in lava, then out | hits at 1, 11, 21, then at 51, 71 ... : 17 in all |
 | Water or powder snow while burning | `Fire` becomes 0 |
+| Sweet berry bush | 1 damage to a zombie whenever it moves, at most every 10 ticks; none to a fox |
+| Wither rose | 1 damage (`wither`) every 10 ticks to a cow, a fox and a zombie |
 | Eyes under water | 2 damage at tick 320 and every 20 after, except zombies and skeletons, which lose no air |
 | Powder snow | as players: 1 damage every 40 ticks from 140 on; a skeleton does not freeze |
 | Stone in the cell above the feet | hurts those whose eyes are in it: not pigs, chickens and spiders |
