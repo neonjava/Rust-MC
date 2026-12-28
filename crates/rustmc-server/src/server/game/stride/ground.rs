@@ -13,7 +13,6 @@
 
 use super::super::falling::split_state;
 use super::super::movement::room::Blocks;
-use super::{DRAG, GRAVITY};
 
 /// The share of its speed that something keeps on most blocks, before the drag of the air.
 pub(in crate::server::game) const PLAIN_SLIPS: f64 = 0.6;
@@ -114,13 +113,18 @@ impl Ground {
     }
 
     /// The speed up or down of who came down on it with the speed `fall`, of which only
-    /// `done` was left until it touched.
-    pub(super) fn throws(&self, fall: f64, done: f64) -> f64 {
+    /// `done` was left until it touched. `faster` gives the speed of a tick later in the air.
+    pub(in crate::server::game) fn throws(
+        &self,
+        fall: f64,
+        done: f64,
+        faster: impl Fn(f64) -> f64,
+    ) -> f64 {
         if self.springs == 0.0 || fall >= 0.0 {
             return 0.0;
         }
         // It gets faster on the way down, also within the tick.
-        let next = (fall - GRAVITY) * DRAG;
+        let next = faster(fall);
         -(fall + done / fall * (next - fall)) * self.springs
     }
 
@@ -176,7 +180,11 @@ pub(in crate::server::game) fn ground_below(
 }
 
 /// What a body stands on.
-pub(super) fn underfoot(position: [f64; 3], half: f64, blocks: &mut impl Blocks) -> Ground {
+pub(in crate::server::game) fn underfoot(
+    position: [f64; 3],
+    half: f64,
+    blocks: &mut impl Blocks,
+) -> Ground {
     ground_at(position, half, UNDERFOOT, blocks)
 }
 

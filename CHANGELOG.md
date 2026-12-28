@@ -7,6 +7,7 @@
 - Mobs slide down ladders and vines and are not hurt by the fall, and zombies climb out of a pit with a ladder, as on the official server. Spiders climb walls at the official speed; before, they were almost twice as fast.
 - Cows, pigs, sheep and other wide mobs no longer fit through an open door, and open trapdoors stop mobs.
 - A world from the official server keeps its time of day; before, it began in the morning.
+- Dropped items bounce on slime blocks and beds.
 - Monsters show what they hold and wear, and it counts: armor softens blows, swords and shovels make theirs harder, and a helmet keeps the sun off until it wears out. Some new zombies hold an iron tool, and in dangerous times zombies and skeletons wear armor. They sometimes leave it when a player kills them.
 - Burning animals run to water up to 5 blocks away and save themselves, as on the official server; before, nearly all of them burned. Ocelots no longer run about after a blow or in a fire: they only keep away from people.
 - Experience orbs are saved with the world: what you lost by dying is still there after a restart, and orbs of a world from the official server appear. Fire, lava and cactus destroy them, lava makes them hop, and streams carry them.

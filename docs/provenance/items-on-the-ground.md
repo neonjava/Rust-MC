@@ -14,6 +14,12 @@ repeated in `server/game/drops/moving/tests.rs`.
   above it.
 - An item that lies still tries to move in one of four ticks, so it falls up to three
   ticks after its ground is gone.
+- Slime and beds throw an item up with 0.8 of the speed that a mob gets from them. Dropped
+  from 6 and 14 blocks by a player who looked straight down, the first speeds upwards were
+  0.565 and 0.741 on slime, 0.422 and 0.563 on a bed, and 0 on stone and honey (28 December
+  2026). RustMC: 0.568, 0.750 and 0.424; the last was out of sight.
+- Gravity goes on while such an item waits for its turn. So one on a bed never comes to
+  rest: it hops with a speed of 0.059 every four ticks, on both servers.
 
 ## Water and lava
 

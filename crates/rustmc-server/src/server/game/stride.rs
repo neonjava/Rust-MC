@@ -195,7 +195,7 @@ pub(super) fn stride(
     // Slime and beds throw it up again.
     let (thrown, held) = if landed {
         let floor = underfoot(stance.position, legs.half_width, blocks);
-        let thrown = floor.throws(fall, down) * left;
+        let thrown = floor.throws(fall, down, |fall| (fall - GRAVITY) * DRAG) * left;
         (thrown, floor.holds(thrown))
     } else {
         (0.0, 1.0)

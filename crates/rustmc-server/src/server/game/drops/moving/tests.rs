@@ -31,6 +31,19 @@ impl Blocks for Yard {
     }
 }
 
+/// A yard whose ground is of one block.
+struct Paved(Yard, &'static str);
+
+impl Blocks for Paved {
+    fn each_box(&mut self, cell: [i32; 3], take: &mut dyn FnMut(&Cuboid)) {
+        self.0.each_box(cell, take);
+    }
+
+    fn footing(&mut self, _cell: [i32; 3]) -> Option<Ground> {
+        Some(Ground::of(self.1))
+    }
+}
+
 const OPEN: Yard = Yard {
     top: 0.0,
     wall: i32::MAX,
@@ -93,6 +106,35 @@ fn it_slides_as_far_as_on_the_official_server() {
             }
             assert_at(&item, [0.0, top, far], block);
         }
+    }
+}
+
+#[test]
+fn slime_and_beds_throw_it_up_as_on_the_official_server() {
+    /// How far a speed may be off, since the first speed of a dropped item is partly chance.
+    const CLOSE: f64 = 0.03;
+    /// The height above the block from which a player 6 or 14 blocks up drops it, and the speed
+    /// that it gets from a hand that points down.
+    const HAND: f64 = 1.32;
+    const THROWN: [f64; 3] = [0.0, -0.2, 0.0];
+    for (block, top, up, official) in [
+        ("minecraft:slime_block", 1.0, 6.0, 0.565),
+        ("minecraft:slime_block", 1.0, 14.0, 0.741),
+        ("minecraft:white_bed[part=foot]", 0.5625, 6.0, 0.422),
+        ("minecraft:white_bed[part=foot]", 0.5625, 14.0, 0.563),
+        ("minecraft:stone", 1.0, 14.0, 0.0),
+    ] {
+        let mut item = dropped([0.5, 1.0 + up + HAND, 0.5], THROWN);
+        let mut yard = Paved(Yard { top, ..OPEN }, block);
+        let landed = (0..60).any(|_| {
+            item.advance(Ground::PLAIN, &mut yard);
+            item.item.on_ground
+        });
+        let speed = item.item.velocity[1];
+        assert!(
+            landed && (speed - official).abs() < CLOSE,
+            "{block} {up}: {speed}"
+        );
     }
 }
 

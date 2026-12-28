@@ -1,10 +1,10 @@
 //! How things on the ground move: through the air, over blocks, in water and in lava.
 //!
 //! Why: water carries what a farm drops to its chest, and what falls into lava is lost.
-//! Done: falls and slides among blocks of every shape, ice, soul sand and honey; items that
-//! float, go with a stream, burn (`scorch`), and merge with others of their
+//! Done: falls and slides among blocks of every shape, ice, soul sand and honey; bounces on
+//! slime and beds; items that float, go with a stream, burn (`scorch`), and merge with others of their
 //! kind; what viewers are told of all that.
-//! TODO: slime that throws items up, bubble columns, hoppers.
+//! TODO: bubble columns, hoppers.
 //!
 //! Sources: items summoned on the official Java 26.3 server, which tells the place and speed
 //! of floating ones in every tick (docs/provenance/items-on-the-ground.md); minecraft.wiki
@@ -24,7 +24,7 @@ use crate::server::game::fluids::FluidKind;
 use crate::server::game::mobs::step_packet;
 use crate::server::game::movement::room::{Blocks, Room, walls_in};
 use crate::server::game::splashes::Dip;
-use crate::server::game::stride::ground::{BELOW, Ground};
+use crate::server::game::stride::ground::{BELOW, Ground, underfoot};
 use crate::server::game::stride::{Legs, Wet};
 
 /// The height of an item.
@@ -39,6 +39,8 @@ const BODY: Legs = Legs {
     climbs: false,
     heavier: 0.0,
 };
+/// The part of what a mob gets back from slime or a bed that an item gets.
+const BOUNCES: f64 = 0.8;
 /// From this depth on an item floats: it keeps so much of its speed to the sides in water
 /// and in lava, and gets so much faster upward until it rises that fast.
 const FLOATS_FROM: f64 = 0.1;
@@ -167,7 +169,13 @@ impl Dropped {
             None => velocity[1] -= GRAVITY,
         }
         let size = (ITEM_HALF_SIZE, HEIGHT);
+        let (from, fall) = (self.item.position[1], velocity[1]);
         let landed = glide(&mut self.item.position, velocity, size, blocks);
+        if landed {
+            let floor = underfoot(self.item.position, ITEM_HALF_SIZE, blocks);
+            let done = self.item.position[1] - from;
+            velocity[1] = floor.throws(fall, done, |fall| (fall - GRAVITY) * DRAG) * BOUNCES;
+        }
         let slips = if landed { ground.slips } else { 1.0 };
         let sideways = ground.sticks * DRAG * slips;
         velocity[0] *= sideways;
@@ -228,6 +236,9 @@ impl Game {
         let is_wet = self.is_fluid_at([x, y, z]);
         let tries = (self.tick as i64 + i64::from(item.entity_id)).rem_euclid(TRIES_EVERY) == 0;
         if item.resting && !tries && !is_wet {
+            // Slime threw it up, but it waits for its turn, and gravity does not.
+            let up = &mut item.item.velocity[1];
+            *up -= if *up == 0.0 { 0.0 } else { GRAVITY };
             return !self.harms_item(item, [x, y, z], None);
         }
         if is_wet && item.wet.is_none() {
