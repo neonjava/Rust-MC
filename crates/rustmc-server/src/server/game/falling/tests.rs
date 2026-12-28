@@ -767,10 +767,11 @@ fn viewers_hear_of_a_fall_when_it_begins_every_second_and_when_it_ends() {
     let (_, told) = dropped_on_player("minecraft:anvil[facing=north]", 30);
     let ids: Vec<u32> = told
         .iter()
-        .filter_map(|told| match told {
-            Outgoing::Packet(packet) => Some(packet.id),
-            Outgoing::Shared(packet) => Some(packet.id),
-            _ => None,
+        .flat_map(|told| match told {
+            Outgoing::Packet(packet) => vec![packet.id],
+            Outgoing::Shared(packet) => vec![packet.id],
+            Outgoing::Together(packets) => packets.iter().map(|packet| packet.id).collect(),
+            _ => Vec::new(),
         })
         .filter(|id| {
             [

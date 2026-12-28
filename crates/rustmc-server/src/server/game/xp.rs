@@ -487,8 +487,9 @@ impl Game {
                 let visible = viewer.is_shown(orb.position, LYING);
                 let known = viewer.seen.contains(&orb.entity_id);
                 if visible && !known {
-                    for packet in orb_spawn_packets(orb, entity_type).into_iter().flatten() {
-                        viewer.handle.send(Outgoing::Packet(packet));
+                    if let Some(packets) = orb_spawn_packets(orb, entity_type) {
+                        let packets = packets.map(Arc::new).to_vec();
+                        viewer.handle.send(Outgoing::Together(packets));
                     }
                     viewer.seen.insert(orb.entity_id);
                 } else if !visible && known {

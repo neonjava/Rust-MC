@@ -591,13 +591,14 @@ impl Game {
         for item in one.into_iter().chain(all.into_iter().flatten()) {
             let at = item.position();
             let spawn = spawn_packets(item, entity_type, &self.ids, &self.dynamic_ids);
+            let spawn = spawn.map(|packets| packets.map(Arc::new));
             let news = std::mem::take(&mut item.news);
             for viewer in self.players.values_mut() {
                 let visible = viewer.is_shown(at, LYING);
                 let known = viewer.seen.contains(&item.entity_id);
                 if visible && !known {
-                    for packet in spawn.iter().flatten() {
-                        viewer.handle.send(Outgoing::Packet(packet.clone()));
+                    if let Some(packets) = &spawn {
+                        viewer.handle.send(Outgoing::Together(packets.to_vec()));
                     }
                     viewer.seen.insert(item.entity_id);
                 } else if !visible && known {

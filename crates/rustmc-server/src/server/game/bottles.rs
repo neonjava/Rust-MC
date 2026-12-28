@@ -362,6 +362,7 @@ impl Game {
     fn show_bottle(&mut self, bottle: &Bottle, is_due: bool) {
         let id = bottle.entity_id;
         let spawn = self.bottle_packets(bottle);
+        let spawn = spawn.map(|packets| packets.map(Arc::new));
         let (yaw, pitch) = angles(bottle.velocity);
         let news = is_due.then(|| {
             [
@@ -374,8 +375,8 @@ impl Game {
             let visible = viewer.is_shown(bottle.position, FLYING);
             let known = viewer.seen.contains(&id);
             if visible && !known {
-                for packet in spawn.iter().flatten() {
-                    viewer.handle.send(Outgoing::Packet(packet.clone()));
+                if let Some(packets) = &spawn {
+                    viewer.handle.send(Outgoing::Together(packets.to_vec()));
                 }
                 viewer.seen.insert(id);
             } else if !visible && known {

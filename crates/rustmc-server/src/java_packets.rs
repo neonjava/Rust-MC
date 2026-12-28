@@ -113,6 +113,7 @@ pub mod play {
         pub const USE_ITEM: u32 = 67;
     }
     pub mod clientbound {
+        pub const BUNDLE_DELIMITER: u32 = 0;
         pub const ADD_ENTITY: u32 = 1;
         pub const ADD_TRANSIENT_BLOCK: u32 = 37;
         pub const ANIMATE: u32 = 2;

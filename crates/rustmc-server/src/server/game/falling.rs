@@ -433,9 +433,7 @@ impl Game {
         let shared = packets.map(Arc::new);
         for viewer in self.players.values_mut() {
             if viewer.is_shown(entity_at, FARTHEST) && viewer.seen.insert(entity_id) {
-                for packet in &shared {
-                    viewer.handle.send(Outgoing::Shared(Arc::clone(packet)));
-                }
+                viewer.handle.send(Outgoing::Together(shared.to_vec()));
             }
         }
     }
@@ -657,14 +655,13 @@ impl Game {
         for entity in self.falling.values_mut() {
             let entity_at = entity.position();
             let spawn = spawn_falling_packets(entity, entity_type);
+            let spawn = spawn.map(|packets| packets.map(Arc::new));
             for viewer in self.players.values_mut() {
                 let visible = viewer.is_shown(entity_at, FARTHEST);
                 let known = viewer.seen.contains(&entity.entity_id);
                 if visible && !known {
                     if let Some(packets) = &spawn {
-                        for packet in packets {
-                            viewer.handle.send(Outgoing::Packet(packet.clone()));
-                        }
+                        viewer.handle.send(Outgoing::Together(packets.to_vec()));
                         viewer.seen.insert(entity.entity_id);
                         entity.has_late_viewers = true;
                     }

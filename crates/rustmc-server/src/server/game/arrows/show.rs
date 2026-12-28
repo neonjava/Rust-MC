@@ -145,10 +145,11 @@ impl Game {
                 let Some(spawn) = entity_type.and_then(|kind| spawn_packet(arrow, kind)) else {
                     continue;
                 };
-                viewer.handle.send(Outgoing::Packet(spawn));
+                let mut packets = vec![Arc::new(spawn)];
                 if arrow.is.is_critical || arrow.is.is_stuck || arrow.effect.is_some() {
-                    viewer.handle.send(Outgoing::Packet(data_packet(arrow)));
+                    packets.push(Arc::new(data_packet(arrow)));
                 }
+                viewer.handle.send(Outgoing::Together(packets));
                 viewer.seen.insert(id);
             } else if !visible && known {
                 viewer.seen.remove(&id);

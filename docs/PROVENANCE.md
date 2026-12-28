@@ -87,7 +87,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Animals and monsters](provenance/animals-and-monsters.md) | Cow animal behavior and protocol packets; Pig, sheep, and chicken packets and behavior; Hostile monsters, equipment, motion, and explosions |
 | [Mob paths](provenance/mob-paths.md) | How mobs get around walls, dangers and drops, and what each block costs them |
 | [How mobs behave](provenance/mob-behaviour.md) | How mobs walk, look, hunt, push, sound and stay with their young |
-| [Ranges of entities](provenance/entity-ranges.md) | From how far away players see mobs, items, arrows and other entities |
+| [Ranges of entities](provenance/entity-ranges.md) | From how far away players see mobs, items, arrows and other entities; How a new entity is shown |
 | [Bows and arrows](provenance/bows.md) | Drawing, flight, hits and picking up |
 | [Fights](provenance/fights.md) | How strong blows are, what they push, wear and sound like, what others see of them, and endermen against endermites |
 | [Shields](provenance/shields.md) | What they stop, from which side, wear, and axes |

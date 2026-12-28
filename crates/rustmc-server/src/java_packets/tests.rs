@@ -635,6 +635,12 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:bundle_delimiter",
+            play::clientbound::BUNDLE_DELIMITER,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:add_transient_block",
             play::clientbound::ADD_TRANSIENT_BLOCK,
         ),

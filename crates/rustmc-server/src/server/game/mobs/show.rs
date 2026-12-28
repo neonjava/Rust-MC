@@ -265,7 +265,9 @@ pub(in crate::server::game) fn show(
             (true, true) => news,
             (true, false) => {
                 viewer.seen.insert(entity_id);
-                look.get_or_insert_with(|| spawn().into_iter().map(Arc::new).collect())
+                let look = look.get_or_insert_with(|| spawn().into_iter().map(Arc::new).collect());
+                viewer.handle.send(Outgoing::Together(look.clone()));
+                continue;
             }
             (false, true) => {
                 viewer.seen.remove(&entity_id);

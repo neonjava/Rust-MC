@@ -266,11 +266,10 @@ impl Game {
                 let gone = remove_entity(member.entity_id);
                 viewer.handle.send(Outgoing::Packet(gone));
             } else if let Some(packet) = spawn_packet(member, entity_type) {
-                viewer.handle.send(Outgoing::Packet(packet));
                 viewer.seen.insert(member.entity_id);
-                for packet in looks.get(&id).into_iter().flatten() {
-                    viewer.handle.send(Outgoing::Shared(Arc::clone(packet)));
-                }
+                let mut packets = vec![Arc::new(packet)];
+                packets.extend(looks.get(&id).into_iter().flatten().cloned());
+                viewer.handle.send(Outgoing::Together(packets));
             }
         }
         // Moves come behind the packets that make a player appear.

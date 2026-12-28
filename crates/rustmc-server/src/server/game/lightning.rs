@@ -413,7 +413,8 @@ impl Game {
         let chunk = chunk_of(bolt.position[0], bolt.position[2]);
         for viewer in self.players.values_mut() {
             if viewer.view.has_sent(chunk) && viewer.seen.insert(entity_id) {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
+                let packets = vec![Arc::clone(&packet)];
+                viewer.handle.send(Outgoing::Together(packets));
             }
         }
     }
