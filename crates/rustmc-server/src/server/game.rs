@@ -23,6 +23,7 @@ mod bottles;
 mod chat;
 mod chests;
 mod clicks;
+mod climbing;
 mod combat;
 mod command_run;
 mod command_tree;

@@ -14,7 +14,6 @@ use std::sync::Arc;
 use super::Game;
 use super::block_sounds::Faller;
 use super::combat::{SoundSource, entity_motion_packet};
-use super::digging::base_block_name;
 use super::digging::entity_event_packet;
 use super::effects::EffectKind;
 use super::falling::split_state;
@@ -264,15 +263,6 @@ impl Game {
             let packet = entity_event_packet(entity_id, EVENT_HONEY);
             self.send_about(id, entity_id, &Arc::new(packet), true);
         }
-    }
-
-    /// The block that somebody with their feet at `at` climbs, such as a ladder.
-    pub(super) fn climbed_at(&self, at: [f64; 3]) -> Option<&str> {
-        let [x, y, z] = at.map(|part| part.floor() as i32);
-        let block = base_block_name(self.state_name_at((x, y, z))?);
-        self.block_tags
-            .contains("minecraft:climbable", block)
-            .then_some(block)
     }
 
     /// Whether the block `below` a place is honey.

@@ -7,11 +7,12 @@
 //! steps up to 0.6 blocks without a jump and jumps of one block; falls that get
 //! faster, speed that builds up and runs out over a few ticks, chickens that flutter
 //! down, water and lava (`stride/wet.rs`), ice, soul sand, honey, slime, beds, webs and
-//! powder snow (`stride/ground.rs`), and spiders on walls.
+//! powder snow (`stride/ground.rs`), ladders and vines, and spiders on walls.
 //!
 //! Sources: minecraft.wiki `Entity` (gravity 0.08, drag 0.98) and `Jumping`
-//! (0.42), `Slipperiness` (0.6 and 0.91, which make the grip); the step height as measured for players
-//! (docs/provenance/movement-checks.md).
+//! (0.42), `Ladder` (0.15), `Slipperiness` (0.6 and 0.91, which make the grip); the step height as measured for players
+//! (docs/provenance/movement-checks.md); mobs in shafts and pits
+//! (docs/provenance/climbing.md).
 
 pub(super) mod ground;
 pub(super) mod wet;
@@ -43,8 +44,11 @@ const FLAP: f64 = 0.6;
 /// in one tick: on the ground, where feet have a grip, and in the air.
 pub(super) const GRIP: f64 = 0.454;
 pub(super) const GLIDE: f64 = 0.09;
-/// How fast a spider goes up a wall.
+/// The speed of who is pressed against a wall that it climbs, before gravity takes its
+/// part of it.
 const CLIMB: f64 = 0.2;
+/// The highest speed along each side, and down, of who holds on to a ladder.
+const LADDER_SPEED: f64 = 0.15;
 /// What is left of a speed along an axis is lost when it is less than this. A step is not,
 /// however small.
 const CRAWL: f64 = 0.003;
@@ -126,6 +130,13 @@ pub(super) fn stride(
                 stance.velocity[1] - more,
             )
         }
+    };
+
+    let (push_x, fall, push_z) = if wet.is_none() && is_climbed_at(stance.position, blocks) {
+        let slowed = |push: f64| push.clamp(-LADDER_SPEED, LADDER_SPEED);
+        (slowed(push_x), fall.max(-LADDER_SPEED), slowed(push_z))
+    } else {
+        (push_x, fall, push_z)
     };
 
     // What holds a body takes its part of each step, and all speed after it.
@@ -210,8 +221,12 @@ pub(super) fn stride(
     if legs.flaps && !landed && speed < 0.0 {
         speed *= FLAP;
     }
-    if blocked && legs.climbs {
-        speed = CLIMB;
+    let is_on_ladder = blocked && is_climbed_at(stance.position, blocks);
+    if is_on_ladder || blocked && legs.climbs {
+        speed = match &wet {
+            Some(_) => CLIMB,
+            None => (CLIMB - GRAVITY) * DRAG,
+        };
         stance.on_ground = false;
     } else if jumps {
         speed = if is_deep {
@@ -235,7 +250,12 @@ pub(super) fn stride(
         }
     }
     stance.velocity[1] = speed;
-    blocked && !jumps && grounded
+    blocked && !jumps && grounded && !is_on_ladder
+}
+
+/// Whether somebody with their feet at `place` can climb there.
+fn is_climbed_at(place: [f64; 3], blocks: &mut impl Blocks) -> bool {
+    blocks.is_climbed(place.map(|part| part.floor() as i32))
 }
 
 /// Whether a mob got nowhere from `before` though it wanted to go along `way`.

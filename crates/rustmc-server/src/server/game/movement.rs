@@ -22,6 +22,7 @@ mod walls;
 
 pub(super) use walls::{STEP, Shapes as WallShapes};
 
+use super::climbing::climbed;
 use super::effects::EffectKind;
 use super::explosion::shapes::Cuboid;
 use super::fluids::FluidKind;
@@ -80,6 +81,10 @@ impl room::Blocks for WorldBlocks<'_> {
 
     fn hampers(&mut self, cell: [i32; 3]) -> Option<[f64; 3]> {
         self.solid_name(cell).and_then(hampered)
+    }
+
+    fn is_climbed(&mut self, cell: [i32; 3]) -> bool {
+        climbed(cell, self.tags, |cell| self.solid_name(cell)).is_some()
     }
 }
 

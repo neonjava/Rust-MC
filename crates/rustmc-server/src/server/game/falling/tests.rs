@@ -81,6 +81,7 @@ fn test_tables() -> Arc<RegistryTables> {
     );
     add("minecraft:oak_slab[type=top,waterlogged=false]", None);
     add("minecraft:oak_fence", None);
+    add("minecraft:ladder[facing=north,waterlogged=false]", None);
     add("minecraft:carrots[age=6]", None);
     add("minecraft:carrots[age=7]", None);
     add("minecraft:sweet_berry_bush[age=1]", None);

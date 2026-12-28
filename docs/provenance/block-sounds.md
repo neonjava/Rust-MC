@@ -63,5 +63,5 @@ listened, the same 35 ways on both servers.
   player on a ladder, and only their real way counts.
 - The server looks for the ground itself, whatever the client says.
 
-RustMC gives the same. Not done: monsters and animals on ladders, and the step without a sound that
+RustMC gives the same. Not done: the sounds of monsters and animals on ladders, and the step without a sound that
 the official server sends for who sneaks while they swim.

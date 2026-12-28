@@ -78,7 +78,7 @@ impl Shapes {
 /// The boxes of any block that is not open, the whole cell if nothing better is
 /// known.
 fn any_shape(state: &str, tags: &BlockTags) -> Vec<Cuboid> {
-    if is_passable_block(state) {
+    if is_open(state) {
         return Vec::new();
     }
     let boxes = cuboids(state, tags);
@@ -89,13 +89,17 @@ fn any_shape(state: &str, tags: &BlockTags) -> Vec<Cuboid> {
     }
 }
 
+/// Whether nothing of a block is in the way. Open doors and trapdoors still stand along a
+/// side.
+fn is_open(state: &str) -> bool {
+    is_passable_block(state) && !split_state(state).0.ends_with("door")
+}
+
 /// The boxes of a block whose shape is known exactly; none for any other.
 fn known_shape(state: &str, tags: &BlockTags) -> Vec<Cuboid> {
     let (base, _) = split_state(state);
     let name = base.strip_prefix("minecraft:").unwrap_or(base);
-    // Open doors and trapdoors still stand along a side.
-    let is_open = is_passable_block(state) && !name.ends_with("door");
-    if UNSURE.contains(&name) || is_open {
+    if UNSURE.contains(&name) || is_open(state) {
         Vec::new()
     } else {
         cuboids(state, tags)

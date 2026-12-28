@@ -57,6 +57,8 @@ pub(super) struct Mind {
     pub way: [f64; 2],
     /// Whether it leapt at somebody and has not landed: it cannot steer or bite then.
     pub leaps: bool,
+    /// How it goes on until it lands after it set off beside a ladder.
+    pub hop: Option<[f64; 2]>,
     /// Whether it came down from such a leap in the last tick.
     pub lands: bool,
     /// How far it is with its hunt.

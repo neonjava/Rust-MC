@@ -95,6 +95,11 @@ pub(in crate::server::game) trait Blocks {
     fn hampers(&mut self, _cell: [i32; 3]) -> Option<[f64; 3]> {
         None
     }
+
+    /// Whether somebody with their feet in `cell` can climb there.
+    fn is_climbed(&mut self, _cell: [i32; 3]) -> bool {
+        false
+    }
 }
 
 /// The boxes that reach into `room`. Who is in a block already at `start`, such as

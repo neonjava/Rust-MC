@@ -74,6 +74,7 @@ use wolves::Wolf;
 
 use super::Game;
 use super::block_sounds::Faller;
+use super::climbing::hops_on;
 use super::combat::SoundSource;
 use super::dying::Beast;
 use super::entity_files::{ChunkPos, Kept};
@@ -757,12 +758,19 @@ impl Game {
             if leaps {
                 way = [0.0; 2];
             }
+            if let Some(on) = hops_on(&mut animal.mind.hop, animal.on_ground) {
+                way = on;
+            }
             let heading = yaw_along(way);
             // A head follows where the body was.
             let body = animal.yaw;
             if let Some(yaw) = heading {
                 animal.yaw = turned(animal.yaw, yaw, BODY_TURN);
                 way = ahead(way, animal.yaw);
+                if animal.on_ground {
+                    let body = (animal.position, &mut animal.velocity);
+                    self.may_hop(&mut animal.mind.hop, body, way);
+                }
             }
             animal.mind.way = way;
             if leaps {

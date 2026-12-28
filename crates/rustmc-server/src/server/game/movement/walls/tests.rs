@@ -233,3 +233,26 @@ fn every_part_of_a_block_is_where_it_is_on_the_official_server() {
     }
     assert!(tried > 200 && wrong.is_empty(), "{tried} tried, {wrong:#?}");
 }
+
+#[test]
+fn an_open_door_leaves_room_for_narrow_mobs_only() {
+    /// How far from the middle of the passage a leaf stands.
+    const FREE: f64 = 0.5 - 3.0 / 16.0;
+    let tags = BlockTags::from_pairs(&[
+        ("minecraft:doors", &["minecraft:oak_door"]),
+        ("minecraft:trapdoors", &["minecraft:oak_trapdoor"]),
+    ]);
+    for leaf in [
+        "minecraft:oak_door[facing=north,half=lower,hinge=left,open=true]",
+        "minecraft:oak_door[facing=south,half=upper,hinge=right,open=true]",
+        "minecraft:oak_trapdoor[facing=east,half=bottom,open=true]",
+    ] {
+        let boxes = any_shape(leaf, &tags);
+        assert_eq!(boxes.len(), 1, "{leaf}");
+        let (from, to) = boxes[0].corners();
+        let gap = [0, 2].map(|axis| (from[axis] - 0.5).max(0.5 - to[axis]));
+        assert_eq!(gap[0].max(gap[1]), FREE, "{leaf}");
+    }
+    let gate = "minecraft:oak_fence_gate[facing=north,in_wall=false,open=true]";
+    assert!(any_shape(gate, &tags).is_empty());
+}

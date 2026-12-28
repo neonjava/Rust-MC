@@ -2,12 +2,12 @@
 //!
 //! Why: a cow that floats over a slab or a zombie that jumps a fence is seen at
 //! once, and a fast fall must not pass through a floor.
-//! Done: walls, steps, jumps, fences, slabs, thin floors, chickens, spiders and
-//! water.
+//! Done: walls, steps, jumps, fences, slabs, thin floors, chickens, spiders, ladders
+//! and water.
 //! Sources: the heights of the blocks (docs/provenance/explosions.md) and the
-//! step height (docs/provenance/movement-checks.md).
+//! step height (docs/provenance/movement-checks.md); climbing (docs/provenance/climbing.md).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::*;
 use crate::server::game::explosion::shapes::{Cuboid, cuboids};
@@ -25,7 +25,10 @@ const COW: Legs = Legs {
 };
 
 /// Named blocks over a floor of whole blocks below height 0.
-struct Scene(HashMap<[i32; 3], Vec<Cuboid>>);
+struct Scene {
+    boxes: HashMap<[i32; 3], Vec<Cuboid>>,
+    ladders: HashSet<[i32; 3]>,
+}
 
 impl Scene {
     fn of(blocks: &[([i32; 3], &str)]) -> Self {
@@ -35,12 +38,15 @@ impl Scene {
             assert!(!boxes.is_empty(), "{state}");
             boxes
         };
-        Self(
-            blocks
+        let is_ladder = |state: &str| state.starts_with("ladder");
+        let ladders = blocks.iter().filter(|(_, state)| is_ladder(state));
+        Self {
+            boxes: blocks
                 .iter()
                 .map(|(at, state)| (*at, shape(state)))
                 .collect(),
-        )
+            ladders: ladders.map(|(at, _)| *at).collect(),
+        }
     }
 }
 
@@ -49,7 +55,11 @@ impl Blocks for Scene {
         if cell[1] < 0 {
             take(&Cuboid::WHOLE);
         }
-        self.0.get(&cell).into_iter().flatten().for_each(take);
+        self.boxes.get(&cell).into_iter().flatten().for_each(take);
+    }
+
+    fn is_climbed(&mut self, cell: [i32; 3]) -> bool {
+        self.ladders.contains(&cell)
     }
 }
 
@@ -185,6 +195,42 @@ fn spiders_go_up_a_wall() {
     let mut up = at([0.5, 0.0, 0.5]);
     walk(&mut up, spider, [0.1, 0.0], 60, &wall);
     assert!(up.position[1] >= 5.0 || up.position[0] > 2.0, "{up:?}");
+}
+
+/// How high a mob comes in each tick against a wall that it climbs.
+const UP: f64 = 0.1176;
+
+#[test]
+fn spiders_are_as_fast_up_a_wall_as_on_the_official_server() {
+    let wall: Vec<_> = (0..9).map(|y| ([1, y, 0], "stone")).collect();
+    let spider = Legs {
+        climbs: true,
+        ..COW
+    };
+    let heights = walk(&mut at([0.55, 0.0, 0.5]), spider, [0.1, 0.0], 50, &wall);
+    let speeds = heights[10..].windows(2).map(|two| two[1] - two[0]);
+    assert!(speeds.into_iter().all(|speed| (speed - UP).abs() < 1e-9));
+}
+
+#[test]
+fn mobs_slide_down_a_ladder_and_climb_it_if_they_push_against_the_wall() {
+    const SLIDE: f64 = 0.15;
+    // The ladder hangs on the wall to the east.
+    let wall = (0..9).map(|y| ([1, y, 0], "stone"));
+    let ladder = (0..9).map(|y| ([0, y, 0], "ladder[facing=west]"));
+    let shaft: Vec<_> = wall.chain(ladder).collect();
+    let mut cow = at([0.3, 8.5, 0.5]);
+    let down = walk(&mut cow, COW, [0.0; 2], 40, &shaft);
+    let slides = down[2..].windows(2).map(|two| two[0] - two[1]);
+    assert!(slides.into_iter().all(|by| (by - SLIDE).abs() < 1e-9));
+
+    let mut cow = at([0.3, 0.0, 0.5]);
+    let up = walk(&mut cow, COW, [0.1, 0.0], 60, &shaft);
+    let climbs = up[10..].windows(2).map(|two| two[1] - two[0]);
+    assert!(
+        climbs.into_iter().all(|by| (by - UP).abs() < 1e-9),
+        "{up:?}"
+    );
 }
 
 /// What a body at `height` has around it in water with its surface at `top`.

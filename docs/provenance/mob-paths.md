@@ -43,6 +43,14 @@ slanted and straight steps: fox 54 of 54, wolf 49 of 49, pig 49 of 53, sheep 39 
   its speed attribute: 200 ticks a block for a cave spider with 0.3. 27 of 29 that pressed at a
   player for 101 to 215 ticks gave up after 197 to 224 ticks a block.
 
+## Open doors
+
+An open door leaves 13/16 of a block, and its leaf stops mobs. In corridors of one block with an open
+door half way, zombies, husks and skeletons came through; ten cows, pigs and sheep that walked up to
+it stood before it, whichever side it hung on and whichever way it faced (28 December 2026). RustMC
+does the same; there they stop a quarter of a block earlier. An open trapdoor stops mobs in the
+same way, an open fence gate does not.
+
 ## How spiders end a way
 
 76 spiders and cave spiders that hunted a player, on the official server (27 December 2026):

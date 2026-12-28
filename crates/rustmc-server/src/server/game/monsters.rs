@@ -87,6 +87,7 @@ use super::appearance::set_equipment_packet;
 use super::arrows::Shot;
 use super::attributes::Attribute;
 use super::block_sounds::Faller;
+use super::climbing::hops_on;
 use super::combat::{Difficulty, Push, SoundSource, damage_after_armor};
 use super::dying::{Beast, Cause, How, Who};
 use super::entity_files::{ChunkPos, Kept};
@@ -758,6 +759,9 @@ impl Game {
                 mob.wander_target = None;
                 mob.turn_round();
             }
+            if let Some(on) = hops_on(&mut mob.mind.hop, mob.on_ground) {
+                way = on;
+            }
             if !mob.mind.steers() {
                 // In a leap a spider runs on, but in the air its legs do little.
                 let part = match (mob.kind.climbs(), mob.on_ground) {
@@ -775,6 +779,10 @@ impl Game {
                 mob.yaw = turned(mob.yaw, yaw, BODY_TURN);
                 if faces.is_none() {
                     way = ahead(way, mob.yaw);
+                    if mob.on_ground {
+                        let body = (mob.position, &mut mob.velocity);
+                        self.may_hop(&mut mob.mind.hop, body, way);
+                    }
                 }
             }
             let (eyes, walks) = (mob.eyes(), heading.is_some() || mob.mind.leaps);

@@ -4,6 +4,9 @@
 
 - Animals come in herds with new land, each kind in its own biome, as on the official server: wolves, rabbits, foxes, goats and armadillos too. They no longer appear out of nothing beside a player every 10 seconds; land without animals gets a few new ones now and then. In older worlds, herds also come to land that nobody changed.
 - You see the same land around you as on the official server: a round area that reaches one chunk further than before, without the far corners. A new render distance counts at once; before, you had to join again.
+- Mobs slide down ladders and vines and are not hurt by the fall, and zombies climb out of a pit with a ladder, as on the official server. Spiders climb walls at the official speed; before, they were almost twice as fast.
+- Cows, pigs, sheep and other wide mobs no longer fit through an open door, and open trapdoors stop mobs.
+- A world from the official server keeps its time of day; before, it began in the morning.
 - Monsters show what they hold and wear, and it counts: armor softens blows, swords and shovels make theirs harder, and a helmet keeps the sun off until it wears out. Some new zombies hold an iron tool, and in dangerous times zombies and skeletons wear armor. They sometimes leave it when a player kills them.
 - Burning animals run to water up to 5 blocks away and save themselves, as on the official server; before, nearly all of them burned. Ocelots no longer run about after a blow or in a fire: they only keep away from people.
 - Experience orbs are saved with the world: what you lost by dying is still there after a restart, and orbs of a world from the official server appear. Fire, lava and cactus destroy them, lava makes them hop, and streams carry them.

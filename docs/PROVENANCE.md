@@ -87,6 +87,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Harmful blocks and fluids](provenance/harmful-blocks.md) | Lava, fire, drowning, suffocation, magma, cactus, campfires, powder snow and falls |
 | [Hunger, eating and experience](provenance/hunger-and-experience.md) | Survival hunger, healing and starving; Eating and drinking; Experience orbs and `Set Experience` |
 | [Animals and monsters](provenance/animals-and-monsters.md) | Cow animal behavior and protocol packets; Pig, sheep, and chicken packets and behavior; Hostile monsters, equipment, motion, and explosions |
+| [Climbing](provenance/climbing.md) | How mobs slide down ladders and vines, climb them, and come out of a pit |
 | [Mob paths](provenance/mob-paths.md) | How mobs get around walls, dangers and drops, and what each block costs them |
 | [How mobs behave](provenance/mob-behaviour.md) | How mobs walk, also on ice, soul sand and in webs, look, hunt, push, sound and stay with their young |
 | [Ranges of entities](provenance/entity-ranges.md) | From how far away players see mobs, items, arrows and other entities; How a new entity is shown |

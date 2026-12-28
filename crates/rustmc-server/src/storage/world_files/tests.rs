@@ -183,7 +183,7 @@ fn weather_round_trips_and_odd_values_are_harmless() {
 }
 
 #[test]
-fn a_vanilla_save_supplies_its_seed_and_age_and_its_level_dat_is_kept() {
+fn a_vanilla_save_supplies_its_seed_and_clocks_and_its_level_dat_is_kept() {
     let world = TempWorld::new();
     let files = WorldFiles::new(&world.0);
     let settings = compound(&[("data", compound(&[("seed", Tag::Long(2026))]))]);
@@ -201,12 +201,23 @@ fn a_vanilla_save_supplies_its_seed_and_age_and_its_level_dat_is_kept() {
     let level_dat = world.0.join("level.dat");
     write_gzip_nbt(&level_dat, &vanilla).expect("level");
     let before = std::fs::read(&level_dat).expect("read");
+    let day_time = || files.load_level().expect("load").expect("level").day_time;
+    let clocks = world.0.join("data/minecraft/world_clocks.dat");
+    let save_clock = |ticks| {
+        let clock = compound(&[("total_ticks", ticks)]);
+        let data = compound(&[("minecraft:overworld", clock)]);
+        write_gzip_nbt(&clocks, &compound(&[("data", data)])).expect("clocks");
+    };
+    assert_eq!(day_time(), 0, "no clocks");
+    save_clock(Tag::Long(-5));
+    assert_eq!(day_time(), 0, "no such time");
+    save_clock(Tag::Long(18_000));
     assert_eq!(
         files.load_level().expect("load"),
         Some(LevelData {
             seed: 2026,
             world_age: 777,
-            day_time: 0,
+            day_time: 18_000,
             spawn: Some([96, 145, -32]),
         })
     );

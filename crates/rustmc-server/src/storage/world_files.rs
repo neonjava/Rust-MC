@@ -12,9 +12,9 @@
 //! `players/data/<uuid>.dat` (gzip-compressed NBT). RustMC keeps its own
 //! level data and journal under `rustmc/`, so it never overwrites a vanilla
 //! save's `level.dat`. Opening a vanilla save reads its seed from
-//! `data/minecraft/world_gen_settings.dat` (`data.seed`) and its age from
-//! `level.dat` (`Data.Time`); its day clock is not read yet, so day time
-//! starts at 0 there.
+//! `data/minecraft/world_gen_settings.dat` (`data.seed`), its age from
+//! `level.dat` (`Data.Time`) and its time of day from
+//! `data/minecraft/world_clocks.dat` (`data."minecraft:overworld".total_ticks`).
 
 use crate::server::world::view::chunk_of_block;
 use std::collections::{BTreeMap, HashSet};
@@ -210,9 +210,23 @@ impl WorldFiles {
         Ok(Some(LevelData {
             seed,
             world_age,
-            day_time: 0,
+            day_time: self.vanilla_day_time()?,
             spawn: data.and_then(read_spawn),
         }))
+    }
+
+    /// The time of day in the Overworld of a vanilla save, or 0 if it has none.
+    fn vanilla_day_time(&self) -> Result<u64, StorageError> {
+        let clocks = read_gzip_nbt(&self.root.join("data/minecraft/world_clocks.dat"))?;
+        let ticks = clocks.as_ref().and_then(|file| {
+            file.get("data")?
+                .get("minecraft:overworld")?
+                .get("total_ticks")
+        });
+        Ok(match ticks {
+            Some(Tag::Long(ticks)) => u64::try_from(*ticks).unwrap_or(0),
+            _ => 0,
+        })
     }
 
     /// Reads one saved chunk; none if it was never saved.
