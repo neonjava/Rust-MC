@@ -112,6 +112,38 @@ fn rewriting_a_chunk_keeps_its_unmodelled_tags() {
 }
 
 #[test]
+fn a_chunk_whose_generation_only_began_counts_as_never_saved() {
+    let world = TempWorld::new();
+    let files = WorldFiles::new(&world.0);
+    let tables = tables();
+    let flat = Flat::resolve(&tables).expect("flat ground");
+    let column = flat.column(0, 0);
+    let path = files.region_path(0, 0);
+    for (status, is_there) in [
+        ("minecraft:structure_starts", false),
+        ("minecraft:initialize_light", false),
+        (STATUS_FULL, true),
+    ] {
+        files.save_columns([&column], &tables, 0, 0).expect("save");
+        let mut tags = files.stored_chunk_tags(&path, 0, 0).expect("tags");
+        tags.insert("Status".to_owned(), Tag::String(status.to_owned()));
+        tags.insert("structures".to_owned(), compound(&[]));
+        let mut nbt = Vec::new();
+        write_root(&Tag::Compound(tags), &mut nbt);
+        let stored = compress(&nbt).expect("compress");
+        save_chunks(&path, BTreeMap::from([((0, 0), stored)]), 0).expect("write");
+
+        let loaded = files.load_column(0, 0, &tables).expect("load");
+        assert_eq!(loaded.is_some(), is_there, "{status}");
+        // What was left of it does not get into the finished chunk either.
+        files.save_columns([&column], &tables, 0, 0).expect("save");
+        let tags = files.stored_chunk_tags(&path, 0, 0).expect("tags");
+        assert_eq!(tags.contains_key("structures"), is_there, "{status}");
+        assert!(files.load_column(0, 0, &tables).expect("load").is_some());
+    }
+}
+
+#[test]
 fn level_data_round_trips_and_a_missing_file_is_none() {
     let world = TempWorld::new();
     let files = WorldFiles::new(&world.0);

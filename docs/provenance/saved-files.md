@@ -2,6 +2,17 @@
 
 Part of the [sources](../PROVENANCE.md) of RustMC.
 
+## Unfinished chunks (28 December 2026)
+
+In a world that the official 26.3 server saved with players at one place, each region file at the
+edge held finished chunks and others whose generation had only begun. Of the 608 chunks of one
+file 256 had the `Status` `minecraft:full`; next to them lay one row each of
+`initialize_light`, `terrain` and `biomes`, and eight rows of `structure_starts`. Those of
+`structure_starts` have a palette of nothing but air.
+
+RustMC takes only chunks with the status `minecraft:full` from a save. It generates the others anew and keeps
+nothing of them when it saves the finished chunk.
+
 ## Anvil chunk storage (21 November 2026)
 
 The chunk codec in `crates/rustmc-server/src/storage/chunk.rs` follows facts

@@ -3,7 +3,7 @@
 //!
 //! Why: one place decides where every file lives and how it is written, so
 //! the game loop only says "load", "save" and "remember".
-//! Done: column load and save grouped by region; the seed, clocks and
+//! Done: load and save of finished columns, grouped by region; the seed, clocks and
 //! spawn in `level.dat`. Player files are in `players`.
 //! TODO: other dimensions.
 //!
@@ -26,7 +26,7 @@ use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 
-use super::chunk::{ChunkError, DATA_VERSION, decode, encode};
+use super::chunk::{ChunkError, DATA_VERSION, STATUS_FULL, decode, encode};
 use super::containers::{ContainerData, merge_block_entities, read_block_entities};
 use super::furnaces::{FurnaceData, merge_furnace_block_entities, read_furnace_block_entities};
 use super::nbt::{Tag, compound, parse_root, write_root};
@@ -223,17 +223,9 @@ impl WorldFiles {
         tables: &RegistryTables,
     ) -> Result<Option<LoadedChunk>, StorageError> {
         let path = self.region_path(chunk_x, chunk_z);
-        let side = REGION_SIDE as i32;
-        let bytes = read_chunk(
-            &path,
-            chunk_x.rem_euclid(side) as usize,
-            chunk_z.rem_euclid(side) as usize,
-        )
-        .map_err(|error| StorageError::Io(path.clone(), error))?;
-        let Some(bytes) = bytes else {
+        let Some(tag) = finished_chunk(&path, chunk_x, chunk_z)? else {
             return Ok(None);
         };
-        let tag = parse_root(&bytes).map_err(|_| StorageError::Malformed(path.clone(), "chunk"))?;
         // A chunk filed under another slot is damaged: serving it would key
         // it by its own coordinates and leave the requested one missing.
         let stored = (
@@ -306,17 +298,9 @@ impl WorldFiles {
         read: impl FnOnce(&Tag) -> BTreeMap<(i32, i32, i32), T>,
     ) -> Result<BTreeMap<(i32, i32, i32), T>, StorageError> {
         let path = self.region_path(chunk_x, chunk_z);
-        let side = REGION_SIDE as i32;
-        let bytes = read_chunk(
-            &path,
-            chunk_x.rem_euclid(side) as usize,
-            chunk_z.rem_euclid(side) as usize,
-        )
-        .map_err(|error| StorageError::Io(path.clone(), error))?;
-        let Some(bytes) = bytes else {
+        let Some(tag) = finished_chunk(&path, chunk_x, chunk_z)? else {
             return Ok(BTreeMap::new());
         };
-        let tag = parse_root(&bytes).map_err(|_| StorageError::Malformed(path, "chunk"))?;
         let mut found = read(&tag);
         found.retain(|pos, _| chunk_of_block(*pos) == (chunk_x, chunk_z));
         Ok(found)
@@ -396,19 +380,10 @@ impl WorldFiles {
         chunk_x: i32,
         chunk_z: i32,
     ) -> Result<BTreeMap<String, Tag>, StorageError> {
-        let side = REGION_SIDE as i32;
-        let bytes = read_chunk(
-            path,
-            chunk_x.rem_euclid(side) as usize,
-            chunk_z.rem_euclid(side) as usize,
-        )
-        .map_err(|error| StorageError::Io(path.to_path_buf(), error))?;
-        let Some(bytes) = bytes else {
-            return Ok(BTreeMap::new());
-        };
-        match parse_root(&bytes) {
-            Ok(Tag::Compound(tags)) => Ok(tags),
-            _ => Err(StorageError::Malformed(path.to_path_buf(), "chunk")),
+        match finished_chunk(path, chunk_x, chunk_z)? {
+            None => Ok(BTreeMap::new()),
+            Some(Tag::Compound(tags)) => Ok(tags),
+            Some(_) => Err(StorageError::Malformed(path.to_path_buf(), "chunk")),
         }
     }
 
@@ -544,6 +519,28 @@ fn read_spawn(data: &Tag) -> Option<[i32; 3]> {
 
 #[cfg(test)]
 mod tests;
+
+/// The chunk saved in a slot of the region file at `path`, or none if there is no finished one.
+///
+/// Around the finished chunks of a vanilla world lie some whose generation only began. They
+/// have no blocks yet, so they count as never saved and are generated like any other.
+fn finished_chunk(path: &Path, chunk_x: i32, chunk_z: i32) -> Result<Option<Tag>, StorageError> {
+    let side = REGION_SIDE as i32;
+    let bytes = read_chunk(
+        path,
+        chunk_x.rem_euclid(side) as usize,
+        chunk_z.rem_euclid(side) as usize,
+    )
+    .map_err(|error| StorageError::Io(path.to_path_buf(), error))?;
+    let Some(bytes) = bytes else {
+        return Ok(None);
+    };
+    let tag =
+        parse_root(&bytes).map_err(|_| StorageError::Malformed(path.to_path_buf(), "chunk"))?;
+    let status = tag.get("Status").and_then(Tag::as_str);
+    let is_finished = status.is_none_or(|status| status == STATUS_FULL);
+    Ok(is_finished.then_some(tag))
+}
 
 /// The chunk to write: the saved chunk's tags with RustMC's modelled ones
 /// replacing theirs. Block entities, ticks, structures and other tags RustMC
