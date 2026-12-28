@@ -30,6 +30,8 @@ const META_HEALTH: u8 = 9;
 const META_CREEPER_SWELL: u8 = 16;
 /// Whether a creeper is charged, which gives it a blue glow.
 const META_CREEPER_CHARGED: u8 = 17;
+/// Whether somebody lit it.
+const META_CREEPER_LIT: u8 = 18;
 /// Whether a zombie is young, a skeleton becomes a stray, or a bogged was
 /// sheared.
 const META_YOUNG: u8 = 16;
@@ -101,6 +103,7 @@ pub(super) fn monster_metadata_packet(mob: &Monster) -> Packet {
     };
     for (place, is_set) in [
         (META_CREEPER_CHARGED, mob.is_charged),
+        (META_CREEPER_LIT, mob.is_lit),
         (META_YOUNG, mob.is_young),
         (META_SHEARED, mob.is_sheared),
     ] {

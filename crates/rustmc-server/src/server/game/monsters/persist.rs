@@ -3,8 +3,7 @@
 //! Why: a monster that was near a player must not vanish because the server
 //! restarted, or a world would be safer after a restart.
 //! Done: what each kind adds to the tags all mobs have.
-//! TODO: the fuse of a creeper about to explode starts again; what monsters wear
-//! is kept but not shown.
+//! TODO: what monsters wear is kept but not shown.
 //!
 //! Sources: the files the official 26.3 server wrote (docs/provenance/saved-files.md).
 
@@ -18,6 +17,8 @@ use crate::storage::nbt::{Tag, compound};
 const EQUIPMENT: &str = "equipment";
 /// Whether a creeper is charged.
 pub(super) const POWERED: &str = "powered";
+/// Whether somebody lit it.
+pub(super) const LIT: &str = "ignited";
 /// Whether a zombie is young, and whether a bogged lost its mushrooms.
 pub(super) const YOUNG: &str = "IsBaby";
 pub(super) const SHEARED: &str = "sheared";
@@ -64,6 +65,9 @@ impl Monster {
         mob.other.extend(self.other.clone());
         if self.is_charged {
             mob.other.insert(POWERED.to_owned(), Tag::Byte(1));
+        }
+        if self.is_lit {
+            mob.other.insert(LIT.to_owned(), Tag::Byte(1));
         }
         if self.is_sheared {
             mob.other.insert(SHEARED.to_owned(), Tag::Byte(1));

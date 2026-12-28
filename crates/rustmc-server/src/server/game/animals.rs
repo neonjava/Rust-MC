@@ -1032,7 +1032,7 @@ impl Game {
         }
     }
 
-    fn consume_player_slot(&mut self, id: ConnectionId, slot: u8) {
+    pub(super) fn consume_player_slot(&mut self, id: ConnectionId, slot: u8) {
         if let Some(player) = self.players.get_mut(&id) {
             let before = player.slots();
             let _ = player.inventory.consume(slot, 1);

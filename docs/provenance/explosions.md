@@ -70,5 +70,16 @@ moved on by then, and one cow very close to the middle.
   5.6 destroys them. A nether star is pushed but keeps its 5.
 - **Loot.** Animals and monsters that an explosion kills drop loot, but no
   experience.
+- **What hangs on blocks.** Six creepers blew up beside each of torches on the ground and on
+  walls, rails, carpets, pressure plates, snow, ladders, hanging lanterns, doors, sand, grass
+  and wall signs, on both servers (28 December 2026). Nothing was left without a hold, and the
+  items on the ground were as many within chance, for example 72 and 68 rails.
+- **Order.** `Explode` comes before the creeper is removed.
+- **Lit creepers.** Flint and steel or a fire charge makes `Set Entity Data` index 18 true. The
+  creeper hisses in the same tick, stands still and explodes 30 ticks later. In every tick
+  without a target that is near, index 16 is sent as -1, although it swells. Others hear
+  `item.flintandsteel.use` or `item.firecharge.use` as a sound of the creeper; who lit it does
+  not, as their client plays it. The tool wears by 1, a charge is used up. The files have it as
+  `ignited`.
 - **Eyes.** The direction of the push gave the height of the eyes of each kind,
   also of young animals: 1.3 for a cow and 0.69 for a calf.

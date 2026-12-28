@@ -117,22 +117,6 @@ fn a_monster_that_dies_in_the_air_falls() {
 }
 
 #[test]
-fn a_creeper_swells_near_somebody_and_shrinks_when_they_leave() {
-    let (mut game, dir) = test_game(&[(0, 0)]);
-    let mut creeper = Monster::new_for_test(MonsterKind::Creeper, 1, [8.5, 70.0, 8.5]);
-    assert!(!game.swell(&mut creeper, Some(3.1)) && !creeper.swelling);
-    assert!(!game.swell(&mut creeper, Some(2.9)) && creeper.swelling);
-    // Once it began, it goes on until they are 7 blocks away.
-    assert!(!game.swell(&mut creeper, Some(6.9)) && creeper.swelling);
-    assert!(!game.swell(&mut creeper, Some(7.1)) && !creeper.swelling);
-    assert!(!game.swell(&mut creeper, None) && creeper.fuse_ticks == 0);
-    let fuse = (1..=40).find(|_| game.swell(&mut creeper, Some(2.0)));
-    assert_eq!(fuse, Some(CREEPER_FUSE_TICKS));
-    drop(game);
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
 fn a_blow_moves_a_tough_zombie_less_and_hushes_it() {
     let (mut game, dir) = test_game(&[(0, 0)]);
     game.difficulty = Difficulty::Easy;

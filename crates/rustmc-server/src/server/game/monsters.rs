@@ -35,6 +35,7 @@ mod carrying;
 mod despawn;
 mod enderman;
 mod flying;
+mod fuse;
 mod hopping;
 mod hunt;
 mod infesting;
@@ -60,6 +61,7 @@ use afflict::effect_of_hit;
 pub(super) use afflict::fullness_of_moon;
 use enderman::Ender;
 use flying::{Flyer, SWOOP_SOUND, SWOOP_VOLUME};
+use fuse::Fuse;
 use hopping::Hopper;
 use hunt::Hunt;
 use infesting::{ENTITY_EVENT_POOF, Vermin};
@@ -126,9 +128,6 @@ const LEGS_IN_AIR: f64 = 0.3;
 
 /// Who is struck, by which mob, from where, of which kind, and how hard.
 type MeleeHit = (Foe, i32, [f64; 3], MonsterKind, f32);
-const CREEPER_FUSE_TICKS: u32 = 30;
-const CREEPER_IGNITE_RANGE: f64 = 3.0;
-const CREEPER_CANCEL_RANGE: f64 = 7.0;
 const HISS_PITCH: f32 = 0.5;
 /// Ticks a monster is silent at least between two calls.
 const SILENCE: u32 = 80;
@@ -249,6 +248,7 @@ impl Game {
             bow_ticks: None,
             bow_changed: false,
             fuse_ticks: 0,
+            is_lit: kind == MonsterKind::Creeper && is_set(persist::LIT),
             is_charged: is_set(persist::POWERED),
             is_sheared: kind == MonsterKind::Bogged && is_set(persist::SHEARED),
             is_young: kind.has_young() && is_set(persist::YOUNG),
@@ -569,14 +569,17 @@ impl Game {
                 EASY_DROP
             };
             let hunts = prey.is_some();
-            let flight = self.flee_from(&mut mob, [&cats, &wolves, &armadillos]);
+            let flight = self
+                .flee_from(&mut mob, [&cats, &wolves, &armadillos])
+                .filter(|_| !mob.is_lit);
             if mob.kind.family() == Family::Creeper && flight.is_none() {
-                if self.swell(&mut mob, prey.as_ref().map(|prey| prey.distance)) {
+                let fuse = mob.swell(prey.as_ref().map(|prey| prey.distance));
+                if fuse == Fuse::Over {
                     self.entity_work.note_gone(eid, &mut mob);
                     explosions.push(mob);
                     continue; // creeper consumed by explosion
                 }
-                if mob.swell_changed && mob.swelling {
+                if fuse == Fuse::Starts {
                     let hiss = "minecraft:entity.creeper.primed";
                     sounds.push((mob.position, hiss, 1.0, HISS_PITCH));
                 }
@@ -588,7 +591,7 @@ impl Game {
             if let Some(prey) = &prey
                 && let Some(how) = manner
                 && !mob.is_frozen()
-                && !mob.swelling
+                && !mob.is_about_to_explode()
             {
                 let cannot_go = !mob.plans_ways() && !self.is_fluid_at(mob.position);
                 mob.hunt.presses &= mob.reaches(prey.feet);
@@ -605,7 +608,7 @@ impl Game {
             let is_new = mob.mind.pursuit.is_new();
             let prey = prey.filter(|_| {
                 let waits = turn == Turn::Rests && (is_new || !clings);
-                !waits && !mob.swelling
+                !waits && !mob.is_about_to_explode()
             });
             let mut way = [0.0; 2];
             // Whom it strikes if it reaches them after its step, and where they are.
@@ -721,7 +724,8 @@ impl Game {
                             mob.wander_target = None;
                         }
                     }
-                } else if mob.swelling || hunts && mob.kind == MonsterKind::Silverfish {
+                } else if mob.is_about_to_explode() || hunts && mob.kind == MonsterKind::Silverfish
+                {
                     // It stays where it is.
                 } else if !hunts && self.hide(&mut mob) {
                     to_remove.push(eid);
@@ -816,8 +820,8 @@ impl Game {
             }
         }
         for creeper in explosions {
-            self.remove_monster_for_viewers(creeper.entity_id);
             self.detonate_creeper(&creeper);
+            self.remove_monster_for_viewers(creeper.entity_id);
         }
         for (pos, sound, vol, pitch) in sounds {
             self.play_monster_sound(pos, sound, vol, pitch);
@@ -827,29 +831,6 @@ impl Game {
         }
 
         self.track_monsters(Pass::AfterSteps);
-    }
-
-    /// Lets a creeper swell with a player `away` from it, or shrink again. Returns whether
-    /// it explodes.
-    fn swell(&mut self, mob: &mut Monster, away: Option<f64>) -> bool {
-        let swells = away.is_some_and(|away| {
-            let within = if mob.swelling {
-                CREEPER_CANCEL_RANGE
-            } else {
-                CREEPER_IGNITE_RANGE
-            };
-            away <= within
-        });
-        if swells != mob.swelling {
-            (mob.swelling, mob.swell_changed, mob.meta_dirty) = (swells, true, true);
-            mob.wander_target = None;
-        }
-        if !swells {
-            mob.fuse_ticks = mob.fuse_ticks.saturating_sub(1);
-            return false;
-        }
-        mob.fuse_ticks += 1;
-        mob.fuse_ticks >= CREEPER_FUSE_TICKS
     }
 
     /// Puts a monster that was `before` its step into the world again.

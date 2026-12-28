@@ -18,6 +18,7 @@ use crate::server::game::growing::changed;
 use crate::server::game::ticks::NEIGHBORS;
 use crate::server::game::use_block::block_centre;
 use crate::server::placement::Face;
+use crate::vanilla::random::RandomSource;
 
 /// Lava has this many turns in one random tick: one as a block, one as a fluid.
 const LAVA_TURNS: u32 = 2;
@@ -27,6 +28,20 @@ const LAVA_STEPS: u32 = 3;
 /// Both items sound a little lower or higher each time: the lowest pitch, and
 /// how much more it may be.
 const PITCH: (f32, f32) = (0.8, 0.4);
+
+/// What is heard of a fire charge or of flint and steel.
+pub(in crate::server::game) fn sound_of_lighter(is_charge: bool) -> &'static str {
+    if is_charge {
+        "minecraft:item.firecharge.use"
+    } else {
+        "minecraft:item.flintandsteel.use"
+    }
+}
+
+/// How high that is.
+pub(in crate::server::game) fn spark_pitch(random: &mut RandomSource) -> f32 {
+    PITCH.0 + PITCH.1 * random.next_float()
+}
 
 impl Game {
     /// The random tick of the lava at `pos`.
@@ -129,12 +144,10 @@ impl Game {
         };
         if done {
             // The user's own client plays flint and steel, but not the charge.
-            let (sound, but) = if item == "minecraft:fire_charge" {
-                ("minecraft:item.firecharge.use", None)
-            } else {
-                ("minecraft:item.flintandsteel.use", Some(id))
-            };
-            let pitch = PITCH.0 + PITCH.1 * self.random.next_float();
+            let is_charge = item == "minecraft:fire_charge";
+            let sound = sound_of_lighter(is_charge);
+            let but = (!is_charge).then_some(id);
+            let pitch = spark_pitch(&mut self.random);
             self.play_sound_at(sound, block_centre(at), 1.0, pitch, but);
         }
         done

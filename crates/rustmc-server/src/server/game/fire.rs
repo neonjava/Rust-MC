@@ -32,6 +32,7 @@ use crate::server::placement::Face;
 use crate::server::placement::surfaces::{Grip, holds};
 
 pub(super) use blocks::BurningTable;
+pub(super) use lighting::{sound_of_lighter, spark_pitch};
 
 type Pos = (i32, i32, i32);
 

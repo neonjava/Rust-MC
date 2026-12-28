@@ -36,14 +36,15 @@ impl Game {
         let reaches =
             |mob: &Monster| mob.distance_sq_to_eye(eye) <= INTERACT_REACH * INTERACT_REACH;
         let is_near = self.monsters.get(&on).is_some_and(reaches);
-        if holds_shears && is_near && self.shear(on) {
+        let wears = holds_shears && is_near && self.shear(on);
+        if wears || is_near && self.light_creeper(id, slot, on) {
             let hand = if slot == OFF_HAND_SLOT {
                 Hand::Off
             } else {
                 Hand::Main
             };
             self.show_mob_use(id, hand, false);
-            if !is_creative {
+            if wears && !is_creative {
                 self.wear_item(id, slot, 1);
             }
         }

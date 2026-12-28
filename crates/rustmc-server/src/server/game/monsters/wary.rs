@@ -24,6 +24,9 @@ const HURRY: f64 = 1.2;
 impl Monster {
     /// Lets a creeper that lost its target stop to hiss.
     pub(super) fn calm_down(&mut self) {
+        if self.is_lit {
+            return;
+        }
         if self.swelling {
             self.swelling = false;
             self.swell_changed = true;

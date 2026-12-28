@@ -8,8 +8,8 @@
 //! drop in as many as the power is; both halves of doors, beds and tall
 //! plants; drops gathered into few stacks; bodies hurt and pushed (`blast`),
 //! shielded by the shapes of blocks (`shapes`).
-//! TODO: blocks that fall off when what holds them is gone,
-//! such as torches; TNT and explosions that leave fire.
+//! What hung on them falls off (`blocks`).
+//! TODO: TNT and explosions that leave fire.
 //!
 //! Sources: minecraft.wiki `Explosion` (the rays); blast resistances, drops
 //! and packets measured on the official 26.3 server
