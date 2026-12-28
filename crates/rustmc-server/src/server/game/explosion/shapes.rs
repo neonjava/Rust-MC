@@ -3,13 +3,14 @@
 //! Why: a fence or an open door shields less than a wall, and a cell is not
 //! simply open or closed.
 //! Done: slabs, stairs, fences, walls, panes, bars, doors, trapdoors, gates and
-//! ladders as they are; a few narrow blocks; any other block over its whole
-//! width up to the height it has at rest.
-//! TODO: the exact shape of rarer narrow blocks, such as flower pots, candles,
-//! chains and extended pistons, which shield a little too much.
+//! ladders as they are; narrow blocks and those of several parts (`parts`); any
+//! other block over its whole width up to the height it has at rest.
 //!
 //! Sources: `shielded.txt`, recorded on the official 26.3 server
-//! (docs/provenance/explosions.md).
+//! (docs/provenance/explosions.md), and players that felt their way around every
+//! block (docs/provenance/movement-checks.md).
+
+mod parts;
 
 use std::collections::HashMap;
 
@@ -30,8 +31,6 @@ const PARTS: f64 = 16.0;
 const THIN: f64 = 3.0;
 /// How high fences, walls and gates keep bodies from passing, in parts.
 const TALL: f64 = 24.0;
-/// Blocks that stay a part from the sides of their cell.
-const NARROW: [&str; 4] = ["chest", "trapped_chest", "ender_chest", "cactus"];
 
 impl Cuboid {
     /// A whole cell.
@@ -156,8 +155,6 @@ pub(in crate::server::game) fn cuboids(key: &str, tags: &BlockTags) -> Vec<Cuboi
         vec![turned]
     } else if name == "flower_pot" || name.starts_with("potted_") {
         vec![Cuboid::new([5.0, 0.0, 5.0], [11.0, 6.0, 11.0])]
-    } else if name == "pitcher_crop" {
-        vec![Cuboid::new([5.0, 0.0, 5.0], [11.0, 3.0, 11.0])]
     } else if name.ends_with("_wall_hanging_sign") {
         // The beam it hangs from.
         vec![Cuboid::new([0.0, 14.0, 6.0], [PARTS, PARTS, 10.0]).turned(facing)]
@@ -170,12 +167,14 @@ pub(in crate::server::game) fn cuboids(key: &str, tags: &BlockTags) -> Vec<Cuboi
             Cuboid::new([5.0, floor, 5.0], [11.0, floor + 7.0, 11.0]),
             Cuboid::new([6.0, floor + 7.0, 6.0], [10.0, floor + 9.0, 10.0]),
         ]
+    } else if let Some(boxes) = parts::parts(name, properties) {
+        boxes
     } else {
         let Some(height) = resting_height(key, tags) else {
             return Vec::new();
         };
-        let narrow = NARROW.contains(&name) || is("copper_chests");
-        let inset = if narrow { 1.0 } else { 0.0 };
+        // A cactus stays a part from the sides of its cell.
+        let inset = if name == "cactus" { 1.0 } else { 0.0 };
         let far = PARTS - inset;
         vec![Cuboid::new([inset, 0.0, inset], [far, height * PARTS, far])]
     }

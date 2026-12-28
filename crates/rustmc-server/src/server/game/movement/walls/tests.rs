@@ -20,6 +20,19 @@ fn tags() -> BlockTags {
         ("minecraft:stairs", &["minecraft:oak_stairs"]),
         ("minecraft:fences", &["minecraft:oak_fence"]),
         ("minecraft:doors", &["minecraft:oak_door"]),
+        (
+            "minecraft:campfires",
+            &["minecraft:campfire", "minecraft:soul_campfire"],
+        ),
+        ("minecraft:wool_carpets", &["minecraft:white_carpet"]),
+        (
+            "minecraft:lanterns",
+            &[
+                "minecraft:lantern",
+                "minecraft:soul_lantern",
+                "minecraft:copper_lantern",
+            ],
+        ),
     ])
 }
 
@@ -186,4 +199,37 @@ fn a_long_move_looks_only_along_its_way() {
         &mut scene
     ));
     assert!(scene.looked_at < 400, "{} cells", scene.looked_at);
+}
+
+/// Players in Creative on the official server went to the same places around each block.
+#[test]
+fn every_part_of_a_block_is_where_it_is_on_the_official_server() {
+    const BLOCK: [i32; 3] = [4, 10, 4];
+    let mut places: Vec<[f64; 3]> = Vec::new();
+    let mut wrong = Vec::new();
+    let mut tried = 0;
+    let lines = include_str!("around.txt").lines();
+    for line in lines.filter(|line| !line.starts_with('#')) {
+        let (name, rest) = line.split_once(' ').expect("two parts");
+        if name == "places" {
+            let place = |text: &str| {
+                let parts: Vec<f64> = text.split(',').map(|part| part.parse().unwrap()).collect();
+                <[f64; 3]>::try_from(parts).expect("three numbers")
+            };
+            places = rest.split(' ').map(place).collect();
+            continue;
+        }
+        let state = format!("minecraft:{name}");
+        let from = [4.5, 12.2, 4.5];
+        let answers = places.iter().zip(rest.chars()).map(|(place, answer)| {
+            let by = std::array::from_fn(|axis| f64::from(BLOCK[axis]) + place[axis] - from[axis]);
+            undone(&[(BLOCK, &state)], from, by, true) == (answer == 'X')
+        });
+        let missed = answers.filter(|is_right| !is_right).count();
+        tried += 1;
+        if missed > 0 {
+            wrong.push(format!("{name}: {missed}"));
+        }
+    }
+    assert!(tried > 200 && wrong.is_empty(), "{tried} tried, {wrong:#?}");
 }

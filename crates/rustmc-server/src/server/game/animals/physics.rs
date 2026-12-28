@@ -22,8 +22,7 @@ pub fn is_passable_block(state_name: &str) -> bool {
     }
     if short == "pitcher_crop" {
         // Its bulb stands in the way.
-        // TODO: measure the older ones.
-        return !has_prop(props, "age", "0");
+        return has_prop(props, "half", "upper");
     }
     if short.ends_with("_fence_gate") || short.ends_with("_door") || short.ends_with("_trapdoor") {
         return has_prop(props, "open", "true");

@@ -51,6 +51,20 @@ for a minute. No move on the course was undone. One was undone after a teleport
 to a place that was not generated yet: the client falls for one tick there, and
 was put back where it should be.
 
+## Shapes of blocks
+
+Measured on 28 December 2026. 1,576 block states, one of each look, stood alone in the air. Players
+in Creative tried to end a move beside, below, above and in each of them, and we noted which moves
+were undone. First they searched for the outline of each block, to a sixteenth of a block. Then
+they went to the same 40 places around each block, and to 100 around those that have several parts,
+such as beds, bells, cauldrons and anvils, on both servers.
+
+- Of 72,220 answers all but 259 are the same, those for bamboo, dripstone and sulfur spikes, which stand
+  a little aside by a rule of their place.
+- Open doors and trapdoors still stop a player at the side where they stand.
+- The bulb of a pitcher crop reaches a part into the farmland and stops a player at every age.
+- `server/game/movement/walls/around.txt` has the answers of the official server for 211 states.
+
 ## What others are told of
 
 Measured on 27 December 2026 with two players: one moved, the other noted every packet.
@@ -73,10 +87,8 @@ Measured on 27 December 2026 with two players: one moved, the other noted every 
 
 ## Not the same
 
-- Only blocks whose shape is known exactly stop a player: whole blocks, stairs,
-  slabs, fences, walls, panes, bars, gates, doors and trapdoors. Chests, beds,
-  pots and other blocks with a shape of their own are open for now, so that
-  nobody is sent back by mistake.
+- Bamboo, dripstone, sulfur spikes, scaffolding, powder snow and moving blocks do not stop a
+  player. Their shape depends on their place, on who meets them or on time.
 - The server takes the smaller body where the client may have changed it
   already, and a swimming one in water.
 - There is no levitation in RustMC yet, and no `allow-flight` setting.

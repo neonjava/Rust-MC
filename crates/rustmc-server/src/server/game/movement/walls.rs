@@ -4,11 +4,10 @@
 //! moves the blocks allow.
 //! Done: the two checks of the official server. A player may not end a move in
 //! a block they were not in before, nor beyond one that stops them on the way,
-//! for whole blocks, stairs, slabs, fences, walls, panes, doors, trapdoors and
-//! gates.
-//! TODO: blocks with a shape of their own (chests, pots, candles, beds and so
-//! on) are open here until each shape is measured: a box that is too big would
-//! hold back players who did nothing wrong. Falling through a floor or a
+//! for every block whose shape is known exactly.
+//! TODO: bamboo, dripstone, sulfur spikes, scaffolding, powder snow and moving
+//! blocks are open here, as their shape depends on more than their state: a box
+//! that is too big would hold back players who did nothing wrong. Falling through a floor or a
 //! ceiling to a free place is allowed, as on the official server.
 //!
 //! Sources: moves sent to the official 26.3 server
@@ -20,7 +19,6 @@ use super::super::animals::physics::is_passable_block;
 use super::super::explosion::shapes::{Cuboid, cuboids};
 use super::super::falling::split_state;
 use super::room::{Blocks, Room, walls_in};
-use crate::server::placement::double::is_full_block;
 use crate::server::placement::surfaces::is_air;
 use crate::vanilla::feature::BlockTags;
 
@@ -29,16 +27,14 @@ const HALF_WIDTH: f64 = super::super::blocks::PLAYER_WIDTH / 2.0;
 pub(in crate::server::game) const STEP: f64 = 0.6;
 /// How far from the place the server expects a move may end, sideways.
 const DRIFT: f64 = 0.25;
-/// Kinds of blocks whose shape is known exactly, besides whole blocks.
-const KNOWN: [&str; 8] = [
-    "stairs",
-    "slabs",
-    "fences",
-    "walls",
-    "bars",
-    "fence_gates",
-    "trapdoors",
-    "doors",
+/// Blocks whose shape depends on their place, on who meets them, or on time.
+const UNSURE: [&str; 6] = [
+    "bamboo",
+    "pointed_dripstone",
+    "sulfur_spike",
+    "scaffolding",
+    "powder_snow",
+    "moving_piston",
 ];
 
 /// The boxes blocks stop a body with, by block-state id. They cannot change while
@@ -96,15 +92,13 @@ fn any_shape(state: &str, tags: &BlockTags) -> Vec<Cuboid> {
 /// The boxes of a block whose shape is known exactly; none for any other.
 fn known_shape(state: &str, tags: &BlockTags) -> Vec<Cuboid> {
     let (base, _) = split_state(state);
-    let known = is_full_block(state, tags)
-        || base.ends_with("glass_pane")
-        || KNOWN
-            .iter()
-            .any(|tag| tags.contains(&format!("minecraft:{tag}"), base));
-    if known && !is_passable_block(state) {
-        cuboids(state, tags)
-    } else {
+    let name = base.strip_prefix("minecraft:").unwrap_or(base);
+    // Open doors and trapdoors still stand along a side.
+    let is_open = is_passable_block(state) && !name.ends_with("door");
+    if UNSURE.contains(&name) || is_open {
         Vec::new()
+    } else {
+        cuboids(state, tags)
     }
 }
 
