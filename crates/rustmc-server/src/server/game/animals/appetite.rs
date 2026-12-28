@@ -41,7 +41,7 @@ impl AnimalKind {
     /// Goats and armadillos take a while to notice food and to see where it goes.
     fn ease(self) -> Option<Ease> {
         let (starts, stops, ends, leeway, is_slow) = match self {
-            Self::Goat => (2.6, 2.5, 0, 3.0, true),
+            Self::Goat => (2.6, 2.5, 0, 2.5, true),
             Self::Armadillo => (2.0, 2.0, 2, 2.5, false),
             _ => return None,
         };

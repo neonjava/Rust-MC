@@ -585,6 +585,7 @@ impl Game {
 
             self.shed(&mut animal);
 
+            let is_awake = animal.mind.is_awake();
             // The first of these that applies: flee, find a partner, follow
             // food, stay with the grown, eat grass, wander.
             let mut goal: Option<([f64; 3], Doing)> = None;
@@ -662,7 +663,8 @@ impl Game {
                 }
             } else if let Some((holder, comes)) = {
                 let who = (eid, animal.kind, animal.position);
-                let food = closest_food_holder(who.1, who.2, &holders, TEMPT_RANGE);
+                let food = closest_food_holder(who.1, who.2, &holders, TEMPT_RANGE)
+                    .filter(|_| is_awake || !animal.kind.turns_to_food());
                 let tick = self.tick;
                 animal.appetite.minds(who, food, tick, &mut self.random)
             } {
@@ -694,7 +696,7 @@ impl Game {
                     goal = Some((level(animal.position, place), Doing::Strolls));
                     aim = animal.kind.stroll();
                 }
-            } else if animal.on_ground || self.is_fluid_at(animal.position) {
+            } else if is_awake && (animal.on_ground || self.is_fluid_at(animal.position)) {
                 let rhythm = animal.kind.rhythm();
                 let idle = &mut animal.mind.idle;
                 animal.wander_target = idle.wander_off(animal.position, rhythm, &mut self.random);

@@ -47,6 +47,8 @@ pub(super) struct Mind {
     pub look: Look,
     pub voice: Voice,
     pub idle: Idle,
+    /// For how many ticks it has been in the world, up to when it does something.
+    pub woke: u32,
     /// What viewers were last told; `None` before the first of them.
     pub told: Option<Told>,
     /// It was hit or leapt: viewers are told at once.
@@ -64,6 +66,16 @@ pub(super) struct Mind {
 }
 
 impl Mind {
+    /// Ticks in which a new mob does nothing yet.
+    const WAKES: u32 = 4;
+
+    /// One tick; whether it is long enough in the world to do something.
+    pub fn is_awake(&mut self) -> bool {
+        let is_awake = self.woke >= Self::WAKES;
+        self.woke += u32::from(!is_awake);
+        is_awake
+    }
+
     /// Whether its feet do what it wants: not in a leap, nor in the tick after it landed, in
     /// which it can only bite.
     pub fn steers(&mut self) -> bool {

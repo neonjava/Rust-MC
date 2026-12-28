@@ -18,8 +18,9 @@ pub(in crate::server::game) enum Rhythm {
     Seldom(u32),
     /// It makes up its mind when it stops and after each rest.
     Restless {
-        /// Of a hundred times, how often it sets off at once when it stops, and after a
-        /// rest.
+        /// Of a hundred times, how often it sets off the first time it makes up its mind.
+        first: u32,
+        /// The same when it stops, and after a rest.
         again: [u32; 2],
         /// How long a rest is at least and at most, in ticks.
         rest: [u32; 2],
@@ -27,7 +28,9 @@ pub(in crate::server::game) enum Rhythm {
     /// It makes up its mind once in a while, whether it stands or walks, and sets off if
     /// it stands then.
     Steady {
-        /// Of a hundred times, how often it sets off.
+        /// Of a hundred times, how often it sets off the first time.
+        first: u32,
+        /// The same later on.
         again: u32,
         /// How long it takes from one time to the next, in ticks.
         rest: [u32; 2],
@@ -39,14 +42,11 @@ impl Rhythm {
     pub const USUAL: Self = Self::Seldom(120);
 }
 
-/// Ticks a restless mob stands before it makes up its mind for the first time.
-const HALTS: u32 = 2;
-
 /// What an idle mob knows of its last walk.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(in crate::server::game) struct Idle {
-    /// Ticks for which it has stood after a walk.
-    halted: u32,
+    /// Whether it ever made up its mind.
+    has_begun: bool,
     /// Ticks until it makes up its mind again, unless it just stopped.
     rests: Option<u32>,
 }
@@ -54,25 +54,26 @@ pub(in crate::server::game) struct Idle {
 impl Idle {
     /// Whether it sets off in this tick.
     fn sets_off(&mut self, rhythm: Rhythm, random: &mut RandomSource) -> bool {
-        let (again, rest) = match rhythm {
+        let chance = |first, later| if self.has_begun { later } else { first };
+        let (chance, rest) = match rhythm {
             Rhythm::Seldom(ticks) => return random.next_int_bounded(ticks) == 0,
-            Rhythm::Steady { again, rest } => {
+            Rhythm::Steady { first, again, rest } => {
+                let chance = chance(first, again);
                 let is_time = self.is_time(rest, random);
-                return is_time && random.next_int_bounded(100) < again;
+                return is_time && random.next_int_bounded(100) < chance;
             }
-            Rhythm::Restless { again, rest } => (again, rest),
+            Rhythm::Restless { first, again, rest } => {
+                let later = again[usize::from(self.rests.is_some())];
+                (chance(first, later), rest)
+            }
         };
         if let Some(left) = self.rests.filter(|left| *left > 0) {
             self.rests = Some(left - 1);
             return false;
         }
-        if self.halted < HALTS {
-            self.halted += 1;
-            return false;
-        }
-        let chance = again[usize::from(self.rests.is_some())];
+        self.has_begun = true;
         if random.next_int_bounded(100) < chance {
-            *self = Self::default();
+            self.rests = None;
             return true;
         }
         self.rests = Some(between(rest, random));
@@ -81,6 +82,7 @@ impl Idle {
 
     /// One tick; whether it is time to make up its mind.
     fn is_time(&mut self, rest: [u32; 2], random: &mut RandomSource) -> bool {
+        self.has_begun = true;
         let left = self.rests.unwrap_or(0);
         self.rests = Some(match left {
             0 => between(rest, random),
@@ -163,6 +165,7 @@ mod tests {
     fn the_time_of_a_steady_mob_runs_on_while_it_is_busy() {
         let mut random = RandomSource::from_world_seed(9);
         let rhythm = Rhythm::Steady {
+            first: 100,
             again: 100,
             rest: [30, 60],
         };
@@ -189,6 +192,7 @@ mod tests {
     fn a_restless_mob_often_walks_on_at_once() {
         let mut random = RandomSource::from_world_seed(9);
         let rhythm = Rhythm::Restless {
+            first: 0,
             again: [50, 60],
             rest: [30, 60],
         };
@@ -202,8 +206,9 @@ mod tests {
                 ticks
             })
             .collect();
-        let at_once = pauses.iter().filter(|ticks| **ticks == HALTS).count();
+        assert!(pauses[0] > 30, "never the first time");
+        let at_once = pauses.iter().filter(|ticks| **ticks == 0).count();
         assert!((900..1_100).contains(&at_once), "{at_once}");
-        assert!(pauses.iter().all(|ticks| *ticks == HALTS || *ticks > 30));
+        assert!(pauses.iter().all(|ticks| *ticks == 0 || *ticks > 30));
     }
 }

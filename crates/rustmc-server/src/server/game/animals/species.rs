@@ -372,10 +372,12 @@ impl AnimalKind {
     pub(super) fn rhythm(self) -> Rhythm {
         match self {
             Self::Goat => Rhythm::Steady {
+                first: 44,
                 again: 65,
                 rest: [30, 60],
             },
             Self::Armadillo => Rhythm::Restless {
+                first: 36,
                 again: [52, 65],
                 rest: [30, 60],
             },

@@ -35,9 +35,12 @@ seconds at midnight on both servers (25 December 2026).
 - A mob that stands sets off in one of about 120 ticks: from 99 to 148 for 19 kinds with 62 to
   97 starts each, which chance explains. Silverfish do in one of 20 and drowned in one of 240.
 - Goats make up their mind every 30 to 60 ticks, whether they walk or stand, and set off in two
-  of three cases if they stand.
-- Armadillos set off again 3 ticks after half of their walks. Otherwise they rest for 30 to 60
-  ticks, once or more often.
+  of three cases if they stand. The first time it is 133 of 300 (28 December 2026).
+- Armadillos set off again at once after half of their walks, with 2 to 3 ticks lost to slowing down
+  and speeding up. Otherwise they rest for 30 to 60 ticks, once or more often. The first time 83 of
+  234 set off.
+- A new animal does nothing in its first 4 ticks. A goat that sets off then has gone 0.43 blocks
+  after 10 ticks, an armadillo 0.21.
 - Cats and ocelots stroll with factor 0.8, all other animals with 1 but rabbits.
 - Mobs made with `/summon` look south at first.
 
@@ -134,10 +137,10 @@ player, and followed when the player walked past at 0.212 blocks a tick (27 Dece
   tick and stop 2.5 blocks away, so they get a tick farther in every second case.
 - They look for a new way whenever the player enters another block.
 - Goats and armadillos notice food after 4 to 23 ticks. While they are on their way the player may go
-  on 3 blocks (goats) or 2.5 (armadillos) from the middle of the block their way leads to before they
-  look for a new one.
+  on 2.5 blocks from the middle of the block their way leads to before they look for a new one.
 - Goats set off when the player is 2.6 blocks away and see the player one tick late. Armadillos stop
-  two steps before the block of the player, and at 2 blocks on the way.
+  at 2 blocks, or one step after they came into a block that is two steps from that of the player:
+  2.35 blocks away for 11 of 16.
 - A young animal runs to a grown one of its kind within 8 blocks and stops within 3.
 
 - A sheep that stands on grass begins to eat in 1 of 1,000 ticks and a young one in 1 of

@@ -364,6 +364,13 @@ impl Game {
                             return Course::Stuck;
                         }
                     }
+                    if let Aim::Loosely { stops, .. } = who.aim {
+                        let [here, there] = [position, goal].map(|place| walker.first_cell(place));
+                        if stops > 0 && steps_between(here, there) <= stops {
+                            // In a block that is near enough it takes one more step.
+                            route.ends_here();
+                        }
+                    }
                     Course::Along(place)
                 }
                 // One in a block beside that is near enough still takes a step when it sets off.
