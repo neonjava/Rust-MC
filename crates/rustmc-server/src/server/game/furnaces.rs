@@ -12,10 +12,10 @@
 //! shift-click routing via `Layout::Furnace`; exact tick progression, fuel
 //! runout cooldown (-2/tick), `lava_bucket` -> `bucket` remainder,
 //! `wet_sponge` + `bucket` -> `water_bucket`, `lit` block state, autonomous
-//! ticking with no viewers, breaking drops, crash-safe journaling, and
-//! official 26.3 NBT persistence.
-//! TODO: awarding stored `RecipesUsed` experience when taking output (tracked
-//! for later), furnace recipe book tab auto-fill, ambient crackle sound.
+//! ticking with no viewers, breaking drops, crash-safe journaling, official
+//! 26.3 NBT persistence, and the experience of what was cooked (`RecipesUsed`)
+//! for who takes from the output or breaks the furnace.
+//! TODO: furnace recipe book tab auto-fill, ambient crackle sound.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Open Screen, Set
 //! Container Data, Set Container Content, Set Container Slot); menu ids,
@@ -53,6 +53,9 @@ type BlockPos = (i32, i32, i32);
 const INPUT_SLOT: usize = 0;
 const FUEL_SLOT: usize = 1;
 const OUTPUT_SLOT: usize = 2;
+/// The most experience that one recipe of a furnace gives at once, about 400 of the largest
+/// orbs.
+const MOST_POINTS: f32 = 1_000_000.0;
 
 /// `Set Container Data` property indices for furnaces.
 const PROP_LIT_REMAINING: i16 = 0;
@@ -246,6 +249,13 @@ fn current_smelt_target(
     })
 }
 
+/// The points for `count` items worth `each`, for one who draws `luck` from 0 to 1.
+fn points_for(count: i32, each: f32, luck: f32) -> u32 {
+    // A saved world may name any count.
+    let points = (count.max(0) as f32 * each).min(MOST_POINTS);
+    points as u32 + u32::from(luck < points.fract())
+}
+
 fn next_cooking_total(data: &FurnaceData, recipes: Option<&Recipes>) -> u16 {
     let Some(recipes) = recipes else {
         return 0;
@@ -339,13 +349,7 @@ impl Game {
     }
 
     /// Opens a furnace, smoker, or blast furnace screen if `base` matches.
-    pub(super) fn try_open_furnace(
-        &mut self,
-        id: ConnectionId,
-        pos: BlockPos,
-        sequence: u32,
-        base: &str,
-    ) -> bool {
+    pub(super) fn try_open_furnace(&mut self, id: ConnectionId, pos: BlockPos, base: &str) -> bool {
         let Some(kind) = FurnaceKind::from_block(base) else {
             return false;
         };
@@ -413,7 +417,6 @@ impl Game {
                 window_id, *prop_id, val,
             )));
         }
-        player.acknowledge(sequence);
         true
     }
 
@@ -463,6 +466,12 @@ impl Game {
                 any_furnace_change = true;
             }
         }
+        let count = |slots: &[Option<ItemStack>]| {
+            let output = slots.get(OUTPUT_SLOT)?.as_ref()?;
+            Some(output.count())
+        };
+        let takes = count(&after) < count(&before);
+        let mut cooked = BTreeMap::new();
         let mut updated_props = None;
         if any_furnace_change {
             self.ensure_chunk_furnaces(chunk_of_block(open.pos));
@@ -475,6 +484,9 @@ impl Game {
                 if changed_slots[slot] {
                     data.slots[slot] = after[slot].clone();
                 }
+            }
+            if takes {
+                cooked = std::mem::take(&mut data.recipes_used);
             }
             if input_item_changed {
                 data.cooking_time_spent = 0;
@@ -520,6 +532,20 @@ impl Game {
 
         for stack in thrown {
             self.throw(id, stack);
+        }
+        if let Some(at) = self.players.get(&id).map(|player| player.position) {
+            self.reward_cooking(&cooked, at);
+        }
+    }
+
+    /// Lets the experience for what was `cooked` appear at `at`: by recipe the whole points,
+    /// and what is left over as the chance of one more.
+    fn reward_cooking(&mut self, cooked: &BTreeMap<String, i32>, at: [f64; 3]) {
+        for (recipe, count) in cooked {
+            let recipes = self.recipes.as_ref();
+            let each = recipes.map_or(0.0, |recipes| recipes.experience_of(recipe));
+            let luck = self.random.next_float();
+            self.spawn_xp_orbs(at, points_for(*count, each, luck));
         }
     }
 
@@ -677,6 +703,8 @@ impl Game {
         self.ensure_chunk_furnaces(chunk_of_block(pos));
         if let Some(data) = self.furnaces.blocks.remove(&pos) {
             self.note_furnace_change(pos, None);
+            let middle = [pos.0, pos.1, pos.2].map(|part| f64::from(part) + 0.5);
+            self.reward_cooking(&data.recipes_used, middle);
             for stack in data.slots.into_iter().flatten() {
                 self.spawn_item(stack, pos);
             }
@@ -704,6 +732,7 @@ mod tests {
             ingredient: Ingredient::from_single(ing),
             result_id: res.to_owned(),
             base_cooking_time: 200,
+            experience: 0.7,
         };
         r.smelting.push(make(
             "minecraft:stone",
@@ -859,5 +888,26 @@ mod tests {
                 Some(expected_out)
             );
         }
+    }
+
+    #[test]
+    fn cooked_items_give_whole_points_and_a_chance_of_one_more() {
+        // The official server gave these for iron (0.7 each) and stone (0.1 each).
+        assert_eq!(points_for(10, 0.7, 0.0), 7);
+        assert_eq!(points_for(64, 0.7, 0.5), 45);
+        assert_eq!(points_for(64, 0.7, 0.9), 44);
+        assert_eq!(points_for(5, 0.1, 0.49), 1);
+        assert_eq!(points_for(5, 0.1, 0.51), 0);
+        // Counts of a broken world.
+        assert_eq!(points_for(-3, 0.7, 0.0), 0);
+        assert_eq!(points_for(i32::MAX, 100.0, 0.0), 1_000_000);
+    }
+
+    #[test]
+    fn only_known_recipes_give_experience() {
+        let recipes = test_recipes();
+        let known = recipes.smelting[0].name.clone();
+        assert!((recipes.experience_of(&known) - 0.7).abs() < f32::EPSILON);
+        assert!(recipes.experience_of("minecraft:nothing").abs() < f32::EPSILON);
     }
 }

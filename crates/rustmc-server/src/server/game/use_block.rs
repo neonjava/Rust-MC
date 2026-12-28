@@ -403,9 +403,9 @@ impl Game {
             return false;
         };
         let (base, props) = split_state(&state_str);
-        if self.try_open_crafting_table(id, action.pos, action.sequence, base)
-            || self.try_open_furnace(id, action.pos, action.sequence, base)
-            || self.try_open_container(id, action.pos, action.sequence, base, props)
+        if self.try_open_crafting_table(id, action.pos, base)
+            || self.try_open_furnace(id, action.pos, base)
+            || self.try_open_container(id, action.pos, base, props)
             || self.try_use_sign(id, action, base, props)
             || self.try_use_bed(id, action, base)
             || self.try_click_block(id, action, &state_str)
@@ -419,7 +419,7 @@ impl Game {
             SwitchKind::Door(_) => self.toggle_door(id, action, base, props, kind),
             SwitchKind::Trapdoor(_) => self.toggle_trapdoor(id, action, base, props, kind),
             SwitchKind::FenceGate(_) => self.toggle_fence_gate(id, action, base, props, kind, yaw),
-            SwitchKind::Lever => self.toggle_lever(id, action, base, props),
+            SwitchKind::Lever => self.toggle_lever(action, base, props),
             SwitchKind::Button(mat) => self.press_button(id, action, base, props, kind, mat),
         }
     }
@@ -461,9 +461,6 @@ impl Game {
                 }
             }
         }
-        if let Some(player) = self.players.get_mut(&id) {
-            player.acknowledge(action.sequence);
-        }
         let pitch = self.door_pitch();
         self.play_block_sound(
             sound_name(kind, now_open),
@@ -494,9 +491,6 @@ impl Game {
         };
         if !self.set_block(action.pos, next.id) {
             return false;
-        }
-        if let Some(player) = self.players.get_mut(&id) {
-            player.acknowledge(action.sequence);
         }
         let pitch = self.door_pitch();
         self.play_block_sound(
@@ -541,9 +535,6 @@ impl Game {
         if !self.set_block(action.pos, next.id) {
             return false;
         }
-        if let Some(player) = self.players.get_mut(&id) {
-            player.acknowledge(action.sequence);
-        }
         let pitch = self.door_pitch();
         self.play_block_sound(
             sound_name(kind, now_open),
@@ -555,13 +546,7 @@ impl Game {
         true
     }
 
-    fn toggle_lever(
-        &mut self,
-        id: ConnectionId,
-        action: &UseItemOn,
-        base: &str,
-        props: &str,
-    ) -> bool {
+    fn toggle_lever(&mut self, action: &UseItemOn, base: &str, props: &str) -> bool {
         let Some(powered) = prop(props, "powered") else {
             return false;
         };
@@ -573,9 +558,6 @@ impl Game {
         };
         if !self.set_block(action.pos, next.id) {
             return false;
-        }
-        if let Some(player) = self.players.get_mut(&id) {
-            player.acknowledge(action.sequence);
         }
         let pitch = if now_powered {
             LEVER_ON_PITCH
@@ -608,9 +590,6 @@ impl Game {
         if powered == "true" {
             // Already pressed: consume the click so no block is placed, without
             // replaying the sound or resetting the release timer.
-            if let Some(player) = self.players.get_mut(&id) {
-                player.acknowledge(action.sequence);
-            }
             return true;
         }
         let next_key = with_props(base, props, &[("powered", "true")]);
@@ -630,9 +609,6 @@ impl Game {
             action.pos,
             Action::ReleaseButton,
         );
-        if let Some(player) = self.players.get_mut(&id) {
-            player.acknowledge(action.sequence);
-        }
         self.play_block_sound(
             sound_name(kind, true),
             action.pos,

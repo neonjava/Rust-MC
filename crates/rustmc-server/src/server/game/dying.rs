@@ -80,6 +80,20 @@ pub enum Cause {
     By(How, Who),
 }
 
+/// What it costs a player in food to be hurt by somebody.
+const EXHAUSTION: f32 = 0.1;
+
+impl Cause {
+    /// What it costs a player in food to lose health by it.
+    pub fn exhaustion(&self) -> f32 {
+        match self {
+            Self::World(hazard) => hazard.exhaustion(),
+            Self::By(How::Spell, _) => 0.0,
+            Self::By(How::Blow | How::Arrow | How::Explosion, _) => EXHAUSTION,
+        }
+    }
+}
+
 /// What a player last held on to before they fell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Climbed(&'static str);

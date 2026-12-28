@@ -794,6 +794,55 @@ fn block_update_of(packet: &Packet) -> ((i32, i32, i32), u32) {
     )
 }
 
+/// The blocks that a packet shows: those of a Block Update or a Section Blocks Update.
+fn blocks_of(packet: &Packet) -> Vec<((i32, i32, i32), u32)> {
+    const SIDE: i64 = 16;
+    if packet.id == play::clientbound::BLOCK_UPDATE {
+        return vec![block_update_of(packet)];
+    }
+    if packet.id != play::clientbound::SECTION_BLOCKS_UPDATE {
+        return Vec::new();
+    }
+    let place = i64::from_be_bytes(packet.body[..8].try_into().expect("section"));
+    let corner = [place >> 42, place << 44 >> 44, place << 22 >> 42].map(|at| at * SIDE);
+    let (count, length) = read_varint(&packet.body[8..]).unwrap().unwrap();
+    let mut rest = packet.body[8 + length..].iter();
+    let mut next = || {
+        let (mut value, mut shift) = (0_i64, 0);
+        for &byte in rest.by_ref() {
+            value |= i64::from(byte & 0x7f) << shift;
+            shift += 7;
+            if byte & 0x80 == 0 {
+                break;
+            }
+        }
+        let at = [
+            corner[0] + (value >> 8 & 15),
+            corner[1] + (value & 15),
+            corner[2] + (value >> 4 & 15),
+        ];
+        let [x, y, z] = at.map(|at| i32::try_from(at).expect("in the world"));
+        ((x, y, z), u32::try_from(value >> 12).expect("a state"))
+    };
+    (0..count).map(|_| next()).collect()
+}
+
+/// Waits until a client was shown all of `blocks`, in any order.
+fn wait_for_blocks(client: &mut Client, blocks: &[((i32, i32, i32), u32)]) {
+    let mut missing = blocks.to_vec();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while std::time::Instant::now() < deadline {
+        let packet = client.receive();
+        answer_like_a_client(client, &packet);
+        let shown = blocks_of(&packet);
+        missing.retain(|block| !shown.contains(block));
+        if missing.is_empty() {
+            return;
+        }
+    }
+    panic!("never shown: {missing:?}");
+}
+
 fn use_item_on(pos: (i32, i32, i32), face: u32, sequence: u32) -> Vec<u8> {
     let mut body = Vec::new();
     put_varint(0, &mut body); // main hand
@@ -833,8 +882,13 @@ fn placed_and_broken_blocks_reach_other_players_and_survive_a_restart() {
         let ground = (2, top - 1, 0);
         builder.send(play::serverbound::USE_ITEM_ON, &use_item_on(ground, 1, 7));
         // The block comes first, so that the client never shows the old one again.
-        let own = receive_until(&mut builder, play::clientbound::BLOCK_UPDATE);
-        assert_eq!(block_update_of(&own), ((2, top, 0), Block::Stone as u32));
+        let next_block = |client: &mut Client| {
+            block_update_of(&receive_until(client, play::clientbound::BLOCK_UPDATE))
+        };
+        let placed = ((2, top, 0), Block::Stone as u32);
+        assert_eq!(next_block(&mut builder).0, ground, "the clicked block");
+        assert_eq!(next_block(&mut builder), placed, "the one next to it");
+        assert_eq!(next_block(&mut builder), placed, "what everybody is told");
         let ack = receive_until(&mut builder, play::clientbound::BLOCK_CHANGED_ACK);
         assert_eq!(read_varint(&ack.body).unwrap().unwrap().0, 7);
         let seen = receive_until(&mut watcher, play::clientbound::BLOCK_UPDATE);
@@ -844,9 +898,9 @@ fn placed_and_broken_blocks_reach_other_players_and_survive_a_restart() {
             play::serverbound::USE_ITEM_ON,
             &use_item_on((0, surface - 1, 0), 1, 8),
         );
-        let corrected = receive_until(&mut builder, play::clientbound::BLOCK_UPDATE);
+        assert_eq!(next_block(&mut builder).0, (0, surface - 1, 0));
         assert_eq!(
-            block_update_of(&corrected),
+            next_block(&mut builder),
             ((0, surface, 0), Block::Air as u32)
         );
         // Breaking in Creative is instant and reaches the watcher.
@@ -862,14 +916,10 @@ fn placed_and_broken_blocks_reach_other_players_and_survive_a_restart() {
         let mut off_hand = use_item_on(ground, 1, 11);
         off_hand[0] = 1;
         builder.send(play::serverbound::USE_ITEM_ON, &off_hand);
-        let refused = receive_until(&mut builder, play::clientbound::BLOCK_UPDATE);
-        assert_eq!(
-            block_update_of(&refused),
-            ((2, top, 0), Block::Air as u32),
-            "the actor's own break"
-        );
-        let refused = receive_until(&mut builder, play::clientbound::BLOCK_UPDATE);
-        assert_eq!(block_update_of(&refused), ((2, top, 0), Block::Air as u32));
+        let air = ((2, top, 0), Block::Air as u32);
+        assert_eq!(next_block(&mut builder), air, "the actor's own break");
+        assert_eq!(next_block(&mut builder).0, ground, "the clicked block");
+        assert_eq!(next_block(&mut builder), air, "the one next to it");
         // Cancelling a dig changes nothing and is still acknowledged.
         let mut cancel = Vec::new();
         put_varint(2, &mut cancel);
@@ -881,7 +931,8 @@ fn placed_and_broken_blocks_reach_other_players_and_survive_a_restart() {
             let ack = receive_until(client, play::clientbound::BLOCK_CHANGED_ACK);
             read_varint(&ack.body).unwrap().unwrap().0
         };
-        assert_eq!(acknowledged(&mut builder), 12);
+        // The one before it may be answered together with it.
+        while acknowledged(&mut builder) != 12 {}
         // Place again so a block is left for the restart.
         builder.send(play::serverbound::USE_ITEM_ON, &use_item_on(ground, 1, 10));
         let placed = receive_until(&mut watcher, play::clientbound::BLOCK_UPDATE);

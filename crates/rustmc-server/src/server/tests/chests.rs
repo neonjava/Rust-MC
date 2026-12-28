@@ -548,19 +548,15 @@ fn two_placed_chests_are_one_until_one_breaks() {
     move_to(&mut client, [2.5, f64::from(top), 0.5], true);
     run_command(&mut client, "give @s chest 2");
     receive_until(&mut client, play::clientbound::CONTAINER_SET_SLOT);
-    let next_block = |client: &mut Client| {
-        let update = receive_until(client, play::clientbound::BLOCK_UPDATE).body;
-        let pos = i64::from_be_bytes(update[..8].try_into().expect("position"));
-        let (state, _) = read_varint(&update[8..]).unwrap().unwrap();
-        (unpack_block_position(pos), state)
-    };
 
     use_at(&mut client, (2, top - 1, 2), 1);
-    assert_eq!(next_block(&mut client), (west, chest("single")));
+    wait_for_blocks(&mut client, &[(west, chest("single"))]);
     use_at(&mut client, (3, top - 1, 2), 2);
     // The other is counter-clockwise of the way both face: this is the right half.
-    assert_eq!(next_block(&mut client), (east, chest("right")));
-    assert_eq!(next_block(&mut client), (west, chest("left")));
+    wait_for_blocks(
+        &mut client,
+        &[(east, chest("right")), (west, chest("left"))],
+    );
 
     use_at(&mut client, west, 3);
     let open = receive_until(&mut client, play::clientbound::OPEN_SCREEN).body;
@@ -581,8 +577,8 @@ fn two_placed_chests_are_one_until_one_breaks() {
         sequence: 4,
     });
     client.send(play::serverbound::PLAYER_ACTION, &dig);
-    assert_eq!(next_block(&mut client).0, east);
-    assert_eq!(next_block(&mut client), (west, chest("single")));
+    let air = crate::server::world::flat::Block::Air as u32;
+    wait_for_blocks(&mut client, &[(east, air), (west, chest("single"))]);
     drop((client, server));
     drop(guard);
 }

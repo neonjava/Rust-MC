@@ -14,7 +14,6 @@
 //! (docs/provenance/blocks.md).
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use super::Game;
 use super::blocks::MAIN_HAND;
@@ -211,28 +210,26 @@ impl Game {
         }
     }
 
-    /// Stores what a sign says now and tells everyone who has its chunk.
+    /// Stores what a sign says now, and remembers to tell everyone who has its chunk.
     fn change_sign(&mut self, pos: BlockPos, sign: Sign) {
-        let id = self.ids.block_entity_type_id(sign.kind.entity_id());
-        if let Some(id) = id {
-            let mut body = pack_block_position(pos.0, pos.1, pos.2)
-                .to_be_bytes()
-                .to_vec();
-            put_varint(id, &mut body);
-            write_network(&sign.client_tag(), &mut body);
-            let packet = Arc::new(Packet {
-                id: clientbound::BLOCK_ENTITY_DATA,
-                body,
-            });
-            let chunk = chunk_of_block(pos);
-            for player in self.players.values() {
-                if player.view.has_sent(chunk) {
-                    player.handle.send(Outgoing::Shared(Arc::clone(&packet)));
-                }
-            }
-        }
         self.store.set_sign(pos, Some(sign));
+        self.block_news.add_sign(pos);
         self.note_sign_change(pos);
+    }
+
+    /// What is written on the sign at `pos`, for a client that has the block.
+    pub(super) fn sign_text_packet(&self, pos: BlockPos) -> Option<Packet> {
+        let sign = self.store.sign(pos)?;
+        let id = self.ids.block_entity_type_id(sign.kind.entity_id())?;
+        let mut body = pack_block_position(pos.0, pos.1, pos.2)
+            .to_be_bytes()
+            .to_vec();
+        put_varint(id, &mut body);
+        write_network(&sign.client_tag(), &mut body);
+        Some(Packet {
+            id: clientbound::BLOCK_ENTITY_DATA,
+            body,
+        })
     }
 
     /// Brings back what a journal record says is written on a sign, if the
@@ -267,6 +264,8 @@ impl Game {
         if self.sign_kind(pos).is_none() {
             return;
         }
+        // The client opens the editor only for a sign that it knows of.
+        self.send_blocks(id, [pos]);
         if let Some(player) = self.players.get(&id) {
             self.sign_writers.0.insert(pos, id);
             let packet = open_editor_packet(pos, front);
@@ -305,7 +304,6 @@ impl Game {
         }
         let survival = player.game_mode == GameMode::Survival;
         let front = stands_in_front(base, props, action.pos, player.position);
-        player.acknowledge(action.sequence);
         let pos = action.pos;
         let known = self.store.sign(pos).cloned();
         let mut sign = known.unwrap_or_else(|| Sign::blank(kind));

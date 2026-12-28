@@ -105,9 +105,6 @@ impl Game {
         if !done {
             return false;
         }
-        if let Some(player) = self.players.get_mut(&id) {
-            player.acknowledge(action.sequence);
-        }
         if survival {
             if matches!(
                 item.as_str(),

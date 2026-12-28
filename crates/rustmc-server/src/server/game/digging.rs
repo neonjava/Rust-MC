@@ -21,7 +21,15 @@
 //!   `StartedDigging`.
 //! - `FinishedDigging` is accepted when `delta * (elapsed_ticks + 1) >= 0.7`
 //!   (allowing latency headroom matching official 26.3: measured on 60-tick
-//!   `oak_log`, tick 41+1=42 -> `0.70` breaks, tick 38+1=39 -> `0.65` refused).
+//!   `oak_log`, tick 41+1=42 -> `0.70` breaks, tick 38+1=39 -> `0.65` does not).
+//!   After an earlier one the server digs on by itself and breaks the block when
+//!   its time is over. The official server breaks it in the next tick, however
+//!   hard it is; RustMC does not, since a changed client could break anything.
+//! - Who cancels a dig and finishes it later breaks the block if the whole time
+//!   is over.
+//! - Starts and finishes out of reach, finishes of another block and another
+//!   held item do not end a dig. A start on another block shows the client the
+//!   first one again.
 //! - While digging, `Block Destruction` (clientbound packet 5) broadcasts
 //!   crack stage `floor(delta * (elapsed + 1) * 10)` (unclamped `0..=127`, or
 //!   `255` to clear) to other players within 32 blocks whenever the stage
@@ -40,9 +48,7 @@
 //!
 //! Haste, conduit power and mining fatigue count.
 //! TODO: `minecraft:block_break_speed` /
-//! `minecraft:submerged_mining_speed` attribute overrides,
-//! `minecraft:dragon_egg` Survival left-click teleport, and delayed-destroy
-//! queuing when `FinishedDigging` arrives below `0.7`.
+//! `minecraft:submerged_mining_speed` attribute overrides.
 //!
 //! Sources: official 26.3 item component reports (`minecraft:tool`,
 //! `minecraft:max_damage`) and block tags (`mineable/*`, `incorrect_for_*_tool`,
@@ -54,8 +60,8 @@ mod hardness;
 
 use std::sync::Arc;
 
-use super::Game;
 use super::effects::{EffectKind, Effects};
+use super::{Game, Player};
 use crate::chunk_adapter::StateKind;
 use crate::discovery_java::actions::{PlayerAction, PlayerActionStatus};
 use crate::item::ItemStack;
@@ -93,6 +99,8 @@ const EVENT_BLOCK_HIT_HEARD: i32 = 2020;
 const HEARD_EVERY: u64 = 4;
 /// Destroy stage byte sent in `Block Destruction` to clear cracks (`-1` as i8).
 const CLEAR_DESTROY_STAGE: u8 = 255;
+/// The stage of a block that is through.
+const STAGE_THROUGH: u8 = 10;
 /// `Entity Event` status code for main-hand item break (sound + particles).
 pub const ENTITY_EVENT_MAINHAND_BREAK: u8 = 47;
 pub const ENTITY_EVENT_OFFHAND_BREAK: u8 = 48;
@@ -110,6 +118,8 @@ pub struct ActiveDig {
     pub face: u8,
     pub start_tick: u64,
     pub last_stage: Option<u8>,
+    /// Whether the player still digs. Who paused may finish the block nevertheless.
+    pub is_on: bool,
 }
 
 /// Strips `[prop=val,...]` from a block-state key to obtain the base block id.
@@ -266,16 +276,6 @@ pub(super) fn is_water_state(state_name: &str) -> bool {
     base == "minecraft:water" || props.split(',').any(|p| p == "waterlogged=true")
 }
 
-/// What one tick of digging needs to know about a digging player.
-struct DigTick {
-    id: ConnectionId,
-    entity_id: i32,
-    dig: ActiveDig,
-    eyes: [f64; 3],
-    on_ground: bool,
-    mode: GameMode,
-}
-
 impl Game {
     /// Whether the eyes of a player are under water.
     fn are_in_water(&self, [x, y, z]: [f64; 3]) -> bool {
@@ -329,14 +329,31 @@ impl Game {
         }
     }
 
-    /// Clears a player's active dig and tells nearby onlookers to remove cracks.
+    /// Ends the digs of a player, also one that the server was finishing.
     pub(super) fn cancel_dig(&mut self, id: ConnectionId) {
-        let cleared = self
-            .players
-            .get_mut(&id)
-            .and_then(|player| player.digging.take().map(|dig| (player.entity_id, dig.pos)));
-        if let Some((entity_id, pos)) = cleared {
-            self.broadcast_destroy_stage(id, entity_id, pos, CLEAR_DESTROY_STAGE);
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        let digs = [player.digging.take(), player.unfinished.take()];
+        for dig in digs.into_iter().flatten() {
+            self.clear_cracks(id, dig.pos);
+        }
+    }
+
+    /// Lets a player rest from digging. The time still counts if they finish the block later.
+    fn pause_dig(&mut self, id: ConnectionId) -> Option<BlockPos> {
+        let dig = self.players.get_mut(&id)?.digging.as_mut();
+        let dig = dig.filter(|dig| dig.is_on)?;
+        dig.is_on = false;
+        let pos = dig.pos;
+        self.clear_cracks(id, pos);
+        Some(pos)
+    }
+
+    /// Lets those near a player no longer see their cracks at `pos`.
+    fn clear_cracks(&self, id: ConnectionId, pos: BlockPos) {
+        if let Some(player) = self.players.get(&id) {
+            self.broadcast_destroy_stage(id, player.entity_id, pos, CLEAR_DESTROY_STAGE);
         }
     }
 
@@ -352,279 +369,272 @@ impl Game {
         self.broadcast_level_event(event, dig.pos, dig.face.into(), false);
     }
 
-    /// Advances active Survival digs every game tick to keep onlookers' block
-    /// cracks (`Block Destruction`) in sync with official 26.3.
-    pub(super) fn tick_digging(&mut self) {
-        let active: Vec<DigTick> = self
-            .players
-            .iter()
-            .filter_map(|(&id, p)| {
-                Some(DigTick {
-                    id,
-                    entity_id: p.entity_id,
-                    dig: p.digging?,
-                    eyes: p.eyes(),
-                    on_ground: p.on_ground,
-                    mode: p.game_mode,
-                })
-            })
-            .collect();
+    /// The block at `pos` and its name, unless there is none or only air.
+    fn block_to_dig(&self, pos: BlockPos) -> Option<(u32, String)> {
+        let state = self.store.block(pos.0, pos.1, pos.2)?;
+        let tables = &self.source.tables;
+        let name = tables
+            .state_name(state)
+            .filter(|_| tables.kind(state) != Some(StateKind::Air))?;
+        Some((state, base_block_name(name).to_owned()))
+    }
 
-        for DigTick {
-            id,
-            entity_id,
-            dig,
-            eyes,
-            on_ground,
-            mode,
-        } in active
-        {
-            if mode != GameMode::Survival {
+    /// How much of the block `base` a player digs in a tick, as they stand now and with what
+    /// they hold.
+    fn dig_speed(&self, id: ConnectionId, base: &str) -> f32 {
+        let Some(player) = self.players.get(&id) else {
+            return 0.0;
+        };
+        let digger = Digger {
+            on_ground: player.on_ground,
+            eyes_in_water: self.are_in_water(player.eyes()),
+            aqua_affinity: self.player_has_aqua_affinity(id),
+            effects: &player.effects,
+        };
+        let held = player.inventory.held_item();
+        destroy_progress_per_tick(base, held, &self.items, &self.block_tags, &digger)
+    }
+
+    /// How far a dig is that gets on by `speed` in each tick; at 1 the block is through.
+    fn progress(&self, dig: &ActiveDig, speed: f32) -> f32 {
+        let ticks = self.tick.saturating_sub(dig.start_tick).saturating_add(1);
+        speed * ticks as f32
+    }
+
+    /// Moves every dig on by a tick: its blows, the cracks that others see, and blocks that a
+    /// client finished too early.
+    pub(super) fn tick_digging(&mut self) {
+        let digging = |player: &Player| {
+            player.digging.is_some_and(|dig| dig.is_on) || player.unfinished.is_some()
+        };
+        let diggers = self.players.iter().filter(|(_, player)| digging(player));
+        let ids: Vec<ConnectionId> = diggers.map(|(id, _)| *id).collect();
+        for id in ids {
+            let Some(player) = self.players.get(&id) else {
+                continue;
+            };
+            let digs_here = matches!(player.game_mode, GameMode::Survival | GameMode::Creative);
+            if !digs_here || player.health.dead {
                 self.cancel_dig(id);
                 continue;
             }
             // The official server decides reach on the Start and Finish
             // packets only; a player who drifts out of reach mid-dig keeps the
             // dig and its cracks.
-            let Some(state_id) = self.store.block(dig.pos.0, dig.pos.1, dig.pos.2) else {
-                self.cancel_dig(id);
-                continue;
-            };
-            if self.source.tables.kind(state_id) == Some(StateKind::Air) {
-                self.cancel_dig(id);
-                continue;
+            let (now, late) = (player.digging, player.unfinished);
+            if let Some(dig) = late {
+                self.finish_late(id, dig);
             }
-            let Some(state_name) = self.source.tables.state_name(state_id) else {
-                self.cancel_dig(id);
-                continue;
-            };
-            let base = base_block_name(state_name);
-            let eyes_in_water = self.are_in_water(eyes);
-            let aqua_affinity = self.player_has_aqua_affinity(id);
-            let Some(player) = self.players.get(&id) else {
-                continue;
-            };
-            self.show_hit(&dig);
-            let held = player.inventory.held_item();
-            let delta = destroy_progress_per_tick(
-                base,
-                held,
-                &self.items,
-                &self.block_tags,
-                &Digger {
-                    on_ground,
-                    eyes_in_water,
-                    aqua_affinity,
-                    effects: &player.effects,
-                },
-            );
-            if delta <= 0.0 {
-                continue;
-            }
-            let elapsed = self.tick.saturating_sub(dig.start_tick).saturating_add(1) as f32;
-            let raw_stage = (delta * elapsed * 10.0) as i32;
-            let stage = raw_stage.clamp(0, 127) as u8;
-            if dig.last_stage != Some(stage) {
-                if let Some(player) = self.players.get_mut(&id)
-                    && let Some(active_dig) = &mut player.digging
-                {
-                    active_dig.last_stage = Some(stage);
+            if let Some(dig) = now.filter(|dig| dig.is_on) {
+                match self.block_to_dig(dig.pos) {
+                    Some((_, base)) => {
+                        self.show_hit(&dig);
+                        let stage = self.show_cracks(id, &dig, self.dig_speed(id, &base));
+                        if let Some(player) = self.players.get_mut(&id)
+                            && let Some(dig) = &mut player.digging
+                        {
+                            dig.last_stage = stage;
+                        }
+                    }
+                    None => {
+                        self.pause_dig(id);
+                    }
                 }
-                self.broadcast_destroy_stage(id, entity_id, dig.pos, stage);
             }
         }
+    }
+
+    /// Breaks a block that a client finished too early as soon as its time is over.
+    fn finish_late(&mut self, id: ConnectionId, dig: ActiveDig) {
+        let block = self.block_to_dig(dig.pos);
+        let speed = block
+            .as_ref()
+            .map_or(0.0, |(_, base)| self.dig_speed(id, base));
+        let is_through = self.progress(&dig, speed) >= 1.0;
+        let next = match block {
+            Some((state, base)) if is_through => {
+                self.clear_cracks(id, dig.pos);
+                self.complete_survival_break(id, dig.pos, state, &base);
+                None
+            }
+            Some(_) => Some(ActiveDig {
+                last_stage: self.show_cracks(id, &dig, speed),
+                ..dig
+            }),
+            None => {
+                self.clear_cracks(id, dig.pos);
+                None
+            }
+        };
+        if let Some(player) = self.players.get_mut(&id) {
+            player.unfinished = next;
+        }
+    }
+
+    /// Shows others how far a dig is, if that changed. Returns the stage that they see.
+    fn show_cracks(&self, id: ConnectionId, dig: &ActiveDig, speed: f32) -> Option<u8> {
+        if speed <= 0.0 {
+            return dig.last_stage;
+        }
+        let stage = (self.progress(dig, speed) * 10.0) as i32;
+        let stage = stage.clamp(0, 127) as u8;
+        if dig.last_stage != Some(stage)
+            && let Some(player) = self.players.get(&id)
+        {
+            self.broadcast_destroy_stage(id, player.entity_id, dig.pos, stage);
+        }
+        Some(stage)
     }
 
     /// Handles digging statuses of `Player Action` (Started / Stopped /
     /// Cancelled / Finished).
     pub(super) fn handle_dig_action(&mut self, id: ConnectionId, action: &PlayerAction) {
-        let Some((mode, eyes, on_ground, entity_id)) = self
-            .players
-            .get(&id)
-            .map(|p| (p.game_mode, p.eyes(), p.on_ground, p.entity_id))
-        else {
+        let now = self.tick;
+        let Some(player) = self.players.get_mut(&id) else {
             return;
         };
-
+        player.acknowledge(action.sequence);
+        let mode = player.game_mode;
         match action.status {
-            PlayerActionStatus::StoppedDigging | PlayerActionStatus::CancelledDigging => {
-                self.cancel_dig(id);
-                if let Some(player) = self.players.get_mut(&id) {
-                    player.acknowledge(action.sequence);
+            PlayerActionStatus::CancelledDigging => {
+                let paused = self.pause_dig(id);
+                if paused.is_some_and(|pos| pos != action.pos)
+                    && self.player_reaches(id, action.pos)
+                {
+                    self.clear_cracks(id, action.pos);
                 }
             }
             PlayerActionStatus::StartedDigging => {
-                self.cancel_dig(id);
-                let now = self.tick;
-                let player = self.players.get_mut(&id);
-                let counts = player.is_some_and(|player| player.may_touch(now));
-                let in_reach = counts && self.player_reaches(id, action.pos);
-                if in_reach && mode == GameMode::Survival {
-                    self.hit_block(action.pos);
-                }
-                let current = self.store.block(action.pos.0, action.pos.1, action.pos.2);
-                let non_air =
-                    current.is_some_and(|st| self.source.tables.kind(st) != Some(StateKind::Air));
-
-                if mode == GameMode::Creative {
-                    let tool_allows_creative = self
-                        .players
-                        .get(&id)
-                        .and_then(|p| p.inventory.held_item())
-                        .and_then(|s| self.items.tool(s.item()))
-                        .is_none_or(|t| t.can_destroy_blocks_in_creative);
-                    let air = self.source.tables.air_state();
-                    let allowed = in_reach && non_air && tool_allows_creative;
-                    let partner = allowed
-                        .then_some(current)
-                        .flatten()
-                        .and_then(|state| self.break_partner_of(action.pos, state));
-                    self.before_supports_fall(|game| {
-                        let change = allowed.then_some(air);
-                        let broken = game.resolve(id, action.pos, change, action.sequence);
-                        if broken && let Some(state) = current {
-                            game.show_mined(id, (action.pos, state), partner, true);
-                            game.after_break(action.pos, state, partner, None);
-                        }
-                    });
+                // A click too many in this tick, or out of reach, leaves the dig as it is.
+                let counts = player.may_touch(now);
+                if !counts || !self.player_reaches(id, action.pos) {
                     return;
                 }
-
-                if mode != GameMode::Survival || !in_reach || !non_air {
-                    if let Some(player) = self.players.get_mut(&id) {
-                        player.acknowledge(action.sequence);
+                match mode {
+                    GameMode::Survival => self.start_dig(id, action),
+                    GameMode::Creative => self.break_in_creative(id, action.pos),
+                    GameMode::Adventure | GameMode::Spectator => {
+                        self.send_blocks(id, [action.pos]);
                     }
-                    return;
-                }
-
-                let Some(state_id) = current else {
-                    return;
-                };
-                let Some(base) = self
-                    .source
-                    .tables
-                    .state_name(state_id)
-                    .map(|k| base_block_name(k).to_owned())
-                else {
-                    return;
-                };
-                let eyes_in_water = self.are_in_water(eyes);
-                let aqua_affinity = self.player_has_aqua_affinity(id);
-                let Some(player) = self.players.get(&id) else {
-                    return;
-                };
-                let held = player.inventory.held_item();
-                let delta = destroy_progress_per_tick(
-                    &base,
-                    held,
-                    &self.items,
-                    &self.block_tags,
-                    &Digger {
-                        on_ground,
-                        eyes_in_water,
-                        aqua_affinity,
-                        effects: &player.effects,
-                    },
-                );
-                if delta >= 1.0 {
-                    // Instant break (hardness == 0.0 or delta >= 1.0).
-                    self.complete_survival_break(id, action.pos, state_id, &base, action.sequence);
-                    return;
-                }
-                let initial_stage = if delta > 0.0 {
-                    Some(((delta * 10.0) as i32).clamp(0, 127) as u8)
-                } else {
-                    None
-                };
-                if let Some(player) = self.players.get_mut(&id) {
-                    player.digging = Some(ActiveDig {
-                        pos: action.pos,
-                        face: action.face,
-                        start_tick: self.tick,
-                        last_stage: initial_stage,
-                    });
-                    player.acknowledge(action.sequence);
-                }
-                if let Some(stage) = initial_stage {
-                    self.broadcast_destroy_stage(id, entity_id, action.pos, stage);
                 }
             }
             PlayerActionStatus::FinishedDigging => {
-                let dig = self.players.get_mut(&id).and_then(|p| p.digging.take());
-                if let Some(prev) = dig {
-                    self.broadcast_destroy_stage(id, entity_id, prev.pos, CLEAR_DESTROY_STAGE);
-                }
-                if mode != GameMode::Survival {
-                    if let Some(player) = self.players.get_mut(&id) {
-                        player.acknowledge(action.sequence);
-                    }
-                    return;
-                }
-                let current = self.store.block(action.pos.0, action.pos.1, action.pos.2);
-                let non_air =
-                    current.is_some_and(|st| self.source.tables.kind(st) != Some(StateKind::Air));
-                let in_reach = self.player_reaches(id, action.pos);
-                let Some(state_id) = current.filter(|_| in_reach && non_air) else {
-                    let _ = self.resolve(id, action.pos, None, action.sequence);
-                    return;
-                };
-                let Some(base) = self
-                    .source
-                    .tables
-                    .state_name(state_id)
-                    .map(|k| base_block_name(k).to_owned())
-                else {
-                    let _ = self.resolve(id, action.pos, None, action.sequence);
-                    return;
-                };
-                let eyes_in_water = self.are_in_water(eyes);
-                let aqua_affinity = self.player_has_aqua_affinity(id);
-                let Some(player) = self.players.get(&id) else {
-                    return;
-                };
-                let held = player.inventory.held_item();
-                let delta = destroy_progress_per_tick(
-                    &base,
-                    held,
-                    &self.items,
-                    &self.block_tags,
-                    &Digger {
-                        on_ground,
-                        eyes_in_water,
-                        aqua_affinity,
-                        effects: &player.effects,
-                    },
-                );
-                let progress = match dig {
-                    Some(active) if active.pos == action.pos => {
-                        let elapsed = self
-                            .tick
-                            .saturating_sub(active.start_tick)
-                            .saturating_add(1) as f32;
-                        delta * elapsed
-                    }
-                    _ => delta,
-                };
-                if delta > 0.0 && progress >= EARLY_FINISH_THRESHOLD {
-                    self.complete_survival_break(id, action.pos, state_id, &base, action.sequence);
-                } else {
-                    // Too early or unbreakable: refuse and restore the block on the client.
-                    let _ = self.resolve(id, action.pos, None, action.sequence);
+                let digs = player.digging.is_some_and(|dig| dig.pos == action.pos);
+                let may_dig = matches!(mode, GameMode::Survival | GameMode::Creative);
+                if digs && may_dig && self.player_reaches(id, action.pos) {
+                    self.finish_dig(id);
                 }
             }
             _ => {}
         }
     }
 
+    /// Lets a player in Creative mode break a block, unless what they hold does not.
+    fn break_in_creative(&mut self, id: ConnectionId, pos: BlockPos) {
+        let held = self
+            .players
+            .get(&id)
+            .and_then(|player| player.inventory.held_item());
+        let tool = held.and_then(|stack| self.items.tool(stack.item()));
+        let block = self.block_to_dig(pos);
+        let Some((state, _)) =
+            block.filter(|_| tool.is_none_or(|tool| tool.can_destroy_blocks_in_creative))
+        else {
+            self.send_blocks(id, [pos]);
+            return;
+        };
+        let partner = self.break_partner_of(pos, state);
+        self.before_supports_fall(|game| {
+            if game.break_for(id, pos) {
+                game.show_mined(id, (pos, state), partner, true);
+                game.after_break(pos, state, partner, None);
+            }
+        });
+    }
+
+    /// Begins to dig a block, or breaks it if one blow is enough.
+    fn start_dig(&mut self, id: ConnectionId, action: &PlayerAction) {
+        let pos = action.pos;
+        self.hit_block(pos);
+        let left = self.players.get_mut(&id).and_then(|p| p.digging.take());
+        let left = left.filter(|dig| dig.is_on);
+        if let Some(left) = left {
+            self.send_blocks(id, [left.pos]);
+        }
+        let block = self.block_to_dig(pos);
+        let speed = block
+            .as_ref()
+            .map_or(0.0, |(_, base)| self.dig_speed(id, base));
+        let at_once = speed >= 1.0;
+        if let Some(left) = left.filter(|_| at_once || block.is_none()) {
+            self.clear_cracks(id, left.pos);
+        }
+        let Some((state, base)) = block else {
+            // Others see the cracks of a block that is through, and then none.
+            if let Some(player) = self.players.get(&id) {
+                self.broadcast_destroy_stage(id, player.entity_id, pos, STAGE_THROUGH);
+            }
+            self.clear_cracks(id, pos);
+            return;
+        };
+        if at_once {
+            self.complete_survival_break(id, pos, state, &base);
+            return;
+        }
+        let mut dig = ActiveDig {
+            pos,
+            face: action.face,
+            start_tick: self.tick,
+            last_stage: None,
+            is_on: true,
+        };
+        dig.last_stage = self.show_cracks(id, &dig, speed);
+        if let Some(player) = self.players.get_mut(&id) {
+            player.digging = Some(dig);
+        }
+    }
+
+    /// Breaks the block that a player says to be through. If it is too early for that, the
+    /// server goes on by itself for the rest of the time.
+    fn finish_dig(&mut self, id: ConnectionId) {
+        let Some(dig) = self.players.get_mut(&id).and_then(|p| p.digging.take()) else {
+            return;
+        };
+        let block = self.block_to_dig(dig.pos);
+        let speed = block
+            .as_ref()
+            .map_or(0.0, |(_, base)| self.dig_speed(id, base));
+        let is_through = self.progress(&dig, speed) >= EARLY_FINISH_THRESHOLD;
+        if let Some((state, base)) = block.filter(|_| speed > 0.0) {
+            if is_through {
+                self.clear_cracks(id, dig.pos);
+                self.complete_survival_break(id, dig.pos, state, &base);
+                return;
+            }
+            // One at a time: who finishes two too early gets the first.
+            if let Some(player) = self.players.get_mut(&id)
+                && player.unfinished.is_none()
+            {
+                player.unfinished = Some(dig);
+                return;
+            }
+        }
+        self.clear_cracks(id, dig.pos);
+    }
+
     fn complete_survival_break(
         &mut self,
         id: ConnectionId,
-        pos: (i32, i32, i32),
+        pos: BlockPos,
         old_state: u32,
         base_block: &str,
-        sequence: u32,
     ) {
-        let air = self.source.tables.air_state();
+        // Who changed to Creative mode meanwhile gets no drops and wears nothing.
+        let player = self.players.get(&id);
+        if player.is_some_and(|player| player.game_mode == GameMode::Creative) {
+            self.break_in_creative(id, pos);
+            return;
+        }
         let harvest = self
             .players
             .get(&id)
@@ -640,7 +650,7 @@ impl Game {
         let partner = self.break_partner_of(pos, old_state);
         let mut broken = false;
         self.before_supports_fall(|game| {
-            broken = game.resolve(id, pos, Some(air), sequence);
+            broken = game.break_for(id, pos);
             if broken {
                 game.show_mined(id, (pos, old_state), partner, false);
                 game.after_break(pos, old_state, partner, harvest.then_some(id));

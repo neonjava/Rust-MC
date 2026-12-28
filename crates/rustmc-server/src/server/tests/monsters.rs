@@ -355,8 +355,10 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
         82,
         "EXPLODE with player knockback must be exact 82-byte Official 26.3 layout"
     );
+    // They come in the tick after the explosion.
+    pkts.extend(collect_for(&mut hunter, Duration::from_millis(500)));
     assert!(
-        pkts.iter().any(|p| p.id == play::clientbound::BLOCK_UPDATE),
+        pkts.iter().any(|p| !blocks_of(p).is_empty()),
         "creeper explosion must break floor blocks"
     );
 

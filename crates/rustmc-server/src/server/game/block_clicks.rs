@@ -102,8 +102,8 @@ fn rings(attachment: &str, facing: &str, side: Face) -> bool {
 }
 
 impl Game {
-    /// Lets the clicked block `key` react. Returns whether it took the click; it is acknowledged
-    /// then, and nothing is placed.
+    /// Lets the clicked block `key` react. Returns whether it took the click;
+    /// nothing is placed then.
     pub(super) fn try_click_block(
         &mut self,
         id: ConnectionId,
@@ -120,7 +120,7 @@ impl Game {
             matches!(player.game_mode, GameMode::Survival | GameMode::Creative)
         });
         let set = |changes: &[(&str, &str)]| with_props(base, props, changes);
-        let is_taken = match name {
+        match name {
             // Only operators set the level of a light.
             "lectern" | "decorated_pot" | "light" => true,
             "chiseled_bookshelf" => is_front(),
@@ -173,11 +173,7 @@ impl Game {
                 self.light_ore(pos, key);
                 false
             }
-        };
-        if is_taken && let Some(player) = self.players.get_mut(&id) {
-            player.acknowledge(action.sequence);
         }
-        is_taken
     }
 
     /// Lets the block at `pos` react to the first blow of somebody who digs it.

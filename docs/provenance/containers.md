@@ -66,6 +66,17 @@ Measured side-by-side against the official Java 26.3 server:
   furnace `block_entities` (`Items`, `lit_total_time`, `speed_multiplier`,
   `RecipesUsed`) cleanly.
 
+## Experience from furnaces (28 December 2026)
+
+Prepared worlds with furnaces that had cooked different things were loaded by both servers, and a test
+client emptied them in different ways.
+
+- `RecipesUsed` counts what was cooked. Whoever takes anything from the output, by a click, with
+  Shift, with a number key or by dropping it, gets the experience for all of it, as orbs at their feet.
+- Breaking the furnace leaves the experience in the middle of the block.
+- Each recipe counts by itself: its `experience` times the count, the whole points for sure and the
+  rest as the chance of one more. So one iron ingot (0.7) gives a point in 7 of 10 cases.
+
 ## Fuels and chest lids from the data (18 December 2026)
 
 - **Fuels.** Every fuel names its burn time and cooking speed in its item report

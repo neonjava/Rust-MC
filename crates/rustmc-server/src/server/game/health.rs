@@ -215,6 +215,9 @@ impl Game {
             return;
         };
         let amount = player.health.soak_up(amount);
+        if amount > 0.0 {
+            player.health.add_exhaustion(cause.exhaustion());
+        }
         player.health.health -= amount;
         if player.health.health <= 0.0 {
             self.die(id, cause);

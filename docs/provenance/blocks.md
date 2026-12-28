@@ -11,7 +11,7 @@ blocks did not break in Survival with the official 26.3 client.
   when the button is released early, 3 when the block breaks, 5 for the drop key,
   4 for the drop key with Control, and 7 for the off-hand key.
 - A bot sent each number to the official 26.3 server. Only 0 followed by 3
-  broke a block; 1 or 2 in between ended the dig; 4 threw the whole stack, 5 one
+  broke a block, and 1 did nothing (see "Digs that are interrupted" for 2); 4 threw the whole stack, 5 one
   item, and 7 swapped the hands.
 
 The minecraft.wiki page `Java Edition protocol/Packets` lists "cancelled" as 1
@@ -132,6 +132,48 @@ number at the end of the tick, also for several actions in one tick. The client 
 picture of the block with the acknowledgement, so it must know the new one by then. An action out
 of reach is only acknowledged.
 
+## What a click is answered with (28 December 2026)
+
+One test client clicked and another one watched, on both servers.
+
+- `Use Item On` within reach is answered with two `Block Update`: the clicked block and the one next
+  to the clicked side. They come after sounds and `Open Screen`, whatever the click did, also in
+  Adventure and Spectator mode, for the off hand and for a click on air.
+- Whoever places a block in Survival mode gets the slot it came from.
+- Whoever places or uses a sign gets its block once more before `Open Sign Editor`.
+
+## Changed blocks of a tick (28 December 2026)
+
+Recorded for fills, doors, beds, signs, falling blocks, water, plants without ground and explosions:
+
+- Changes are sent once per tick, after commands, actions and scheduled block ticks and before
+  entities move. So a sound or a World Event comes before the block it belongs to.
+- One changed block of a section is a `Block Update`, several are one `Section Blocks Update`, up to
+  all 4,096. A block that changed twice is sent once. The body is the section (x and z in 22 bits, y
+  in 20), the count, and a VarLong for each block: the state, then x, z and y in 4 bits each.
+- What is written on a sign follows its block as `Block Entity Data`.
+- What entities and digging players change is sent in the next tick. Only a block that lands is also
+  sent at once to those who see it fall, for its entity goes in the same tick.
+
+The same steps gave the same packets on RustMC. The order of the blocks within `Section Blocks
+Update` differs, which means nothing to a client. RustMC sends no `Bundle Delimiter` around new
+entities yet.
+
+## Digs that are interrupted (28 December 2026)
+
+31 digs of dirt with bare hands (15 ticks), recorded for the player who digs and for another one:
+
+- A start or finish out of reach, a finish of another block, status 1, another held item, a change to
+  Creative mode or a teleport do not end a dig.
+- A start on another block sends the first one again, and the cracks move to the new one. A start on
+  air shows others crack stage 10 and then none.
+- Who cancels and finishes later still breaks the block if the whole time is over.
+- A finish before 70 % of the time is only acknowledged, and the server breaks the block by itself.
+  Another finish that comes too early changes nothing while it does.
+- The official server does that in the next tick, however long the block takes: the stages it sent
+  (31 to 219) show that it counts from an earlier time. RustMC waits for the rest of the time
+  instead, for a changed client could otherwise break every block at once.
+
 ## Doors and beds (16 December 2026)
 
 - **Which blocks are full.** A door was placed on the official 26.3 server beside
@@ -206,7 +248,7 @@ stage packets) and probing drops by hand vs. with a Netherite tool:
 - **Rules measured on official 26.3.**
   - `FinishedDigging` is `Player Action` status `3` (`CancelledDigging` is `2`).
   - Early-finish headroom is `0.7` (`oak_log` 60-tick break accepted at tick
-    `41 + 1 = 42` -> `0.70`, refused at tick `38 + 1 = 39` -> `0.65`).
+    `41 + 1 = 42` -> `0.70`, not at tick `38 + 1 = 39` -> `0.65`).
   - `Block Destruction` (clientbound packet `5`) broadcasts unclamped
     `floor(delta * (elapsed + 1) * 10)` to viewers within 32 blocks on each
     stage change, and `255` on cancel/finish.

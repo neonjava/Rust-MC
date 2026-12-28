@@ -236,6 +236,7 @@ fn every_fourth_blow_at_a_block_is_heard() {
         face: 1,
         start_tick: game.tick,
         last_stage: None,
+        is_on: true,
     };
     for _ in 0..8 {
         game.tick += 1;

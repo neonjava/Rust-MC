@@ -706,7 +706,6 @@ impl Game {
         if hazard.is_resisted() {
             dealt = player.resisted(dealt);
         }
-        player.health.add_exhaustion(hazard.exhaustion());
         let cause = culprit.map_or(Cause::World(hazard), |culprit| {
             Cause::By(How::Spell, Who::Mob(culprit.who))
         });

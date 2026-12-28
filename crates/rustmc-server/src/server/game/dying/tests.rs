@@ -175,3 +175,19 @@ fn the_last_death_and_the_last_mode_are_read_from_the_file() {
     assert_eq!(previous_mode(&mode(1)), Some(GameMode::Creative));
     assert_eq!(previous_mode(&mode(9)), None);
 }
+
+#[test]
+fn wounds_by_somebody_cost_food_but_not_by_their_potions() {
+    let cost = |cause: Cause| cause.exhaustion();
+    for how in [How::Blow, How::Arrow, How::Explosion] {
+        assert!((cost(Cause::By(how, ZOMBIE)) - 0.1).abs() < f32::EPSILON);
+    }
+    for free in [
+        Cause::By(How::Spell, ZOMBIE),
+        Cause::World(Hazard::Fall),
+        Cause::World(Hazard::Drown),
+    ] {
+        assert!(cost(free).abs() < f32::EPSILON);
+    }
+    assert!(cost(Cause::World(Hazard::Lava)) > 0.0);
+}

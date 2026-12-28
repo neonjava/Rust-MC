@@ -54,6 +54,7 @@ pub(super) mod heights;
 use std::sync::Arc;
 
 use super::Game;
+use super::block_news::block_update;
 use super::drops::{DRAG, GRAVITY};
 use super::fluids::{FluidKind, fluid_state_of_name};
 use super::health::is_in_void;
@@ -489,7 +490,15 @@ impl Game {
             } else {
                 entity.block_state
             };
-            let _ = self.set_block(land_pos, final_state);
+            if self.set_block(land_pos, final_state) {
+                // Without this it would be gone for a tick: the entity goes now.
+                let update = Arc::new(block_update(land_pos, final_state));
+                for viewer in self.players.values() {
+                    if viewer.seen.contains(&entity_id) {
+                        viewer.handle.send(Outgoing::Shared(Arc::clone(&update)));
+                    }
+                }
+            }
         } else {
             self.drop_falling_item(land_pos, entity.block_state);
         }

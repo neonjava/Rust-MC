@@ -703,6 +703,8 @@ impl Loader {
 
     fn parse_smelt(&mut self, name: &str, value: &Value) -> Result<SmeltRecipe, RecipeError> {
         const DEFAULT_COOKING_TIME: u16 = 200;
+        /// More than any item of the game gives.
+        const MOST_EXPERIENCE: f64 = 1_000.0;
         let ingredient = self.parse_ingredient(
             value
                 .get("ingredient")
@@ -721,11 +723,20 @@ impl Loader {
                 .filter(|n| *n > 0)
                 .ok_or_else(|| self.invalid("invalid smelting cookingtime"))?,
         };
+        let experience = match value.get("experience") {
+            None => 0.0,
+            Some(v) => v
+                .as_f64()
+                .filter(|points| (0.0..=MOST_EXPERIENCE).contains(points))
+                .ok_or_else(|| self.invalid("invalid smelting experience"))?
+                as f32,
+        };
         Ok(SmeltRecipe {
             name: name.to_owned(),
             ingredient,
             result_id: result.id,
             base_cooking_time,
+            experience,
         })
     }
 

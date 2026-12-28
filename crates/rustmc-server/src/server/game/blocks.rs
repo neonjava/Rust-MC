@@ -10,8 +10,9 @@
 //! block item with vanilla single-block and two-part states (`placement`),
 //! replacing `#minecraft:replaceable` blocks and merging slabs, within reach
 //! (measured like the official server, see `reach`) and not inside a player;
-//! survival placement uses up one item; Block Update to every player who has
-//! the chunk and Block Changed Ack to the actor.
+//! survival placement uses up one item. Every click within reach is answered with
+//! the clicked block and the one next to it, and every action with Block Changed
+//! Ack; `block_news` tells the others.
 //! After every change the blocks around it are reshaped (`placement`). Like
 //! the official server, there is no line-of-sight check: a modified client can
 //! act through walls within reach.
@@ -29,16 +30,16 @@ pub use super::reach::within_reach;
 use super::use_block::split_state;
 use super::{Game, Player, resting_height};
 use crate::discovery_java::actions::{
-    PlayerActionStatus, decode_player_action, decode_use_item_on,
+    PlayerActionStatus, UseItemOn, decode_player_action, decode_use_item_on,
 };
 use crate::java_packets::play::clientbound;
-use crate::java_wire::{pack_block_position, put_varint, read_i16_be};
+use crate::java_wire::{put_varint, read_i16_be};
 use crate::net::framing::Packet;
 use crate::recipes::FurnaceKind;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
 use crate::server::placement::{self, BlockPos, Face, PlacementRequest};
-use crate::server::world::view::{chunk_of, chunk_of_block};
+use crate::server::world::view::chunk_of_block;
 use crate::storage::journal::{BlockEdit, Edit};
 use crate::world::inventory::{CreativeChange, HOTBAR_SLOTS, OFF_HAND_SLOT};
 
@@ -86,15 +87,6 @@ fn overlaps([px, py, pz]: [f64; 3], (x, y, z): (i32, i32, i32)) -> bool {
         && py < by + 1.0
         && pz + half > bz
         && pz - half < bz + 1.0
-}
-
-fn block_update((x, y, z): (i32, i32, i32), state: u32) -> Packet {
-    let mut body = pack_block_position(x, y, z).to_be_bytes().to_vec();
-    put_varint(state, &mut body);
-    Packet {
-        id: clientbound::BLOCK_UPDATE,
-        body,
-    }
 }
 
 fn acknowledge(sequence: u32) -> Packet {
@@ -165,7 +157,6 @@ impl Game {
             .get(&id)
             .is_some_and(|p| p.inventory.held_slot() != slot);
         if changed {
-            self.cancel_dig(id);
             self.stop_using(id);
         }
         let Some(player) = self.players.get_mut(&id) else {
@@ -183,12 +174,10 @@ impl Game {
         let action = decode_player_action(body).map_err(|_| MALFORMED)?;
         match action.status {
             PlayerActionStatus::DropItem => {
-                self.cancel_dig(id);
                 self.stop_using(id);
                 self.drop_held(id, false);
             }
             PlayerActionStatus::DropItemStack => {
-                self.cancel_dig(id);
                 self.stop_using(id);
                 self.drop_held(id, true);
             }
@@ -196,7 +185,6 @@ impl Game {
                 self.release_use(id);
             }
             PlayerActionStatus::SwapItemInHand => {
-                self.cancel_dig(id);
                 self.stop_using(id);
                 self.swap_hands(id);
             }
@@ -222,18 +210,32 @@ impl Game {
             return Err(MALFORMED);
         };
         let now = self.tick;
-        let player = self.players.get_mut(&id);
-        if player.is_some_and(|player| !player.may_touch(now)) {
-            self.resolve(id, action.pos, None, action.sequence);
+        let reaches = self.player_reaches(id, action.pos);
+        let Some(player) = self.players.get_mut(&id) else {
+            return Ok(());
+        };
+        player.acknowledge(action.sequence);
+        if !reaches || !action.is_near_block() {
             return Ok(());
         }
-        if !action.is_near_block() {
-            if let Some(player) = self.players.get_mut(&id) {
-                player.acknowledge(action.sequence);
-            }
-            return Ok(());
-        }
-        if self.try_use_block(id, &action) {
+        let used = if player.may_touch(now) {
+            self.use_or_place(id, &action, face)
+        } else {
+            Ok(())
+        };
+        // Whatever the client expected, it is told what is there.
+        self.send_blocks(id, [action.pos, face.step(action.pos)]);
+        used
+    }
+
+    /// Uses the block that a player clicked, or places what they hold.
+    fn use_or_place(
+        &mut self,
+        id: ConnectionId,
+        action: &UseItemOn,
+        face: Face,
+    ) -> Result<(), &'static str> {
+        if self.try_use_block(id, action) {
             if let Some(hand) = super::appearance::Hand::from_protocol(action.hand) {
                 self.broadcast_use_swing(id, hand);
             }
@@ -246,7 +248,7 @@ impl Game {
             MAIN_HAND => player.inventory.held_slot(),
             _ => OFF_HAND_SLOT,
         };
-        if self.tend(id, &action, slot, face) {
+        if self.tend(id, action, slot, face) {
             return Ok(());
         }
         let Some(player) = self.players.get(&id) else {
@@ -277,13 +279,8 @@ impl Game {
                     None,
                 )
                 .is_some();
-            if let Some(player) = self.players.get_mut(&id) {
-                player.acknowledge(action.sequence);
-                if spawned && survival {
-                    let before = player.slots();
-                    player.inventory.consume(slot, 1).map_err(|_| MALFORMED)?;
-                    player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
-                }
+            if spawned && survival {
+                self.use_up_one(id, slot)?;
             }
             return Ok(());
         }
@@ -306,13 +303,8 @@ impl Game {
                     ],
                 )
                 .is_some();
-            if let Some(player) = self.players.get_mut(&id) {
-                player.acknowledge(action.sequence);
-                if spawned && survival {
-                    let before = player.slots();
-                    player.inventory.consume(slot, 1).map_err(|_| MALFORMED)?;
-                    player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
-                }
+            if spawned && survival {
+                self.use_up_one(id, slot)?;
             }
             return Ok(());
         }
@@ -320,23 +312,6 @@ impl Game {
         // takes its place.
         let can_place = matches!(player.game_mode, GameMode::Survival | GameMode::Creative)
             && within_reach(player.eyes(), player.block_range(), action.pos);
-        let fallback = held.as_deref().map_or_else(
-            || face.step(action.pos),
-            |item| {
-                let request = PlacementRequest {
-                    item,
-                    clicked_pos: action.pos,
-                    face,
-                    cursor: [action.cursor_x, action.cursor_y, action.cursor_z],
-                    yaw: player.yaw,
-                    pitch: player.pitch,
-                    sneaking: player.sneaking,
-                };
-                placement::fallback_target(&request, &self.source.tables, &self.block_tags, |p| {
-                    self.store.block(p.0, p.1, p.2)
-                })
-            },
-        );
         let edits = if can_place && let Some(item) = held.as_deref() {
             let request = PlacementRequest {
                 item,
@@ -367,7 +342,7 @@ impl Game {
         } else {
             None
         };
-        let placed = self.resolve_edits(id, fallback, edits.as_deref(), action.sequence);
+        let placed = self.apply_edits(edits.as_deref().unwrap_or_default());
         if placed {
             // Others see the placing arm swing, as on the official server.
             if let Some(hand) = super::appearance::Hand::from_protocol(action.hand) {
@@ -380,75 +355,50 @@ impl Game {
                 self.start_tip(pos);
             }
         }
-        if placed
-            && let Some(player) = self.players.get_mut(&id)
-            && player.game_mode == GameMode::Survival
-        {
-            player.inventory.consume(slot, 1).map_err(|_| MALFORMED)?;
+        let survival = |player: &Player| player.game_mode == GameMode::Survival;
+        if placed && self.players.get(&id).is_some_and(survival) {
+            self.use_up_one(id, slot)?;
         }
         Ok(())
     }
 
-    /// Applies every edit in `changes` (or refuses when `None`), acknowledges
-    /// `sequence` to the actor and sends the resulting state to everyone who
-    /// has the chunk, the actor included, so a refused prediction is undone.
-    /// Returns whether any block changed.
-    fn resolve_edits(
-        &mut self,
-        actor: ConnectionId,
-        fallback: BlockPos,
-        changes: Option<&[(BlockPos, u32)]>,
-        sequence: u32,
-    ) -> bool {
+    /// Takes one item out of a slot and shows the player what is left.
+    fn use_up_one(&mut self, id: ConnectionId, slot: u8) -> Result<(), &'static str> {
+        let Some(player) = self.players.get_mut(&id) else {
+            return Ok(());
+        };
+        let before = player.slots();
+        player.inventory.consume(slot, 1).map_err(|_| MALFORMED)?;
+        player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
+        Ok(())
+    }
+
+    /// Makes every one of the `edits`. Returns whether any block changed.
+    fn apply_edits(&mut self, edits: &[(BlockPos, u32)]) -> bool {
         let mut changed = false;
-        if let Some(edits) = changes {
-            for &(pos, state) in edits {
-                if self.set_block(pos, state) {
-                    changed = true;
-                }
-            }
-        }
-        if let Some(player) = self.players.get_mut(&actor) {
-            player.acknowledge(sequence);
-            if !changed && let Some(current) = self.store.block(fallback.0, fallback.1, fallback.2)
-            {
-                player
-                    .handle
-                    .send(Outgoing::Packet(block_update(fallback, current)));
-            }
+        for &(pos, state) in edits {
+            changed |= self.set_block(pos, state);
         }
         changed
     }
 
-    /// Applies `change` at `pos` (or refuses it when `None`), acknowledges
-    /// `sequence` to the actor and sends the resulting state to everyone who
-    /// has the chunk, the actor included, so a refused prediction is undone.
-    /// Returns whether the block changed.
-    pub(super) fn resolve(
-        &mut self,
-        actor: ConnectionId,
-        pos: (i32, i32, i32),
-        change: Option<u32>,
-        sequence: u32,
-    ) -> bool {
-        let changed = change.is_some_and(|state| self.set_block(pos, state));
-        let current = self.store.block(pos.0, pos.1, pos.2);
-        let kept = !changed
-            && current
-                .zip(change)
-                .is_some_and(|(old, new)| self.destroys_unread_stacks(pos, old, new));
-        if let Some(player) = self.players.get_mut(&actor) {
-            player.acknowledge(sequence);
-            if kept && let Some(message) = system_message(HOLDS_UNREAD_STACKS) {
-                player.tell(message);
-            }
-            if !changed && let Some(current) = current {
-                player
-                    .handle
-                    .send(Outgoing::Packet(block_update(pos, current)));
-            }
+    /// Lets `actor` break the block at `pos`, or shows them that it is still there. Returns
+    /// whether it broke.
+    pub(super) fn break_for(&mut self, actor: ConnectionId, pos: BlockPos) -> bool {
+        let air = self.source.tables.air_state();
+        if self.set_block(pos, air) {
+            return true;
         }
-        changed
+        let current = self.store.block(pos.0, pos.1, pos.2);
+        let kept = current.is_some_and(|old| self.destroys_unread_stacks(pos, old, air));
+        if let Some(player) = self.players.get_mut(&actor)
+            && kept
+            && let Some(message) = system_message(HOLDS_UNREAD_STACKS)
+        {
+            player.tell(message);
+        }
+        self.send_blocks(actor, [pos]);
+        false
     }
 
     /// Whether player `id` can reach the block at `pos`, from where they
@@ -626,7 +576,7 @@ impl Game {
         }
     }
 
-    /// Changes one block: the journal, the store and every viewer. An edit
+    /// Changes one block in the journal and the store, and remembers to tell its viewers. An edit
     /// the journal does not take is refused, so nobody is shown a change
     /// that a crash would lose, and so is one that would destroy stacks
     /// RustMC cannot read.
@@ -649,15 +599,7 @@ impl Game {
         let Some(previous) = self.write_block((x, y, z), state) else {
             return false;
         };
-        let chunk = chunk_of(f64::from(x), f64::from(z));
-        let update = std::sync::Arc::new(block_update((x, y, z), state));
-        for player in self.players.values() {
-            if player.view.has_sent(chunk) {
-                player
-                    .handle
-                    .send(Outgoing::Shared(std::sync::Arc::clone(&update)));
-            }
-        }
+        self.block_news.add_block((x, y, z));
         self.sign_block_changed((x, y, z), current, state);
         self.chest_block_changed((x, y, z), current, state);
         self.on_block_changed((x, y, z), Some(previous), state);

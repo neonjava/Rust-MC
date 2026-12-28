@@ -162,8 +162,8 @@ fn a_sign_is_written_once_by_one_player_and_survives_a_crash() {
     next_message(&mut writer);
     let below = (SIGN.0, SIGN.1 - 1, SIGN.2);
     writer.send(play::serverbound::USE_ITEM_ON, &use_item_on(below, 1, 1));
-    assert_eq!(first_line(&next_sign(&mut writer).0), "");
     let opened = receive_until(&mut writer, play::clientbound::OPEN_SIGN_EDITOR);
+    assert_eq!(first_line(&next_sign(&mut writer).0), "");
     let mut expected = pack_block_position(SIGN.0, SIGN.1, SIGN.2)
         .to_be_bytes()
         .to_vec();

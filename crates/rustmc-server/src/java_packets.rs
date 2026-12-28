@@ -166,6 +166,7 @@ pub mod play {
         pub const POST_EFFECTS: u32 = 83;
         pub const RESPAWN: u32 = 84;
         pub const ROTATE_HEAD: u32 = 85;
+        pub const SECTION_BLOCKS_UPDATE: u32 = 86;
         pub const SET_CHUNK_CACHE_CENTER: u32 = 96;
         pub const SET_DEFAULT_SPAWN_POSITION: u32 = 99;
         pub const SET_ENTITY_DATA: u32 = 101;

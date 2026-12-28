@@ -17,7 +17,10 @@
 //!     `0.20` while sprinting (airborne steps add no horizontal sprint cost).
 //!   - Breaking a block in Survival: `0.005` (including zero-hardness blocks).
 //!   - Natural healing: `min(saturation, 6.0)` for fast heal, `6.0` for slow.
-//!   - Fall damage: `0.0` (verified live on official 26.3).
+//!   - A blow that hurts somebody: `0.1`, from `combat/blow`.
+//!   - Losing health to a blow, an arrow, an explosion, fire, lava, a cactus or
+//!     lightning: `0.1`; to falls, water, potions and the rest: `0.0`. Nothing
+//!     if absorption or Resistance takes all of it.
 //! - Each tick:
 //!   - If `exhaustion > 4.0`, subtract `4.0` once; decrement `saturation` by
 //!     `1.0` (floored at `0.0`), else if not Peaceful decrement `food` by `1`.
@@ -37,7 +40,7 @@
 //! `PLAYER_COMMAND` sprinting, `CHANGE_DIFFICULTY` (packet 10), `/difficulty`,
 //! `server.properties` `difficulty`, and `player.dat` persistence.
 //!
-//! TODO: exhaustion from attacking and from being hit by creatures.
+//! TODO: nothing known.
 //!
 //! Sources: direct measurements on the official Java 26.3 server
 //! (docs/PROVENANCE.md); minecraft.wiki `Hunger`, `Difficulty`,

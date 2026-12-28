@@ -344,23 +344,6 @@ fn item_to_base_block(
     Some(mapped.to_owned())
 }
 
-/// Resolves which cell the placement targets when a refusal must be undone on
-/// the actor's client.
-pub fn fallback_target(
-    request: &PlacementRequest<'_>,
-    tables: &RegistryTables,
-    tags: &BlockTags,
-    block_at: impl Fn(BlockPos) -> Option<u32>,
-) -> BlockPos {
-    if let Some(state) = block_at(request.clicked_pos)
-        && let Some(key) = tables.state_name(state)
-        && is_replaceable(key, tags)
-    {
-        return request.clicked_pos;
-    }
-    request.face.step(request.clicked_pos)
-}
-
 /// Pure placement planner: returns the ordered list of `(position, state_id)`
 /// edits to apply, or `None` if the block cannot be placed.
 pub fn plan(

@@ -278,6 +278,8 @@ pub struct SmeltRecipe {
     pub result_id: String,
     /// Base cooking time in ticks from JSON (`cookingtime`, default 200).
     pub base_cooking_time: u16,
+    /// Experience for each cooked item (`experience`, default 0).
+    pub experience: f32,
 }
 
 impl SmeltRecipe {
@@ -322,6 +324,16 @@ pub struct Recipes {
 }
 
 impl Recipes {
+    /// The experience for each item that the recipe called `name` cooked; 0 if there is none.
+    #[must_use]
+    pub fn experience_of(&self, name: &str) -> f32 {
+        [&self.smelting, &self.blasting, &self.smoking]
+            .into_iter()
+            .flatten()
+            .find(|recipe| recipe.name == name)
+            .map_or(0.0, |recipe| recipe.experience)
+    }
+
     /// Looks up the smelting, blasting, or smoking recipe for `input_item`.
     #[must_use]
     pub fn smelt(&self, kind: FurnaceKind, input_item: &str) -> Option<&SmeltRecipe> {

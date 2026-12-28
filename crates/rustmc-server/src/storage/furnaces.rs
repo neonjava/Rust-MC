@@ -10,8 +10,7 @@
 //! `RecipesUsed`), preserving unread item stacks via `KeptStack`, preserving
 //! extra tags on furnace block entities, and preserving all other block
 //! entities when saving a chunk.
-//! TODO: awarding stored `RecipesUsed` experience when taking output (tracked
-//! for later).
+//! TODO: nothing known.
 //!
 //! Sources: Anvil chunk files and `data get block` output from the official
 //! Java 26.3 server (`docs/PROVENANCE.md`, furnaces); minecraft.wiki `Furnace`.

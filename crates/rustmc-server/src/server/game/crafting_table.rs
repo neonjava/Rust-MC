@@ -82,7 +82,6 @@ impl Game {
         &mut self,
         id: ConnectionId,
         pos: (i32, i32, i32),
-        sequence: u32,
         base: &str,
     ) -> bool {
         if base != CRAFTING_TABLE_BLOCK {
@@ -126,7 +125,6 @@ impl Game {
         );
         player.handle.send(Outgoing::Packet(open_pkt));
         player.handle.send(Outgoing::Packet(content_pkt));
-        player.acknowledge(sequence);
         true
     }
 

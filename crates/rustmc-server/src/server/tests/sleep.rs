@@ -4,9 +4,7 @@
 //! Why: sleeping only works together, across entity data, blocks, messages and
 //! the clock. The numbers behind it are tested in `game::sleep`.
 
-use super::use_block::{
-    decode_block_update, start_switch_server, switch_registry_table, use_block,
-};
+use super::use_block::{start_switch_server, switch_registry_table, use_block};
 use super::*;
 use crate::server::world::flat::SURFACE_Y;
 use crate::storage::world_files::{LevelData, WorldFiles};
@@ -107,15 +105,16 @@ fn two_players_sleep_through_the_night() {
     assert!(is_told(&own, "block.minecraft.set_spawn"));
     let y = f64::from(SURFACE_Y);
     assert_eq!(teleported_to(&own), Some([1.5, y + 0.6875, 0.5]));
-    let seen = collect_while_waiting(&mut two, |packets| shows_asleep(packets, 1, heads[0]));
-    assert!(shows_asleep(&seen, 1, heads[0]));
-    let taken = |(at, part): (_, &str)| {
-        seen.iter().any(|packet| {
-            packet.id == play::clientbound::BLOCK_UPDATE
-                && decode_block_update(&packet.body) == (at, bed(true, part))
-        })
+    let is_taken = |packets: &[Packet], at, part| {
+        let mut blocks = packets.iter().flat_map(blocks_of);
+        blocks.any(|block| block == (at, bed(true, part)))
     };
-    assert!(taken((heads[0], "head")) && taken((feet[0], "foot")));
+    let shows_all = |packets: &[Packet]| {
+        shows_asleep(packets, 1, heads[0])
+            && is_taken(packets, heads[0], "head")
+            && is_taken(packets, feet[0], "foot")
+    };
+    assert!(shows_all(&collect_while_waiting(&mut two, shows_all)));
 
     // The bed is taken, so the other player needs their own.
     use_block(&mut two, feet[0], TOP, 1);

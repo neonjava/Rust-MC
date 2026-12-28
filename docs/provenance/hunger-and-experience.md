@@ -48,6 +48,17 @@ server:
     on RustMC; Easy stopped at `10.0`, Normal stopped at `1.0`, Hard starved
     to death (`0.0`) and respawned to `(20.0, 20, 5.0)` with **0 differences**.
 
+## Exhaustion from fights (28 December 2026)
+
+Read from `foodExhaustionLevel` in the saved players of the official server, before and after single
+blows:
+
+- A blow that counts costs the striker 0.1. One that comes too early, or hits somebody in Creative
+  mode, costs nothing.
+- Whoever loses health pays the `exhaustion` of the damage type: 0.1 for blows, arrows, explosions,
+  fire, lava, cactus and lightning, 0 for falls, drowning, magic, burning and starving.
+- Nothing is added when absorption or resistance takes all of the harm.
+
 ## Eating and drinking (17 December 2026)
 
 Eating and drinking wire packets, durations, food/saturation restoration,

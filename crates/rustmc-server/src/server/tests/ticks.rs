@@ -128,8 +128,8 @@ fn scheduled_fluid_tick_persists_across_shutdown_and_runs_after_restart() {
         crate::protocol::slot::encode_slot(&Some(lava), &ids, &dynamic, &mut slot).expect("slot");
         client.send(play::serverbound::SET_CREATIVE_MODE_SLOT, &slot);
         client.send(play::serverbound::USE_ITEM_ON, &use_item_on(ground, 1, 5));
-        let update = receive_until(&mut client, play::clientbound::BLOCK_UPDATE);
-        assert_eq!(block_update_of(&update).0, target);
+        let lava = tables.state("minecraft:lava[level=0]").expect("lava").id;
+        wait_for_blocks(&mut client, &[(target, lava)]);
         // Shut down well before the 30-tick (1.5 s) lava delay elapses.
         drop(client);
         drop(server);

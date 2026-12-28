@@ -348,7 +348,6 @@ impl Game {
         &mut self,
         id: ConnectionId,
         pos: (i32, i32, i32),
-        sequence: u32,
         base: &str,
         props: &str,
     ) -> bool {
@@ -367,9 +366,6 @@ impl Game {
             let (primary, secondary) = self.resolve_chest_halves(pos, &state);
             if self.is_chest_blocked(primary) || secondary.is_some_and(|p| self.is_chest_blocked(p))
             {
-                if let Some(player) = self.players.get_mut(&id) {
-                    player.acknowledge(sequence);
-                }
                 return true;
             }
             OpenContainer {
@@ -434,7 +430,6 @@ impl Game {
         );
         player.handle.send(Outgoing::Packet(open_pkt));
         player.handle.send(Outgoing::Packet(content_pkt));
-        player.acknowledge(sequence);
 
         let new_viewers = prev_viewers + 1;
         self.notify_container_viewers(&open, prev_viewers, new_viewers);

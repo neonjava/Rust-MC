@@ -338,9 +338,6 @@ impl Game {
                 self.show_own_swing(id, hand);
             }
         }
-        if let Some(player) = self.players.get_mut(&id) {
-            player.acknowledge(action.sequence);
-        }
         true
     }
 

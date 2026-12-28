@@ -4,8 +4,15 @@
 //!
 //! Why: mining times are something every player has a feeling for.
 
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+
 use super::*;
 use crate::item::ItemStack;
+use crate::java_packets::play::clientbound;
+use crate::java_wire::{pack_block_position, put_varint, read_varint, unpack_block_position};
+use crate::server::connection::Outgoing;
+use crate::server::game::falling::tests::{add_player, test_game};
 use crate::server::items::ItemTable;
 use crate::vanilla::feature::BlockTags;
 
@@ -455,4 +462,165 @@ fn haste_and_fatigue_change_the_digging_time() {
     assert_eq!(ticks(&[(MiningFatigue, 3)]), Some(1852));
     assert_eq!(ticks(&[(MiningFatigue, 255)]), None, "as good as never");
     assert_eq!(ticks(&[(Haste, 0), (MiningFatigue, 0)]), Some(42));
+}
+
+const MINER: ConnectionId = 1;
+const FIRST: BlockPos = (3, 100, 3);
+const SECOND: BlockPos = (4, 100, 3);
+const TOO_FAR: BlockPos = (14, 100, 3);
+/// How long dirt takes with bare hands.
+const DIRT_TICKS: u64 = 15;
+
+/// Somebody who digs in a world with three blocks of dirt, one of them out of reach.
+struct Mine {
+    game: Game,
+    told: Receiver<Outgoing>,
+    dir: PathBuf,
+}
+
+impl Mine {
+    fn new() -> Self {
+        let (mut game, dir) = test_game(&[(0, 0)]);
+        let told = add_player(&mut game, MINER, [2.5, 100.0, 1.5]);
+        game.players.get_mut(&MINER).expect("miner").on_ground = true;
+        let dirt = [FIRST, SECOND, TOO_FAR].map(|pos| (pos, "minecraft:dirt".to_owned()));
+        game.put_together(&dirt);
+        let view = &mut game.players.get_mut(&MINER).expect("miner").view;
+        view.next_batch(&mut game.store).expect("the chunk");
+        game.tell_changed_blocks();
+        told.try_iter().for_each(drop);
+        Self { game, told, dir }
+    }
+
+    fn act(&mut self, status: PlayerActionStatus, pos: BlockPos) {
+        let action = PlayerAction {
+            status,
+            pos,
+            face: 1,
+            sequence: 1,
+        };
+        self.game.handle_dig_action(MINER, &action);
+    }
+
+    fn pass(&mut self, ticks: u64) {
+        for _ in 0..ticks {
+            self.game.tick += 1;
+            self.game.tick_digging();
+        }
+    }
+
+    fn is_there(&self, pos: BlockPos) -> bool {
+        self.game.store.block(pos.0, pos.1, pos.2) != Some(self.game.source.tables.air_state())
+    }
+
+    /// The blocks that the miner was told of since the last time, and whether each was air.
+    fn blocks_told(&self) -> Vec<(BlockPos, bool)> {
+        let air = self.game.source.tables.air_state();
+        let read = |packet: &crate::net::framing::Packet| {
+            let pos = i64::from_be_bytes(packet.body[..8].try_into().expect("position"));
+            let (state, _) = read_varint(&packet.body[8..]).unwrap().unwrap();
+            (unpack_block_position(pos), state == air)
+        };
+        let packets = self.told.try_iter().filter_map(|packet| match packet {
+            Outgoing::Packet(packet) if packet.id == clientbound::BLOCK_UPDATE => {
+                Some(read(&packet))
+            }
+            _ => None,
+        });
+        packets.collect()
+    }
+}
+
+impl Drop for Mine {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+use PlayerActionStatus::{CancelledDigging, FinishedDigging, StartedDigging};
+
+#[test]
+fn a_block_that_a_client_finished_too_early_breaks_when_its_time_is_over() {
+    let mut mine = Mine::new();
+    mine.act(StartedDigging, FIRST);
+    mine.pass(5);
+    mine.act(FinishedDigging, FIRST);
+    // Neither the end of the next dig nor another one finished too early changes that.
+    mine.act(StartedDigging, SECOND);
+    mine.pass(1);
+    mine.act(FinishedDigging, SECOND);
+    mine.act(CancelledDigging, SECOND);
+    mine.pass(DIRT_TICKS - 5 - 1 - 2);
+    assert!(mine.is_there(FIRST), "never sooner than the block takes");
+    mine.pass(1);
+    assert!(!mine.is_there(FIRST));
+    mine.pass(DIRT_TICKS);
+    assert!(mine.is_there(SECOND), "only one at a time");
+}
+
+#[test]
+fn a_dig_goes_on_whatever_else_a_player_does() {
+    let mut mine = Mine::new();
+    mine.act(StartedDigging, FIRST);
+    mine.pass(5);
+    mine.act(StartedDigging, TOO_FAR);
+    mine.act(FinishedDigging, TOO_FAR);
+    mine.act(FinishedDigging, SECOND);
+    let other_slot = 3_i16.to_be_bytes();
+    mine.game.carried_item(MINER, &other_slot).expect("a slot");
+    mine.pass(DIRT_TICKS);
+    assert_eq!(mine.blocks_told(), []);
+    mine.act(FinishedDigging, FIRST);
+    assert!(!mine.is_there(FIRST));
+    assert!(mine.is_there(SECOND) && mine.is_there(TOO_FAR));
+}
+
+#[test]
+fn another_dig_ends_the_first_and_shows_its_block_again() {
+    let mut mine = Mine::new();
+    mine.act(StartedDigging, FIRST);
+    mine.pass(5);
+    mine.act(StartedDigging, SECOND);
+    assert_eq!(mine.blocks_told(), [(FIRST, false)]);
+    mine.pass(DIRT_TICKS);
+    mine.act(FinishedDigging, FIRST);
+    assert!(mine.is_there(FIRST));
+    mine.act(FinishedDigging, SECOND);
+    assert!(!mine.is_there(SECOND));
+}
+
+#[test]
+fn each_click_within_reach_is_answered_with_two_blocks() {
+    let mut mine = Mine::new();
+    let mut click = |pos: BlockPos| {
+        const TOP: u8 = 1;
+        let mut body = vec![0];
+        body.extend(pack_block_position(pos.0, pos.1, pos.2).to_be_bytes());
+        body.push(TOP);
+        for at in [0.5_f32, 1.0, 0.5] {
+            body.extend(at.to_be_bytes());
+        }
+        body.extend([0, 0]);
+        put_varint(1, &mut body);
+        mine.game.use_item_on(MINER, &body).expect("a click");
+        mine.blocks_told()
+    };
+    let above = (FIRST.0, FIRST.1 + 1, FIRST.2);
+    assert_eq!(click(FIRST), [(FIRST, false), (above, true)]);
+    assert_eq!(click(TOO_FAR), []);
+}
+
+#[test]
+fn a_paused_dig_can_be_finished_when_its_time_is_over() {
+    let mut mine = Mine::new();
+    mine.act(StartedDigging, FIRST);
+    mine.pass(5);
+    mine.act(CancelledDigging, FIRST);
+    mine.pass(DIRT_TICKS);
+    assert!(
+        mine.is_there(FIRST),
+        "a paused dig does not finish by itself"
+    );
+    mine.act(FinishedDigging, FIRST);
+    assert!(!mine.is_there(FIRST));
 }

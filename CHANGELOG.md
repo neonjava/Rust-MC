@@ -54,6 +54,9 @@
 - Others see you sprint, swim and crawl. Where there is no room you crouch or crawl, in Creative too, and you reach blocks from the height of your eyes in that pose.
 - Moves of players are sent as on the official server, every second tick and only what changed, which takes about a sixth of the traffic in a crowd.
 - The tab list shows the real latency of everybody. Spectators are only shown to other spectators.
+- Changed blocks are sent once per tick, those of a section together. A filled section of 4,096 blocks is one packet instead of 4,096, and sounds and particles come before the block they belong to.
+- Digging goes on when a slow connection lets the client finish early, when you look at a block out of reach or when you change the held item; before, the block came back. After every click the server shows the clicked block again, so none stays wrong.
+- Furnaces, smokers and blast furnaces give experience when you empty or break them. Wounds from blows, arrows and explosions make hungry.
 - Changed blocks arrive before the server confirms the action, so they no longer flicker. Air climbs back slowly after a change to Creative mode under water.
 - Others see your jumps and hear your splashes and strokes in water, and those of mobs, items and arrows. Players slide down the sides of honey blocks without falling.
 - Death messages appear in the language of each player and name who is to blame: "was doomed to fall by" after a push, "whilst fighting" after a blow, and the weapon if it has a name. Compasses for the last death work, and biome colors blend as on the official server since clients get the hash of the seed.

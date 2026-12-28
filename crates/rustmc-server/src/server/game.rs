@@ -16,6 +16,7 @@ mod appearance;
 mod arrows;
 pub mod attributes;
 mod block_clicks;
+mod block_news;
 mod block_sounds;
 mod blocks;
 mod bottles;
@@ -250,6 +251,8 @@ struct Player {
     creative_drop_spam: u32,
     /// Active Survival block-breaking state.
     digging: Option<digging::ActiveDig>,
+    /// A block that their client finished too early.
+    unfinished: Option<digging::ActiveDig>,
     /// The item in use while the button is held.
     in_use: Option<using::InUse>,
     /// Items that cannot be used yet, and the tick from which they can.
@@ -343,6 +346,8 @@ pub struct Game {
     /// Changed blocks whose neighbours may have lost what held them, while
     /// `drop_unsupported` works through them; `None` at other times.
     support_checks: Option<VecDeque<(i32, i32, i32)>>,
+    /// What changed since players were last told of blocks.
+    block_news: block_news::BlockNews,
     players: HashMap<ConnectionId, Player>,
     next_entity_id: i32,
     /// Where new and respawning players appear.
@@ -462,6 +467,7 @@ impl Game {
             world_spawn: level.spawn,
             new_world,
             support_checks: None,
+            block_news: block_news::BlockNews::default(),
             ids,
             dynamic_ids,
             config,
@@ -730,6 +736,7 @@ impl Game {
                 creative_drop_spam: 0,
                 orbs: xp::Taking::default(),
                 digging: None,
+                unfinished: None,
                 in_use: None,
                 cooldowns: BTreeMap::new(),
                 asleep: None,
@@ -909,12 +916,15 @@ impl Game {
         self.bury_players();
         self.track_players();
         self.sync_equipment();
-        self.tick_digging();
         self.tick_using();
         self.tick_scheduled();
         self.tick_growing();
         self.tick_weather();
         self.tick_lightning();
+        // What digs, falls, moves or explodes from here on changes blocks that are told of in
+        // the next tick, as on the official server.
+        self.tell_changed_blocks();
+        self.tick_digging();
         self.tick_falling();
         self.tick_sign_writers();
         self.tick_drops();
