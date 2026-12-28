@@ -67,7 +67,7 @@
 - Armadillos glance at places beside them, also while a blow throws them.
 - Goats and armadillos stop at food and set off on walks as in vanilla.
 - Animals that die from a blow are heard as they land.
-- Rabbits hop as far and as high as in vanilla, and flee faster.
+- Rabbits hop as far and as high as in vanilla, and flee faster. Their last hop towards food goes all the way.
 - Animals turn their heads to food at once, but goats and armadillos do so slowly.
 - Mobs walk exactly along the middle of their way instead of a little beside it, and silverfish and endermites push at a player every second instead of standing still.
 - The things of a dead player fly off to all sides from their chest, and others can take them after 2 seconds instead of half a second. What was on the cursor or in a crafting grid falls when the body goes or when a player leaves; before, it went back into the inventory.

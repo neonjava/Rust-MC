@@ -64,6 +64,9 @@ their first hop, and 3.2 on the official server.
 ## Food and carrots
 
 - They follow and breed for carrots, golden carrots and dandelions (`rabbit_food`).
+- They stop when the food is within 2.5 blocks, counted from where they are in the air. So the hop that
+  takes them there goes on until they come down: 0.92 blocks far, as all 32 did on the official
+  server, and 0.88 or 0.92 in RustMC (28 December 2026).
 - They steal from ripe carrots, every 240 to 418 ticks and not in the first 200. A bite
   takes one age, with the particles of a broken block. The game rule `mob_griefing`
   forbids it.

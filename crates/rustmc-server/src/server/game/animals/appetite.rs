@@ -10,6 +10,7 @@
 //! food, stood, and walked past them on the official Java 26.3 server
 //! (docs/provenance/mob-behaviour.md).
 
+use super::pets::distance;
 use super::species::AnimalKind;
 use crate::server::game::paths::Aim;
 use crate::vanilla::random::RandomSource;
@@ -85,7 +86,7 @@ impl Appetite {
         tick: u64,
         random: &mut RandomSource,
     ) -> Option<([f64; 3], bool)> {
-        let away = |food: [f64; 3]| (food[0] - at[0]).hypot(food[2] - at[2]);
+        let away = |food: [f64; 3]| distance(food, at);
         // One that did something else meanwhile forgot it.
         let before = self.mind.filter(|(_, _, then)| then + 1 == tick);
         if let Some(ease) = kind.ease() {
@@ -141,6 +142,20 @@ mod tests {
         assert_eq!(goes(2.4, 4), Some(false));
         // It did something else for a while, so the old mind does not count.
         assert_eq!(goes(3.0, 7), None);
+    }
+
+    /// So a rabbit that hops goes on until it comes down.
+    #[test]
+    fn food_is_farther_away_from_one_in_the_air() {
+        let mut random = RandomSource::from_world_seed(1);
+        let goes = |high| {
+            let who = (4, AnimalKind::Rabbit, [HERE[0], high, HERE[2]]);
+            Appetite::default().minds(who, food(2.4), 2, &mut random)
+        };
+        assert_eq!(
+            [0.0, 1.0].map(goes),
+            [false, true].map(|goes| food(2.4).map(|at| (at, goes)))
+        );
     }
 
     #[test]
