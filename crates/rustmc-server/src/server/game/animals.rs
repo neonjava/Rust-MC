@@ -75,8 +75,8 @@ use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, Striker};
 use super::mobs::{
-    Gaze, Habits, Hurry, Look, Mind, STEP_VOLUME, Told, ahead, between, flight_from, knocked,
-    pitch, show, turned, yaw_along,
+    Gaze, Habits, Hurry, Look, Mind, Pass, STEP_VOLUME, Told, ahead, between, flight_from, knocked,
+    pitch, put_before_head, show, turned, yaw_along,
 };
 use super::paths::Aim;
 use super::reach::EYE_HEIGHT;
@@ -844,7 +844,7 @@ impl Game {
             self.remove_animal_for_viewers(eid);
         }
 
-        self.track_animals();
+        self.track_animals(Pass::AfterSteps);
     }
 
     fn is_grass_block(&self, x: i32, y: i32, z: i32) -> bool {
@@ -1058,7 +1058,8 @@ impl Game {
         player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
     }
 
-    fn track_animals(&mut self) {
+    /// Tells viewers of the animals. What changed between two ticks is told before they step.
+    pub(super) fn track_animals(&mut self, pass: Pass) {
         let types = self.animal_types;
         for animal in self.animals.values_mut() {
             let Some(entity_type) = types.get(animal.kind).and_then(|t| i32::try_from(t).ok())
@@ -1066,16 +1067,20 @@ impl Game {
                 continue;
             };
             let pose = animal.pose();
-            let tick = self.tick;
+            let tick = pass.tick(self.tick);
             let hurry = Hurry::of(std::mem::take(&mut animal.mind.jolted), animal.meta_dirty);
             let told = animal
                 .mind
                 .told
                 .get_or_insert_with(|| Told::new(&pose, tick));
+            let is_changed = animal.mind.jolted || animal.meta_dirty;
+            if !pass.tells(is_changed && animal.mind.told.is_some()) {
+                continue;
+            }
             let id = animal.entity_id;
             let mut news = told.news(&pose, tick, hurry);
             if std::mem::take(&mut animal.meta_dirty) {
-                news.push(animal_metadata_packet(animal));
+                put_before_head(&mut news, animal_metadata_packet(animal));
             }
             let gear = |wolf: &Wolf, changed| wolf.gear(id, changed, &self.ids, &self.dynamic_ids);
             if let Some(wolf) = &mut animal.wolf

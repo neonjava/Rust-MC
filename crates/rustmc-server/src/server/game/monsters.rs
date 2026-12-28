@@ -88,8 +88,8 @@ use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, Striker, drop_dared};
 use super::health::takes_damage;
 use super::mobs::{
-    Foe, Gaze, Hurry, Look, Manner, Mind, Pursuit, STEP_VOLUME, Told, Turn, ahead, knocked, pitch,
-    show, turned, yaw_along,
+    Foe, Gaze, Hurry, Look, Manner, Mind, Pass, Pursuit, STEP_VOLUME, Told, Turn, ahead, knocked,
+    pitch, put_before_head, show, turned, yaw_along,
 };
 use super::paths::Aim;
 use super::potions::bottle_of;
@@ -826,7 +826,7 @@ impl Game {
             self.remove_monster_for_viewers(eid);
         }
 
-        self.track_monsters();
+        self.track_monsters(Pass::AfterSteps);
     }
 
     /// Lets a creeper swell with a player `away` from it, or shrink again. Returns whether
@@ -1062,20 +1062,25 @@ impl Game {
         }
     }
 
-    fn track_monsters(&mut self) {
+    /// Tells viewers of the monsters. What changed between two ticks is told before they step.
+    pub(super) fn track_monsters(&mut self, pass: Pass) {
         let types = self.monster_types;
         let bow_id = self.ids.item_id("minecraft:bow");
         for mob in self.monsters.values_mut() {
+            let is_changed = mob.mind.jolted || mob.meta_dirty;
+            if !pass.tells(is_changed && mob.mind.told.is_some()) {
+                continue;
+            }
             let Some(entity_type) = types.get(mob.kind).and_then(|t| i32::try_from(t).ok()) else {
                 continue;
             };
             let pose = mob.pose();
-            let tick = self.tick;
+            let tick = pass.tick(self.tick);
             let hurry = Hurry::of(std::mem::take(&mut mob.mind.jolted), mob.meta_dirty);
             let told = mob.mind.told.get_or_insert_with(|| Told::new(&pose, tick));
             let mut news = told.news(&pose, tick, hurry);
             if std::mem::take(&mut mob.meta_dirty) {
-                news.push(monster_metadata_packet(mob));
+                put_before_head(&mut news, monster_metadata_packet(mob));
             }
             let held = mob.witch.as_mut().and_then(|witch| {
                 let drinks = witch.drinks();

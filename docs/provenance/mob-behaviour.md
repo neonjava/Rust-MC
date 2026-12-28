@@ -305,7 +305,10 @@ struck (six cows, 130 seconds). Blows,
 leaps and hops are sent at once, with the speed, and so are pushes: zombies that touched a player
 were sent again after one tick 87 % of the time, and cows put 0.3 blocks apart in each tick until
 they were apart. A mob whose entity data changes, such as when it gets angry, is sent in that tick
-too: 596 times of 596 for cave spiders. The official server also sends the speed with every other move; players do not see
+too: 596 times of 596 for cave spiders. What players and arrows do to a mob between two ticks is
+told before its next step: the speed, the place where it was struck if that is not known yet, the
+entity data, the head and the speed once more. The first place after the push follows with the next
+regular report (24 blows on cows, 28 December 2026). The official server also sends the speed with every other move; players do not see
 a difference, so RustMC does not.
 
 ## Whom it notices, and when it gives up

@@ -9,10 +9,12 @@ use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_varint, read_varint};
 use crate::net::framing::Packet;
 use crate::server::connection::Outgoing;
+use crate::server::game::animals::{Animal, AnimalKind};
 use crate::server::game::digging::ActiveDig;
 use crate::server::game::dying::Beast;
 use crate::server::game::falling::tests::{add_player, test_game};
 use crate::server::game::fluids::tests::fill_floor;
+use crate::server::game::mobs::Pass;
 use crate::server::items::ItemTable;
 use crate::world::inventory::HEAD_SLOT;
 
@@ -285,4 +287,56 @@ fn a_flood_in_one_tick_counts_only_up_to_its_limit() {
         "full in this tick"
     );
     assert_eq!(count(&mut counted, 8), usize::from(MOST_TOUCHES));
+}
+
+#[test]
+fn a_struck_cow_is_told_as_on_the_official_server() {
+    let (mut game, dir, [told, ..]) = fight();
+    let cow = 900;
+    let at = [8.5, FEET, 7.9];
+    game.animal_types.set(AnimalKind::Cow, 1);
+    let animal = Animal::new_for_test(AnimalKind::Cow, cow, at, 0, 0, false);
+    game.animals.insert(cow, animal);
+    let striker = game.players.get_mut(&STRIKER).expect("player");
+    striker.view.batch_received(64.0);
+    let _ = striker.view.next_batch(&mut game.store);
+    game.track_animals(Pass::AfterSteps);
+    // It went on by less than a step, which nobody was told of yet.
+    let animal = game.animals.get_mut(&cow).expect("a cow");
+    animal.position[2] += 0.05;
+    while told.try_recv().is_ok() {}
+
+    game.tick += 1;
+    let mut body = Vec::new();
+    put_varint(cow as u32, &mut body);
+    game.attack_entity(STRIKER, &body).expect("a blow");
+    game.track_animals(Pass::BeforeSteps);
+    game.tell_struck_mobs();
+    let packets: Vec<Packet> = std::iter::from_fn(|| told.try_recv().ok())
+        .filter_map(|told| match told {
+            Outgoing::Packet(packet) => Some(packet),
+            Outgoing::Shared(packet) => Some((*packet).clone()),
+            _ => None,
+        })
+        .filter(|packet| {
+            read_varint(&packet.body)
+                .ok()
+                .flatten()
+                .is_some_and(|id| id.0 == cow as u32)
+        })
+        .collect();
+    let ids: Vec<u32> = packets.iter().map(|packet| packet.id).collect();
+    let motion = clientbound::SET_ENTITY_MOTION;
+    let step = clientbound::MOVE_ENTITY_POS;
+    let data = clientbound::SET_ENTITY_DATA;
+    let after_harm = ids.iter().position(|id| *id == motion).expect("its speed");
+    assert_eq!(ids[after_harm..], [motion, step, data, motion]);
+    // The step is the one before the blow, a 20th of a block.
+    let move_z = &packets[after_harm + 1].body;
+    let z = i16::from_be_bytes([move_z[move_z.len() - 2], move_z[move_z.len() - 1]]);
+    assert_eq!(z, 205);
+    // Nothing is left to tell until its next turn.
+    game.track_animals(Pass::BeforeSteps);
+    assert!(told.try_recv().is_err());
+    let _ = std::fs::remove_dir_all(dir);
 }

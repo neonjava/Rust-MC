@@ -912,6 +912,8 @@ impl Game {
         // get the player whole.
         self.sync_entity_data();
         self.tell_pushes(combat::Told::Next);
+        self.track_animals(mobs::Pass::BeforeSteps);
+        self.track_monsters(mobs::Pass::BeforeSteps);
         self.tell_struck_mobs();
         self.bury_players();
         self.track_players();

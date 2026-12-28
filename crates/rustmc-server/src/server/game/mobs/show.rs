@@ -6,6 +6,7 @@
 //! tick of a push, turns of body and head by themselves, whole positions after a long way
 //! and from time to time, and the speed after a blow or a push. Viewers who come later are
 //! shown the place the others know, so that the short moves fit for all of them.
+//! What happens to a mob between two ticks is told before its next step.
 //! TODO: nothing known. The official server also sends the speed with every plain step; that
 //! is left out on purpose, since nobody sees a difference.
 //!
@@ -100,6 +101,37 @@ impl Hurry {
             (false, false) => Self::None,
         }
     }
+}
+
+/// When in a tick viewers are told of mobs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::server::game) enum Pass {
+    /// Before they step: only of what players, arrows and others did to them since their last
+    /// step, with the place where that happened.
+    BeforeSteps,
+    AfterSteps,
+}
+
+impl Pass {
+    /// Whether it is the turn of a mob that `is_changed` or not.
+    pub fn tells(self, is_changed: bool) -> bool {
+        is_changed || self == Self::AfterSteps
+    }
+
+    /// The tick of the last step that viewers are told of in `tick`.
+    pub fn tick(self, tick: u64) -> u64 {
+        match self {
+            Self::BeforeSteps => tick.saturating_sub(1),
+            Self::AfterSteps => tick,
+        }
+    }
+}
+
+/// Adds the entity data to the `news` of a mob, which come before the turn of its head.
+pub(in crate::server::game) fn put_before_head(news: &mut Vec<Packet>, data: Packet) {
+    let turns = |packet: &Packet| packet.id == clientbound::ROTATE_HEAD;
+    let at = news.iter().position(turns).unwrap_or(news.len());
+    news.insert(at, data);
 }
 
 fn units(position: [f64; 3]) -> [i64; 3] {
