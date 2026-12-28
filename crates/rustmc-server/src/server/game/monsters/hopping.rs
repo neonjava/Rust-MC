@@ -245,7 +245,7 @@ impl Game {
         };
         let is_tiny = hopper.is_tiny();
         if hops {
-            mob.velocity[1] = JUMP;
+            mob.velocity[1] = JUMP * self.jumps_from(mob.position, mob.bounds().0);
             mob.mind.jolted = true;
             let (name, high) = if is_tiny {
                 ("minecraft:entity.slime.jump_small", 1.4)

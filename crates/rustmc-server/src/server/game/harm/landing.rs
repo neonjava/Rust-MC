@@ -15,8 +15,8 @@
 //! - Each tick in lava halves the fall so far.
 //!
 //! Done: everything above.
-//! TODO: bouncing off slime and beds is left to the client; Slow Falling, Jump
-//! Boost and Feather Falling; farmland and turtle eggs under a fall.
+//! TODO: Slow Falling, Jump Boost and Feather Falling; farmland and turtle eggs under a
+//! fall.
 //!
 //! Sources: measurements on the official Java 26.3 server; its block tags
 //! `fall_damage_resetting` and `beds`.

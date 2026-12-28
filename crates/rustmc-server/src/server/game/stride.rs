@@ -6,14 +6,14 @@
 //! Done: boxes of every shape, among them slabs, stairs, fences and campfires;
 //! steps up to 0.6 blocks without a jump and jumps of one block; falls that get
 //! faster, speed that builds up and runs out over a few ticks, chickens that flutter
-//! down, water and lava (`stride/wet.rs`), and spiders on walls.
-//! TODO: slower steps on soul sand and ice, and sinking slowly in webs and
-//! powder snow.
+//! down, water and lava (`stride/wet.rs`), ice, soul sand, honey, slime, beds, webs and
+//! powder snow (`stride/ground.rs`), and spiders on walls.
 //!
 //! Sources: minecraft.wiki `Entity` (gravity 0.08, drag 0.98) and `Jumping`
 //! (0.42), `Slipperiness` (0.6 and 0.91, which make the grip); the step height as measured for players
 //! (docs/provenance/movement-checks.md).
 
+pub(super) mod ground;
 mod wet;
 
 use super::Game;
@@ -21,6 +21,7 @@ use super::fluids::FluidKind;
 use super::movement::room::{Blocks, Room, walls_in};
 use super::movement::{STEP, WorldBlocks};
 use super::splashes::Dip;
+use ground::{Ground, ground_below, hampers, underfoot};
 pub(super) use wet::{Wet, way_to_swim};
 
 /// Blocks per tick that a falling mob gains, and the share it keeps.
@@ -92,8 +93,19 @@ pub(super) fn stride(
     wet: Option<Wet>,
     blocks: &mut impl Blocks,
 ) -> bool {
-    let kept = kept(stance.on_ground);
-    let hold = 1.0 - kept;
+    let body = (legs.half_width, legs.height);
+    // The ground of its last step holds it, also if that ended beyond an edge.
+    let ground = if stance.on_ground {
+        ground_below(stance.position, legs.half_width, blocks)
+    } else {
+        Ground::PLAIN
+    };
+    let (kept, hold) = if stance.on_ground {
+        (ground.keeps(), GRIP * ground.grips())
+    } else {
+        (1.0 - GLIDE, GLIDE)
+    };
+    let hampered = hampers(stance.position, body, blocks);
     // Who flies from a blow has no say in it.
     let way = if knocked { [0.0; 2] } else { way };
     let along = |axis: usize, wanted: f64| {
@@ -113,6 +125,11 @@ pub(super) fn stride(
             )
         }
     };
+
+    // What holds a body takes its part of each step, and all speed after it.
+    let [part_x, part_y, part_z] = hampered.unwrap_or([1.0; 3]);
+    let (push_x, fall, push_z) = (push_x * part_x, fall * part_y, push_z * part_z);
+    let left = if hampered.is_some() { 0.0 } else { 1.0 };
 
     let is_deep = wet.is_some_and(|wet| wet.is_deep());
 
@@ -162,8 +179,17 @@ pub(super) fn stride(
     for (place, by) in stance.position.iter_mut().zip(done) {
         *place += by;
     }
+    // Slime and beds throw it up again.
+    let (thrown, held) = if landed {
+        let floor = underfoot(stance.position, legs.half_width, blocks);
+        let thrown = floor.throws(fall, down) * left;
+        (thrown, floor.holds(thrown))
+    } else {
+        (0.0, 1.0)
+    };
+    let sticks = ground_below(stance.position, legs.half_width, blocks).sticks;
     // A wall ends the speed towards it, and the ground, the air or the water takes its share.
-    let kept = wet.as_ref().map_or(kept, Wet::keeps);
+    let kept = wet.as_ref().map_or(kept, Wet::keeps) * left * held * sticks;
     for (axis, push) in [(0, push_x), (2, push_z)] {
         let is_free = (done[axis] - push).abs() <= NOTHING;
         stance.velocity[axis] = if is_free { push * kept } else { 0.0 };
@@ -171,9 +197,9 @@ pub(super) fn stride(
     stance.on_ground = landed;
     // A floor or a ceiling ends the speed up and down.
     let mut speed = if (done[1] - fall).abs() > NOTHING {
-        0.0
+        thrown
     } else {
-        fall
+        fall * left
     };
     speed = match &wet {
         Some(wet) => wet.slowed(speed),
@@ -186,7 +212,11 @@ pub(super) fn stride(
         speed = CLIMB;
         stance.on_ground = false;
     } else if jumps {
-        speed = if is_deep { WET_JUMP } else { JUMP };
+        speed = if is_deep {
+            WET_JUMP
+        } else {
+            JUMP * ground.jumps
+        };
         stance.on_ground = false;
     } else if blocked && wet.is_some_and(|wet| wet.depth < speed + BANK) {
         // Out of the water, if there is room above the bank.
@@ -250,6 +280,11 @@ impl Game {
             enters: is_in && !was_in,
         };
         (is_blocked, dip)
+    }
+
+    /// How high a mob jumps from where it stands, as a part of a jump from most blocks.
+    pub(super) fn jumps_from(&mut self, position: [f64; 3], half_width: f64) -> f64 {
+        ground_below(position, half_width, &mut self.walls()).jumps
     }
 
     /// The blocks of the world as mobs run into them.

@@ -246,6 +246,36 @@ step of the copy: 94 % of the told speeds were the same to the last digit.
 
 Entity data index 15, bit `04`, shows that a monster is angry.
 
+## What the ground does to them
+
+Measured on the official 26.3 server on 28 December 2026: zombies that hunted across strips of 14
+blocks, and cows that fell from 5 blocks onto patches of the same blocks and were struck there.
+
+| Ground | A zombie needs, in ticks | A blow carries a cow in three ticks |
+| --- | --- | --- |
+| Grass, soul soil, mud | 120 | 0.817 blocks |
+| Ice, packed ice | 126 | 1.08 |
+| Blue ice | 120 | 1.09 |
+| Soul sand, honey | 207 | 0.567 |
+| Slime | 7.5 blocks in 14 seconds | |
+| Cobweb | 3 blocks in 14 seconds | 0.1 |
+| Berry bush | not entered | 0.32 |
+| Powder snow | not entered | 0.36 |
+
+These rules give the same values, and RustMC follows them:
+
+- A mob keeps the slipperiness of the ground times 0.91 of its speed: 0.6 for most blocks, 0.8 for
+  slime, 0.98 for ice and 0.989 for blue ice. Its feet push less by the third power of 0.6 through
+  that value, so it gets hardly faster on ice, but needs long to start and to stop.
+- Soul sand and honey leave 0.4 of the speed, also right above them. The block that counts is the
+  one half a block below the feet. Jumps from honey are half as fast.
+- Slime leaves 0.4 of the speed, and a little more to who moves up or down, up to 0.1 blocks per tick.
+- Webs leave a quarter of each step to the side and a twentieth down, berry bushes 0.8 and 0.75,
+  powder snow 0.9 and 1.5. All speed is gone after the step.
+- Slime gives back the whole speed of a fall and beds three quarters. The speed is the one at the
+  moment of the touch: it grows within the tick by the part of it that went by. With that a cow's
+  way over 60 ticks agrees to 0.006 blocks, and without it is up to 0.2 off.
+
 ## Sounds
 
 - After a call an animal is silent for 120 ticks, an ocelot for 900 and a monster for 80. Then

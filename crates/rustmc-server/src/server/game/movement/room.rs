@@ -6,6 +6,7 @@
 //! in docs/provenance/movement-checks.md.
 
 use super::super::explosion::shapes::Cuboid;
+use super::super::stride::ground::Ground;
 
 /// How far a box may reach into another and still only touch it.
 const TOUCH: f64 = 1.0e-6;
@@ -84,6 +85,16 @@ impl Room {
 /// Gives each box of the block in a cell to a function.
 pub(in crate::server::game) trait Blocks {
     fn each_box(&mut self, cell: [i32; 3], take: &mut dyn FnMut(&Cuboid));
+
+    /// What the block in `cell` does to who walks on it. `None` for air.
+    fn footing(&mut self, _cell: [i32; 3]) -> Option<Ground> {
+        Some(Ground::PLAIN)
+    }
+
+    /// The part of a step that the block in `cell` leaves to who is in it.
+    fn hampers(&mut self, _cell: [i32; 3]) -> Option<[f64; 3]> {
+        None
+    }
 }
 
 /// The boxes that reach into `room`. Who is in a block already at `start`, such as

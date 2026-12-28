@@ -170,13 +170,12 @@ fn scheduled_fluid_tick_persists_across_shutdown_and_runs_after_restart() {
         let mut spread_seen = false;
         while !spread_seen && Instant::now() < deadline {
             let packet = client.receive();
-            if packet.id == play::clientbound::BLOCK_UPDATE {
-                let (pos, state) = block_update_of(&packet);
-                spread_seen = neighbours.contains(&pos)
-                    && tables
-                        .state_name(state)
-                        .is_some_and(|name| name.starts_with("minecraft:lava"));
-            }
+            // One tick changes several of them, in more than one section.
+            spread_seen = blocks_of(&packet).into_iter().any(|(pos, state)| {
+                let name = tables.state_name(state);
+                neighbours.contains(&pos)
+                    && name.is_some_and(|name| name.starts_with("minecraft:lava"))
+            });
         }
         assert!(
             spread_seen,

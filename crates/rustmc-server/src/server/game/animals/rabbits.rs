@@ -362,7 +362,7 @@ impl Game {
         }
         let (push, up) = rabbit.hop(animal.on_ground, way);
         if let Some(up) = up {
-            animal.velocity[1] = up;
+            animal.velocity[1] = up * self.jumps_from(animal.position, animal.bounds().0);
             animal.mind.jolted = true;
             self.broadcast_animal_event(animal.entity_id, EVENT_HOPS);
             let high = ((self.random.next_float() - self.random.next_float()) * 0.2 + 1.0) * 0.8;

@@ -64,9 +64,6 @@ pub const ITEM_ENTITY_TYPE: &str = "minecraft:item";
 pub const GRAVITY: f64 = 0.04;
 /// Fraction of its speed an item keeps each tick in the air.
 pub const DRAG: f64 = 0.98;
-/// Fraction of horizontal speed an item keeps each tick on ordinary ground,
-/// besides the drag of the air.
-pub const GROUND_FRICTION: f64 = 0.6;
 /// Below this speed an item on the ground stops.
 const RESTING_SPEED: f64 = 0.003;
 /// How a block drop starts: upward speed, the most it moves to each side, and

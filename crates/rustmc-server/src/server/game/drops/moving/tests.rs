@@ -88,7 +88,7 @@ fn it_slides_as_far_as_on_the_official_server() {
         let mut item = dropped([0.0; 3], [0.0, 0.0, 0.3]);
         for far in [soon, later] {
             for _ in 0..20 {
-                item.advance(Ground::of(Some(block)), &mut yard);
+                item.advance(Ground::of(block), &mut yard);
             }
             assert_at(&item, [0.0, top, far], block);
         }
@@ -98,7 +98,7 @@ fn it_slides_as_far_as_on_the_official_server() {
 #[test]
 fn it_floats_up_and_sinks_as_on_the_official_server() {
     const SURFACE: f64 = -1.0 / 9.0;
-    let ground = Ground::of(None);
+    let ground = Ground::PLAIN;
     let track = |from: [f64; 3], speed: [f64; 3], wall: i32, checks: &[(u32, [f64; 3])]| {
         let mut yard = Yard { top: -3.0, wall };
         let mut item = dropped(from, speed);
@@ -128,7 +128,7 @@ fn it_floats_up_and_sinks_as_on_the_official_server() {
 #[test]
 fn a_stream_takes_it_along() {
     const SURFACE: f64 = -1.0 / 9.0;
-    let ground = Ground::of(None);
+    let ground = Ground::PLAIN;
     let mut item = dropped([0.0, -0.2368, 0.0], [0.0, -0.1152, 0.014]);
     let official = [
         [0.0, -0.3516, 0.0278],
@@ -154,7 +154,7 @@ fn lava_takes_it_along_slowly() {
             ..wet
         });
         let before = item.item.position[2];
-        item.advance(Ground::of(None), &mut Yard { top: -1.0, ..OPEN });
+        item.advance(Ground::PLAIN, &mut Yard { top: -1.0, ..OPEN });
         item.drift();
         speeds.push(item.item.position[2] - before);
     }
@@ -216,7 +216,7 @@ fn viewers_can_follow_it_from_where_it_appeared() {
     for tick in 1..=40_i16 {
         let before = item.item.velocity;
         item.item.age = tick;
-        item.advance(Ground::of(None), &mut Yard { ..OPEN });
+        item.advance(Ground::PLAIN, &mut Yard { ..OPEN });
         for packet in item.news(before) {
             let mut body = packet.body.as_slice();
             match packet.id {

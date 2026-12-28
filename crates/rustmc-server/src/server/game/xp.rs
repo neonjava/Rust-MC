@@ -18,9 +18,10 @@ use std::sync::Arc;
 
 use super::Game;
 use super::combat::{SoundSource, entity_motion_packet};
-use super::drops::{DRAG, GROUND_FRICTION, glide, in_pickup_box};
+use super::drops::{DRAG, glide, in_pickup_box};
 use super::health::is_in_void;
 use super::movement::room::Blocks;
+use super::stride::ground::PLAIN_SLIPS;
 use super::tracking::LYING;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
@@ -229,7 +230,7 @@ impl XpOrb {
             blocks,
         );
         let sideways = if self.on_ground {
-            DRAG * GROUND_FRICTION
+            DRAG * PLAIN_SLIPS
         } else {
             DRAG
         };

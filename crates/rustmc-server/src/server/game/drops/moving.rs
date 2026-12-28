@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::{DRAG, Dropped, GRAVITY, GROUND_FRICTION, ITEM_HALF_SIZE, NEVER_DESPAWNS};
+use super::{DRAG, Dropped, GRAVITY, ITEM_HALF_SIZE, NEVER_DESPAWNS};
 use crate::net::framing::Packet;
 use crate::server::game::Game;
 use crate::server::game::block_sounds::Faller;
@@ -25,6 +25,7 @@ use crate::server::game::mobs::step_packet;
 use crate::server::game::movement::room::{Blocks, Room, walls_in};
 use crate::server::game::splashes::Dip;
 use crate::server::game::stride::Legs;
+use crate::server::game::stride::ground::{BELOW, Ground};
 
 /// The height of an item.
 const HEIGHT: f64 = 0.25;
@@ -47,10 +48,6 @@ const RISES: f64 = 5.0e-4;
 const RISES_MOST: f64 = 0.06;
 /// From what depth on a stream pushes it, twice in each tick.
 const STREAM_FROM: f64 = 0.01;
-/// How far below its feet the block lies that slows an item or lets it slip.
-const BELOW: f64 = 0.5;
-/// The share of its speed that is left on soul sand and honey.
-const STICKY: f64 = 0.4;
 /// An item that lies still tries to move in one of so many ticks.
 const TRIES_EVERY: i64 = 4;
 /// Below this speed one on the ground lies still.
@@ -108,43 +105,6 @@ pub(in crate::server::game) fn glide(
         }
     }
     landed
-}
-
-/// The share of its speed that something keeps on the block `state`.
-fn slipperiness(state: &str) -> f64 {
-    match split_state(state).0 {
-        "minecraft:ice" | "minecraft:packed_ice" | "minecraft:frosted_ice" => 0.98,
-        "minecraft:blue_ice" => 0.989,
-        "minecraft:slime_block" => 0.8,
-        _ => GROUND_FRICTION,
-    }
-}
-
-/// What the block below an item does to it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Ground {
-    /// The share of its speed that it keeps on it, and above it.
-    slips: f64,
-    sticks: f64,
-}
-
-impl Ground {
-    pub(super) fn of(state: Option<&str>) -> Self {
-        let sticky = |state: &str| {
-            matches!(
-                split_state(state).0,
-                "minecraft:soul_sand" | "minecraft:honey_block"
-            )
-        };
-        Self {
-            slips: state.map_or(GROUND_FRICTION, slipperiness),
-            sticks: if state.is_some_and(sticky) {
-                STICKY
-            } else {
-                1.0
-            },
-        }
-    }
 }
 
 /// What viewers know of an item.
@@ -282,7 +242,8 @@ impl Game {
         }
         let was_dry = item.wet.is_none();
         let below = cell([x, y - BELOW, z]);
-        let ground = Ground::of(self.state_name_at((below[0], below[1], below[2])));
+        let below = self.state_name_at((below[0], below[1], below[2]));
+        let ground = below.map_or(Ground::PLAIN, Ground::of);
         let speed = item.item.velocity;
         item.advance(ground, &mut self.walls());
         let at = item.item.position;

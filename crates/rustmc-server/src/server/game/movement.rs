@@ -27,7 +27,9 @@ use super::explosion::shapes::Cuboid;
 use super::fluids::FluidKind;
 use super::game_rules::GameRule;
 use super::harm::{Body, body_that_fits, fluid_in};
+use super::stride::ground::{Ground, hampered};
 use super::{Game, reason};
+use crate::chunk_adapter::StateKind;
 use crate::chunk_adapter::registry::RegistryTables;
 use crate::java_packets::play::serverbound;
 use crate::protocol::movement::{ServerboundMovementPacket, decode_serverbound_movement_packet};
@@ -70,6 +72,25 @@ impl room::Blocks for WorldBlocks<'_> {
         {
             self.shapes.of(id, state, self.tags).iter().for_each(take);
         }
+    }
+
+    fn footing(&mut self, cell: [i32; 3]) -> Option<Ground> {
+        self.solid_name(cell).map(Ground::of)
+    }
+
+    fn hampers(&mut self, cell: [i32; 3]) -> Option<[f64; 3]> {
+        self.solid_name(cell).and_then(hampered)
+    }
+}
+
+impl WorldBlocks<'_> {
+    /// The name of the block in a cell, if there is something other than air.
+    fn solid_name(&self, [x, y, z]: [i32; 3]) -> Option<&str> {
+        let id = self.store.block(x, y, z)?;
+        if self.tables.kind(id) == Some(StateKind::Air) {
+            return None;
+        }
+        self.tables.state_name(id)
     }
 }
 
