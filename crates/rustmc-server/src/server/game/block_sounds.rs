@@ -4,8 +4,8 @@
 //! Why: a client plays only the sounds of its own player. Without these nobody hears
 //! others walk, build or fall, and creepers come up without a sound.
 //! Done: steps of players and creepers, also on carpets and snow that lie on another
-//! block; placed blocks; landings, with their dust.
-//! TODO: steps in water and on ladders.
+//! block, in water and on what they climb; placed blocks; landings, with their dust.
+//! TODO: monsters and animals on ladders.
 //!
 //! Sources: every block placed, and 390 walked on, on the official 26.3 server
 //! (docs/provenance/block-sounds.md). `block_sounds.txt` is the table.
@@ -199,21 +199,66 @@ impl Game {
 
     /// Lets others hear a player walk `from` one place to where they are now.
     pub(super) fn step_of_player(&mut self, id: ConnectionId, from: [f64; 3]) {
+        let Some(player) = self.players.get(&id) else {
+            return;
+        };
+        let climbs = self.climbed_at(player.position).is_some();
+        let to = player.position;
+        let up = if climbs { to[1] - from[1] } else { 0.0 };
+        self.stride_of_player(
+            id,
+            (to[0] - from[0]).hypot(to[2] - from[2]).hypot(up),
+            climbs,
+        );
+    }
+
+    /// Lets others hear a player after a way of `by` blocks, if that ends a step or a
+    /// stroke. Who sneaks makes no sound on the ground, but in water and on ladders.
+    pub(super) fn stride_of_player(&mut self, id: ConnectionId, by: f64, climbs: bool) {
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
-        let to = player.position;
-        let by = (to[0] - from[0]).hypot(to[2] - from[2]);
-        let is_heard = !player.sneaking && player.game_mode != GameMode::Spectator;
-        let (on_ground, swims) = (player.on_ground, player.sway.is_wet);
-        if player.flying || !player.feet.steps(by, on_ground || swims) || !is_heard {
+        let (at, on_ground, swims) = (player.position, player.on_ground, player.sway.is_wet);
+        let is_silent = player.game_mode == GameMode::Spectator || player.sneaking && on_ground;
+        if player.flying || !player.feet.steps(by, on_ground || swims || climbs) || is_silent {
             return;
         }
-        if on_ground {
-            self.play_block_step(to, SoundSource::Players, Some(id));
-        } else {
+        if swims {
             let speed = player.sway.velocity;
-            self.play_stroke(Faller::Player(id), to, speed);
+            self.play_stroke(Faller::Player(id), at, speed);
+            self.play_wet_step(id, at);
+        } else if on_ground {
+            self.play_block_step(at, SoundSource::Players, Some(id));
+        } else {
+            self.play_climb(id, at);
+        }
+    }
+
+    /// Lets others hear the ground under a player who wades.
+    fn play_wet_step(&mut self, id: ConnectionId, at: [f64; 3]) {
+        let [x, y, z] = under_feet(at);
+        let ground = self.state_name_at((x, y, z)).and_then(BlockSound::of);
+        self.play_step_on(ground, [MUFFLED_VOLUME, MUFFLED_PITCH], (id, at));
+    }
+
+    /// Lets others hear what a player climbs, which is around their feet.
+    fn play_climb(&mut self, id: ConnectionId, at: [f64; 3]) {
+        let [x, y, z] = at.map(|part| part.floor() as i32);
+        let climbed = self.state_name_at((x, y, z)).and_then(BlockSound::of);
+        self.play_step_on(climbed, [STEP_VOLUME, 1.0], (id, at));
+    }
+
+    fn play_step_on(
+        &mut self,
+        block: Option<BlockSound>,
+        [volume, pitch]: [f32; 2],
+        (id, at): (ConnectionId, [f64; 3]),
+    ) {
+        if let Some(block) = block
+            && let Some(sound) = block.called("step")
+        {
+            let how = [volume * block.volume, pitch * block.pitch];
+            self.play_sound_to_others(SoundSource::Players, at, &sound, how, Some(id));
         }
     }
 

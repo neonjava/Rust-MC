@@ -61,6 +61,7 @@
 - Sweet berry bushes prick players and mobs that move in them, except foxes, and wither roses make whoever touches them wither.
 - Cows, pigs and chickens of cold and warm biomes have their own looks, which their young inherit, and their chickens lay blue and brown eggs. Calves, piglets, chicks and kittens are born with the usual voice.
 - Flint and steel and fire charges light creepers.
+- Others hear you climb ladders and vines and wade through water.
 - Putting armor on is heard, by you and by everybody near you.
 - Buttons that are pressed when the server stops come out again after the next start. Before, they stayed pressed for good.
 - Worlds of the official server are whole at their edge. Before, chunks that it had only begun to generate had no ground, and mobs and players fell out of the world.

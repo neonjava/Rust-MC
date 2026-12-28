@@ -48,4 +48,20 @@ Recorded on 28 December 2026 with 30 small buildings, in Survival and in Creativ
 World Events reach players less than 64 blocks away, measured from their feet to the
 corner of the block with the lowest coordinates: 63.8 is near enough, 64.2 is not.
 
-Not done: steps in water and on ladders.
+## Steps in water and on what players climb
+
+Measured on 28 December 2026: one player moved in pools, on ladders, vines and scaffolding, one
+listened, the same 35 ways on both servers.
+
+- Who wades or walks on the ground of a pool gives a stroke, `entity.player.swim` at 0.35 × 0.005,
+  and with it the step of the block right below at volume 0.05 and pitch 0.8.
+- Who swims lying does not sink, so their strokes have volume 0.
+- On a ladder, vine or scaffolding the way up and down counts as well, and the block at the feet is
+  heard at volume 0.15. The server also counts how far it thinks the player slides, 0.15 in each
+  tick, so that somebody who only hangs there is heard every 11 ticks.
+- Sneaking is silent on the ground, also under water, but not for who swims or climbs. It holds a
+  player on a ladder, and only their real way counts.
+- The server looks for the ground itself, whatever the client says.
+
+RustMC gives the same. Not done: monsters and animals on ladders, and the step without a sound that
+the official server sends for who sneaks while they swim.

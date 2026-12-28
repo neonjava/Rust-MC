@@ -241,6 +241,7 @@ impl BlockTags {
         const AIR: [&str; 3] = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];
         Self::from_pairs(&[
             ("minecraft:air", &AIR),
+            ("minecraft:climbable", &["minecraft:vine"]),
             ("minecraft:blocks_motion", &SOLID),
             ("minecraft:blocks_fluid_flow", &SOLID),
             (

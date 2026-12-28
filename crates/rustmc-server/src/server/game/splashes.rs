@@ -3,7 +3,7 @@
 //! Why: clients move their own player, so nobody else would know that somebody jumped,
 //! fell into water or slides down honey unless the server says so.
 //! Done: the splash and the strokes of players, mobs, items and arrows; jumps; slides down
-//! honey, which also end a fall.
+//! honey, which also end a fall; how players slide down what they climb.
 //! TODO: mobs that slide down honey, bubble columns, and the splash of boats.
 //!
 //! Sources: every packet that two players were told of on the official Java 26.3 server
@@ -14,9 +14,11 @@ use std::sync::Arc;
 use super::Game;
 use super::block_sounds::Faller;
 use super::combat::{SoundSource, entity_motion_packet};
+use super::digging::base_block_name;
 use super::digging::entity_event_packet;
 use super::effects::EffectKind;
 use super::falling::split_state;
+use super::stride::wet::WATER_SINKS;
 use super::stride::{JUMP, Legs, Stance};
 use crate::server::connection::ConnectionId;
 use crate::server::join::GameMode;
@@ -39,6 +41,10 @@ const STICKY: f64 = 0.5;
 /// Who falls faster than this slides down honey, and how fast then.
 const SLIDES_FROM: f64 = -0.08;
 const SLIDES: f64 = -0.05;
+/// How fast one slides down a ladder at most, and gets on beside it.
+const ON_LADDER: f64 = 0.15;
+/// What even those who sneak slide down.
+const SCAFFOLDING: &str = "minecraft:scaffolding";
 /// How far the middle of a honey block is from the middle of who touches its side, besides
 /// half their width, and how high above its floor their feet are at most.
 const HONEY_SIDE: f64 = 0.4375;
@@ -76,8 +82,9 @@ pub(super) struct Dip {
 pub(super) struct Sway {
     pub velocity: [f64; 3],
     pub is_wet: bool,
-    /// Where the player was in the last tick.
+    /// Where the player was in the last tick, and whether there was ground under them.
     at: [f64; 3],
+    is_held: bool,
 }
 
 /// How strong a speed is for water.
@@ -134,6 +141,14 @@ impl Game {
         if was_standing && !player.on_ground && at[1] > from[1] {
             self.show_jump(id, from);
         }
+        self.dip_player(id);
+    }
+
+    /// Lets it be heard if a player got into water where they are now.
+    fn dip_player(&mut self, id: ConnectionId) {
+        let Some(at) = self.players.get(&id).map(|player| player.position) else {
+            return;
+        };
         let is_wet = self.reaches_water(at, LEGS);
         let Some(player) = self.players.get_mut(&id) else {
             return;
@@ -181,26 +196,55 @@ impl Game {
                 || player.awaiting_teleport.is_some()
                 || player.asleep.is_some()
                 || player.game_mode == GameMode::Spectator;
+            let (sneaks, sprints) = (player.sneaking, player.sprinting);
+            let mut slid = 0.0;
+            if !rests && player.sway.at != at {
+                // Teleports bring players into water as well.
+                self.dip_player(id);
+            }
+            let Some(player) = self.players.get(&id) else {
+                continue;
+            };
             let mut sway = player.sway;
-            let stands = on_ground && sway.at == at && !sway.is_wet;
+            let stands = sway.is_held && sway.at == at && !sway.is_wet;
             sway.at = at;
             if rests {
-                sway.velocity = [0.0; 3];
+                (sway.velocity, sway.is_held) = ([0.0; 3], false);
             } else if !stands || sway.velocity[0] != 0.0 || sway.velocity[2] != 0.0 {
                 if !on_ground && sway.velocity[1] < SLIDES_FROM && self.touches_honey(at) {
                     sway.velocity[1] = SLIDES;
                     self.show_slide(id, at);
                 }
+                let climbed = self.climbed_at(at).filter(|_| !on_ground);
+                if let Some(block) = climbed {
+                    let [x, y, z] = sway.velocity;
+                    let holds = sneaks && block != SCAFFOLDING;
+                    let down = if holds { 0.0 } else { -ON_LADDER };
+                    let aside = |part: f64| part.clamp(-ON_LADDER, ON_LADDER);
+                    sway.velocity = [aside(x), y.max(down), aside(z)];
+                }
+                let climbs = climbed.is_some();
                 let mut ghost = Stance {
                     position: at,
                     velocity: sway.velocity,
                     on_ground,
                 };
                 self.stride_in_world(&mut ghost, LEGS, [0.0; 2], false);
-                sway.velocity = ghost.velocity;
+                (sway.velocity, sway.is_held) = (ghost.velocity, ghost.on_ground);
+                if sway.is_wet && sprints {
+                    // Who swims lying does not sink.
+                    sway.velocity[1] += WATER_SINKS;
+                }
+                if climbs {
+                    let by: [f64; 3] = std::array::from_fn(|axis| ghost.position[axis] - at[axis]);
+                    slid = by[0].hypot(by[1]).hypot(by[2]);
+                }
             }
             if let Some(player) = self.players.get_mut(&id) {
                 player.sway = sway;
+            }
+            if slid > 0.0 {
+                self.stride_of_player(id, slid, true);
             }
         }
     }
@@ -220,6 +264,15 @@ impl Game {
             let packet = entity_event_packet(entity_id, EVENT_HONEY);
             self.send_about(id, entity_id, &Arc::new(packet), true);
         }
+    }
+
+    /// The block that somebody with their feet at `at` climbs, such as a ladder.
+    pub(super) fn climbed_at(&self, at: [f64; 3]) -> Option<&str> {
+        let [x, y, z] = at.map(|part| part.floor() as i32);
+        let block = base_block_name(self.state_name_at((x, y, z))?);
+        self.block_tags
+            .contains("minecraft:climbable", block)
+            .then_some(block)
     }
 
     /// Whether the block `below` a place is honey.

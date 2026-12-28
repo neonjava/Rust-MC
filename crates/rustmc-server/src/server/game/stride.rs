@@ -14,7 +14,7 @@
 //! (docs/provenance/movement-checks.md).
 
 pub(super) mod ground;
-mod wet;
+pub(super) mod wet;
 
 use super::Game;
 use super::fluids::FluidKind;

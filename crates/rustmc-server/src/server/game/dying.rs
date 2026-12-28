@@ -495,12 +495,7 @@ impl Game {
             }
             return;
         }
-        let [x, y, z] = player.position.map(|part| part.floor() as i32);
-        let block = self
-            .state_name_at((x, y, z))
-            .map(super::digging::base_block_name)
-            .filter(|name| self.block_tags.contains("minecraft:climbable", name))
-            .map(Climbed::on);
+        let block = self.climbed_at(player.position).map(Climbed::on);
         if let Some(block) = block
             && let Some(player) = self.players.get_mut(&id)
         {

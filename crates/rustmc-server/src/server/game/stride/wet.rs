@@ -37,7 +37,7 @@ const PRESSES: f64 = 6.0;
 const WATER_KEEPS: f64 = 0.8;
 const LAVA_KEEPS: f64 = 0.5;
 /// How much faster a mob sinks in a tick.
-const WATER_SINKS: f64 = 0.005;
+pub(in crate::server::game) const WATER_SINKS: f64 = 0.005;
 const LAVA_SINKS: f64 = 0.02;
 /// A mob walks as fast as the square of its speed value times the first, and
 /// adds its value times the second to its speed in a tick when it swims.

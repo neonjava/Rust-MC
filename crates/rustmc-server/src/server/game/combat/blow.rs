@@ -179,12 +179,7 @@ impl Game {
 
     /// Whether nothing holds a player who falls, as ladders and water do.
     fn falls_freely(&self, player: &Player) -> bool {
-        let [x, y, z] = player.position.map(|part| part.floor() as i32);
-        let feet = self.state_name_at((x, y, z));
-        let climbs = feet.is_some_and(|state| {
-            let name = super::super::digging::base_block_name(state);
-            self.block_tags.contains("minecraft:climbable", name)
-        });
+        let climbs = self.climbed_at(player.position).is_some();
         let is_blind = player
             .effects
             .has(super::super::effects::EffectKind::Blindness);
