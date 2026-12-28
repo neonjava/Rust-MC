@@ -133,6 +133,24 @@ fn names_can_be_pointed_at() {
 }
 
 #[test]
+fn a_falling_block_is_named_with_the_block_in_it() {
+    let anvil = Who::Block {
+        name: "minecraft:anvil".to_owned(),
+        uuid: [7; 16],
+    };
+    let cause = Cause::By(How::Anvil, anvil.clone());
+    assert_eq!(Fight::default().message(&cause, 0).0, "death.attack.anvil");
+    let tag = anvil.tag();
+    let key = tag.get("translate").and_then(Tag::as_str);
+    assert_eq!(key, Some("entity.minecraft.falling_block_type"));
+    let Some(Tag::List(with)) = tag.get("with") else {
+        panic!("no block in {tag:?}");
+    };
+    let block = with[0].get("translate").and_then(Tag::as_str);
+    assert_eq!(block, Some("block.minecraft.anvil"));
+}
+
+#[test]
 fn only_weapons_with_a_name_are_told() {
     let sword = ItemStack::try_new("minecraft:iron_sword", 1, 1).expect("sword");
     let components = crate::item::ItemComponents::new().with_custom_name("Bob");

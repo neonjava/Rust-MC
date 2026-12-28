@@ -527,6 +527,8 @@ impl Game {
             self.pack_ground(scheduled.pos);
         } else if super::lightning::is_rod(&scheduled.target) {
             self.tick_rod(scheduled.pos);
+        } else if crate::server::placement::growths::breaks_later(&scheduled.target) {
+            self.break_later(scheduled.pos);
         } else {
             self.tick_falling_block(scheduled.pos, &scheduled.target);
         }

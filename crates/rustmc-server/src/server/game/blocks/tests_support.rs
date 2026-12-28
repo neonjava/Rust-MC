@@ -171,3 +171,29 @@ fn a_vine_loses_only_the_side_without_a_wall() {
     drop(game);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Recorded on the official server for a column of four on sand.
+#[test]
+fn a_column_breaks_one_block_after_the_other() {
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    let column = [100, 101, 102, 103];
+    let sand = ((3, 99, 3), "minecraft:sand".to_owned());
+    let cactus = column.map(|y| ((3, y, 3), "minecraft:cactus[age=0]".to_owned()));
+    game.put_together(&[vec![sand], cactus.to_vec()].concat());
+    let air = game.source.tables.air_state();
+    let left = |game: &super::Game| {
+        let stands = |y: &i32| game.store.block(3, *y, 3) != Some(air);
+        column.into_iter().filter(stands).collect::<Vec<_>>()
+    };
+
+    assert!(game.set_block((3, 99, 3), air));
+    assert_eq!(left(&game), column);
+    for gone in 1..=column.len() {
+        game.tick += 1;
+        game.tick_scheduled();
+        assert_eq!(left(&game), column[gone..], "tick {gone}");
+    }
+
+    drop(game);
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -325,7 +325,7 @@ impl Game {
     }
 
     /// Remembers that viewers have to be told how fast a struck mob is.
-    fn note_push(&mut self, entity_id: i32) {
+    pub(in crate::server::game) fn note_push(&mut self, entity_id: i32) {
         if self.struck_mobs.len() < STRUCK_MOBS {
             self.struck_mobs.push(entity_id);
         }

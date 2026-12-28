@@ -42,6 +42,9 @@ const MOST_SHOWN: usize = 4096;
 const LAST_DEATH: &str = "LastDeathLocation";
 const LAST_MODE: &str = "previousPlayerGameType";
 
+/// How clients translate the name of a falling block, with that of the block in it.
+const FALLING: &str = "entity.minecraft.falling_block_type";
+
 /// A mob, as messages name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Beast {
@@ -60,6 +63,11 @@ pub enum Who {
         /// What they hold, if it has a name of its own.
         weapon: Option<ItemStack>,
     },
+    /// A falling block.
+    Block {
+        name: String,
+        uuid: [u8; 16],
+    },
 }
 
 /// How somebody killed a player.
@@ -70,6 +78,9 @@ pub enum How {
     Explosion,
     /// A bottle that they threw.
     Spell,
+    /// The fall of an anvil, or of a stalactite.
+    Anvil,
+    Stalactite,
 }
 
 /// What killed a player.
@@ -89,7 +100,7 @@ impl Cause {
         match self {
             Self::World(hazard) => hazard.exhaustion(),
             Self::By(How::Spell, _) => 0.0,
-            Self::By(How::Blow | How::Arrow | How::Explosion, _) => EXHAUSTION,
+            Self::By(_, _) => EXHAUSTION,
         }
     }
 }
@@ -214,11 +225,13 @@ impl Fight {
 impl How {
     fn message_id(self, who: &Who) -> &'static str {
         match (self, who) {
-            (Self::Blow, Who::Mob(_)) => "mob",
+            (Self::Blow, Who::Mob(_) | Who::Block { .. }) => "mob",
             (Self::Blow, Who::Player { .. }) => "player",
             (Self::Arrow, _) => "arrow",
             (Self::Explosion, _) => "explosion.player",
             (Self::Spell, _) => "indirectMagic",
+            (Self::Anvil, _) => "anvil",
+            (Self::Stalactite, _) => "fallingStalactite",
         }
     }
 }
@@ -331,13 +344,26 @@ impl Who {
                     ("hover_event", shown_entity(kind, uuid, name)),
                 ])
             }
+            Self::Block { name, uuid } => {
+                let block = format!("block.{}", name.replacen(':', ".", 1));
+                let with = Tag::List(vec![compound(&[("translate", text(&block))])]);
+                let name = [("translate", text(FALLING)), ("with", with)];
+                let kind = super::falling::FALLING_BLOCK_ENTITY_TYPE;
+                let [key, block] = name.clone();
+                compound(&[
+                    key,
+                    block,
+                    ("insertion", text(&uuid_text(uuid))),
+                    ("hover_event", shown_entity(kind, uuid, compound(&name))),
+                ])
+            }
         }
     }
 
     fn weapon(&self) -> Option<Tag> {
         match self {
             Self::Player { weapon, .. } => weapon.as_ref().and_then(item_name),
-            Self::Mob(_) => None,
+            Self::Mob(_) | Self::Block { .. } => None,
         }
     }
 
@@ -346,6 +372,7 @@ impl Who {
         match self {
             Self::Player { name, .. } => name,
             Self::Mob(beast) => beast.kind,
+            Self::Block { name, .. } => name,
         }
     }
 }
@@ -429,6 +456,7 @@ impl Game {
         }
         let (by, fell) = match cause {
             Cause::World(hazard) => (None, *hazard == Hazard::Fall),
+            Cause::By(_, Who::Block { .. }) => (None, false),
             Cause::By(_, who) => (Some(who.clone()), false),
         };
         if player.fight.hurt(now, by, fell) {

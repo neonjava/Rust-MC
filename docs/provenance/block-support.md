@@ -62,6 +62,20 @@ A fallen block drops what its loot table says, with no tool and nobody who
 broke it. That matters for snow, whose table asks for somebody: a layer that
 loses its ground drops nothing.
 
+## When it drops
+
+Measured on 28 December 2026: the hold of 49 kinds of block was taken away, and
+the packets show in which tick each block went.
+
+- Columns go one block per tick, from the hold outwards: bamboo, cactus, sugar
+  cane, kelp, chorus, scaffolding, stalagmites and sulfur spikes on the floor,
+  dripleaf stems, pale hanging moss, and the vines of caves and of the nether.
+- What hangs from a ceiling, pointed dripstone and sulfur spikes, falls as a
+  whole after 2 ticks (see
+  [falling blocks](fluids-and-falling-blocks.md#harm-wear-and-packets-of-falling-blocks-28-december-2026)).
+- All others go at once with their hold, also the flower on a cactus and the big
+  leaf on its stem.
+
 ## Side by side with RustMC
 
 The same clicks went to both servers, each run on a fresh world.

@@ -50,6 +50,8 @@ const AIR_DRAG: f64 = 0.98;
 const STANDING_FALL: f64 = -GRAVITY * AIR_DRAG;
 /// The share of the damage that each piece of armor takes, and the least it takes.
 const ARMOR_WEAR: f32 = 0.25;
+/// What is left of the harm of a falling block for who wears something on the head.
+const UNDER_HELMET: f32 = 0.75;
 const LEAST_WEAR: u32 = 1;
 
 /// World difficulty; one type shared with hunger, read from `server.properties`.
@@ -84,6 +86,8 @@ impl Player {
 pub(super) enum Push {
     /// A blow of a mob or an arrow. Players are told a tick later what is left of it.
     ByMob,
+    /// The fall of a block, which comes after the player moved in this tick.
+    ByBlock,
     /// The touch of a slime, of which they are told at once.
     ByTouch,
     /// The blow of a player, who may push on along x and z with some force.
@@ -188,7 +192,9 @@ impl Game {
         }
         let at = player.position;
         let entity_id = player.entity_id;
-        if let Some(is_broken) = self.block_blow(id, damage, striker.from) {
+        if !striker.is_block()
+            && let Some(is_broken) = self.block_blow(id, damage, striker.from)
+        {
             // A shield that breaks shows as a hit, which hurts nobody.
             if is_broken {
                 let packet = self.blow_packet(entity_id, &striker);
@@ -208,6 +214,13 @@ impl Game {
             return false;
         };
         player.last_hurt = damage;
+        let has_helmet = player.inventory.get_slot(HEAD_SLOT).is_some();
+        // Helmets take a part of it, and wear by that besides.
+        let (on_helmet, counts) = if striker.is_block() && has_helmet {
+            (Some(counts), counts * UNDER_HELMET)
+        } else {
+            (None, counts)
+        };
         let (defense, toughness) = player.armor();
         let left = player.resisted(damage_after_armor(counts, defense, toughness));
         if is_new {
@@ -220,7 +233,7 @@ impl Game {
             self.tell_who_sees(entity_id, packet);
             self.push_player(id, striker.from, push);
         }
-        self.wear_armor(id, counts);
+        self.wear_armor(id, counts, on_helmet);
         self.damage(id, left, cause);
         if is_new {
             self.play_pain(id, at, HURT);
@@ -237,7 +250,7 @@ impl Game {
         let struck = knocked(speed, from, (at, on_ground), PUSH);
         // What the player is told at once, and the speed that they have for the server.
         let (now, later) = match push {
-            Push::ByMob => (None, struck),
+            Push::ByMob | Push::ByBlock => (None, struck),
             Push::ByTouch => (Some(struck), struck),
             Push::ByPlayer { further } => {
                 let whole = further.map_or(struck, |([x, z], force)| {
@@ -254,10 +267,16 @@ impl Game {
             Push::Thrown(speed) => (None, speed),
         };
         if !matches!(push, Push::ByPlayer { .. }) {
-            player.drift = Drift::thrown(later, on_ground);
+            player.drift = match push {
+                Push::ByBlock => Drift::thrown_late(later, on_ground),
+                _ => Drift::thrown(later, on_ground),
+            };
         }
         player.pushed = Some(Pushed {
-            when: Told::Next,
+            when: match push {
+                Push::ByBlock => Told::AfterDrift,
+                _ => Told::Next,
+            },
             is_known: now.is_some(),
         });
         // Explosions do not say from where they hit.
@@ -311,9 +330,11 @@ impl Game {
     }
 
     /// Wears what a player has on by a hit of `damage`.
-    pub(super) fn wear_armor(&mut self, id: ConnectionId, damage: f32) {
-        let wear = ((damage * ARMOR_WEAR) as u32).max(LEAST_WEAR);
+    pub(super) fn wear_armor(&mut self, id: ConnectionId, damage: f32, on_helmet: Option<f32>) {
+        let wear_of = |damage: f32| ((damage * ARMOR_WEAR) as u32).max(LEAST_WEAR);
         for slot in [HEAD_SLOT, CHEST_SLOT, LEGS_SLOT, FEET_SLOT] {
+            let more = on_helmet.filter(|_| slot == HEAD_SLOT).map_or(0, wear_of);
+            let wear = wear_of(damage) + more;
             let player = self.players.get(&id);
             let worn = player.and_then(|player| player.inventory.get_slot(slot));
             if worn.is_some_and(|worn| self.items.wears_when_hit(worn.item())) {

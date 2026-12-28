@@ -112,3 +112,52 @@ after 1,500 sprinted ticks. The heights are in
   -- --ignored`.
 - The 214 falling-block scenes and 38 fluid scenes of 17 December were recorded
   again and replayed with these heights: 252 of 252 match.
+
+## Harm, wear and packets of falling blocks (28 December 2026)
+
+Measured on the official 26.3 server: blocks were set at a height, fell on cows
+of 500 health that stood still, on players and on nobody, and the health and all
+packets were recorded.
+
+| Fall in blocks | 1 | 2 | 3 | 4 | 5 | 8 | 12 | 20 | 21 and more |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Harm by an anvil | 0 | 2 | 6 | 8 | 8 | 14 | 22 | 38 | 40 |
+| Harm by a stalactite of 1 to 6 blocks | | | 18 | | | | 40 | 40 | 40 |
+
+- **Harm.** The steps of the fall are added up, one block is taken off, and the
+  rest is rounded up. Each such block counts 2 for an anvil and 6 for a
+  stalactite, or its length if that is more than 6 (21 instead of 18 for 7
+  blocks, 24 for 8). Nothing takes more than 40. That a fall of 3 blocks counts 3
+  and one of 5 counts 4 comes from rounding: with a drag of 0.98 in single
+  precision and each step rounded to single precision, the sums give all 26
+  heights from 1 to 26 as measured.
+- **Whom.** Everybody whose box meets that of the block (0.98 wide) where it
+  lands: a cow 0.9 blocks beside was hurt, one 1.0 beside was not. Of a
+  stalactite only the tip hurts, also one that touched a stalagmite.
+- **What helps.** Armor, and anything on the head, which takes a quarter off
+  first. A helmet wears by the whole harm and again with the other armor by what
+  is left (3 and 1 for 8, 7 and 3 for 16, 16 for 38). Shields do not help (the
+  damage type tag `bypasses_shield`).
+- **After it.** Those hurt are pushed away with a force of 0.4, whoever is right
+  below to any side. Animals do not run (`panic_causes`), and the victim gets
+  hungry by 0.1. The death message names the block in the falling block.
+- **Wear.** Of 100 anvils each that fell 1, 2, 5, 10 and 18 blocks, 0, 15, 24, 46
+  and 87 wore by one stage: 5 % and 5 % more for each block that counts. A
+  damaged anvil that wears vanishes without an item.
+- **Sound.** World Event 1031 when an anvil lands, 1029 when it breaks or drops
+  as an item, 1045 for a stalactite and 1052 for a hanging sulfur spike.
+- **Hanging columns.** A stalactite falls 2 ticks after it lost its hold, all
+  blocks in one tick, each as a falling block of its own. Every one shatters
+  where it lands and leaves its item.
+- **Packets.** Viewers get `Add Entity` and entity data 8, the place where the
+  fall began. After 20 ticks they get the speed and a short move, and every 20
+  ticks from then on the speed and the whole position, since the way is too long
+  for a short move. On landing come `Block Update`, `Add Transient Block` with the
+  same content, `Remove Entities` and the World Event.
+
+The same falls of blocks placed by a player were then recorded on both servers:
+anvils, stalactites, sulfur spikes, concrete powder, a dragon egg and gravel on a
+slab, and anvils on a player with nothing, with a helmet and until death. The
+packets about the blocks and the harm came in the same order and in the same
+ticks. RustMC leaves out the empty move that the official server sends right after
+a falling block appears.

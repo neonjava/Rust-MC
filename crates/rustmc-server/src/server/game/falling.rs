@@ -40,9 +40,10 @@
 //! hardening, partial-block collision and item drops, shutdown restoration,
 //! and chunk-unload retention.
 //!
-//! TODO: anvil fall-damage to mobs/players, probabilistic anvil damage
-//! stage progression (`anvil` -> `chipped_anvil` -> `damaged_anvil`), and
-//! pointed dripstone.
+//! Anvils and stalactites hurt those below and make a noise ([`weight`]).
+//!
+//! TODO: falling blocks are put back as blocks when the server stops, and
+//! are not saved as entities.
 //!
 //! Sources: measured on the official 26.3 server (docs/PROVENANCE.md);
 //! minecraft.wiki `Falling Block`, `Concrete Powder`, `Java Edition
@@ -50,12 +51,13 @@
 //! Sync`, `Remove Entities`).
 
 pub(super) mod heights;
+mod weight;
 
 use std::sync::Arc;
 
 use super::Game;
 use super::block_news::block_update;
-use super::drops::{DRAG, GRAVITY};
+use super::drops::GRAVITY;
 use super::fluids::{FluidKind, fluid_state_of_name};
 use super::health::is_in_void;
 use super::ticks::NORMAL_PRIORITY;
@@ -63,9 +65,10 @@ use super::tracking::FARTHEST;
 use crate::chunk_adapter::OVERWORLD_MIN_Y;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
-use crate::java_wire::put_varint;
+use crate::java_wire::{pack_block_position, put_varint};
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
+use crate::protocol::entity_spawn::velocity::put_velocity;
 use crate::protocol::entity_spawn::{EntitySpawnFields, RemoveEntitiesPacket, SpawnEntityPacket};
 use crate::server::connection::Outgoing;
 use crate::server::world::column::MAX_Y;
@@ -77,9 +80,22 @@ pub const FALLING_BLOCK_ENTITY_TYPE: &str = "minecraft:falling_block";
 /// Maximum ticks a falling block may remain in flight before dropping/expiring.
 const MAX_FALL_TICKS: u32 = 600;
 
-/// Ticks between periodic position-sync broadcasts for a falling block; the
-/// client integrates gravity between updates, and we always sync at spawn.
-const POSITION_SYNC_INTERVAL: u32 = 4;
+/// What is left of its speed after a tick; the official server counts with
+/// this in single precision, which the harm of anvils shows.
+const DRAG: f64 = 0.98_f32 as f64;
+
+/// Ticks between two reports of its place; clients work out the rest.
+const REPORT_INTERVAL: u32 = 20;
+/// Parts of a block in which short moves are counted.
+const UNITS: f64 = 4096.0;
+/// A place or move without a list of the steps on the way.
+const NO_STEPS: u32 = 0;
+/// The entity data that tells where it began to fall: its number and its type.
+const META_START: u8 = 8;
+const TYPE_BLOCK_POS: u8 = 10;
+const META_END: u8 = 0xff;
+/// Until a block of a column that lost its hold falls.
+pub(super) const COLUMN_DELAY: u64 = 2;
 
 /// Directions checked for concrete powder touching water (all except Down, so
 /// powder placed over water falls into it and solidifies inside the water).
@@ -96,10 +112,20 @@ pub struct FallingBlock {
     /// Origin block column `(x, z)` (falling blocks move purely vertically).
     pub origin_x: i32,
     pub origin_z: i32,
+    /// Where it began to fall.
+    pub start_y: i32,
     /// Current bottom-Y coordinate in world space.
     pub y: f64,
+    /// The height that viewers know, and whether some of them came later and may know
+    /// another, so that they need whole positions.
+    told_y: f64,
+    has_late_viewers: bool,
     /// Vertical velocity in blocks per tick.
     pub vy: f64,
+    /// How far it fell, summed up in the way of the official server.
+    pub fallen: f64,
+    /// What it takes for each block of its fall from who is below.
+    pub harm: f32,
     /// Number of physics ticks elapsed since spawn.
     pub age: u32,
 }
@@ -193,7 +219,8 @@ fn touches_water(game: &Game, pos: (i32, i32, i32)) -> bool {
         .any(|&(dx, dy, dz)| has_water_at(game, (pos.0 + dx, pos.1 + dy, pos.2 + dz)))
 }
 
-fn spawn_falling_packet(entity: &FallingBlock, entity_type: i32) -> Option<Packet> {
+/// Shows it, and where it began to fall.
+fn spawn_falling_packets(entity: &FallingBlock, entity_type: i32) -> Option<[Packet; 2]> {
     let packet = SpawnEntityPacket::new(EntitySpawnFields {
         entity_id: entity.entity_id,
         uuid: entity.uuid,
@@ -208,16 +235,40 @@ fn spawn_falling_packet(entity: &FallingBlock, entity_type: i32) -> Option<Packe
     .with_velocity([0.0, entity.vy, 0.0]);
     let mut body = Vec::new();
     packet.encode_payload(&mut body);
-    Some(Packet {
+    let spawn = Packet {
         id: clientbound::ADD_ENTITY,
         body,
-    })
-}
-
-fn position_sync_packet(entity: &FallingBlock) -> Packet {
+    };
     let mut body = Vec::new();
     put_varint(entity.entity_id as u32, &mut body);
-    put_varint(0, &mut body);
+    body.extend([META_START, TYPE_BLOCK_POS]);
+    let start = pack_block_position(entity.origin_x, entity.start_y, entity.origin_z);
+    body.extend(start.to_be_bytes());
+    body.push(META_END);
+    let start = Packet {
+        id: clientbound::SET_ENTITY_DATA,
+        body,
+    };
+    Some([spawn, start])
+}
+
+/// Where it is, as a short move if that is enough.
+fn place_packet(entity: &FallingBlock) -> Packet {
+    let mut body = Vec::new();
+    let way = ((entity.y - entity.told_y) * UNITS).round() as i64;
+    if let (Ok(way), false) = (i16::try_from(way), entity.has_late_viewers) {
+        put_varint(entity.entity_id as u32, &mut body);
+        put_varint(NO_STEPS, &mut body);
+        for part in [0, way, 0] {
+            body.extend(part.to_be_bytes());
+        }
+        return Packet {
+            id: clientbound::MOVE_ENTITY_POS,
+            body,
+        };
+    }
+    put_varint(entity.entity_id as u32, &mut body);
+    put_varint(NO_STEPS, &mut body);
     for axis in entity.position() {
         body.extend(axis.to_be_bytes());
     }
@@ -300,11 +351,45 @@ impl Game {
         if !self.set_block(pos, air) {
             return;
         }
-        self.spawn_falling_block(pos, state_id);
+        let harm = weight::harm_of(&name);
+        self.spawn_falling_block(pos, state_id, harm);
+    }
+
+    /// Lets a column that hung from what was above `at` fall, block by block.
+    pub(super) fn drop_column(&mut self, at: (i32, i32, i32)) {
+        let hangs = |state: u32| {
+            let key = self.source.tables.state_name(state)?;
+            let (block, rest) = split_state(key);
+            let is_down = property(rest, "vertical_direction") == Some("down");
+            (weight::is_spike(block) && is_down).then_some(state)
+        };
+        let below = (OVERWORLD_MIN_Y..=at.1).rev();
+        let column: Vec<_> = below
+            .map(|y| (at.0, y, at.2))
+            .map_while(|pos| Some((pos, hangs(self.store.block(pos.0, pos.1, pos.2)?)?)))
+            .collect();
+        let tip = column.len().saturating_sub(1);
+        for (place, &(pos, state)) in column.iter().enumerate() {
+            let harm = if place == tip {
+                weight::tip_harm(column.len())
+            } else {
+                0.0
+            };
+            let tables = &self.source.tables;
+            let dry = tables.state_name(state).and_then(|key| {
+                let dry = key.replace("waterlogged=true", "waterlogged=false");
+                Some(tables.state(&dry).ok()?.id)
+            });
+            let block_at = |p: (i32, i32, i32)| self.store.block(p.0, p.1, p.2);
+            let left = crate::server::placement::clear_state_for(pos, tables, block_at);
+            if self.set_block(pos, left) {
+                self.spawn_falling_block(pos, dry.unwrap_or(state), harm);
+            }
+        }
     }
 
     /// Spawns a `falling_block` entity at `pos` carrying `block_state`.
-    fn spawn_falling_block(&mut self, (x, y, z): (i32, i32, i32), block_state: u32) {
+    fn spawn_falling_block(&mut self, (x, y, z): (i32, i32, i32), block_state: u32, harm: f32) {
         let entity_id = self.next_entity_id;
         self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
         let mut uuid = [0u8; 16];
@@ -318,8 +403,13 @@ impl Game {
             block_state,
             origin_x: x,
             origin_z: z,
+            start_y: y,
             y: f64::from(y),
+            told_y: f64::from(y),
+            has_late_viewers: false,
             vy: 0.0,
+            fallen: 0.0,
+            harm,
             age: 0,
         };
         self.falling.insert(entity_id, entity);
@@ -337,13 +427,15 @@ impl Game {
             return;
         };
         let entity_at = entity.position();
-        let Some(packet) = spawn_falling_packet(entity, entity_type) else {
+        let Some(packets) = spawn_falling_packets(entity, entity_type) else {
             return;
         };
-        let shared = Arc::new(packet);
+        let shared = packets.map(Arc::new);
         for viewer in self.players.values_mut() {
             if viewer.is_shown(entity_at, FARTHEST) && viewer.seen.insert(entity_id) {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&shared)));
+                for packet in &shared {
+                    viewer.handle.send(Outgoing::Shared(Arc::clone(packet)));
+                }
             }
         }
     }
@@ -380,6 +472,9 @@ impl Game {
         }
 
         let old_y = entity.y;
+        if entity.age > 0 && entity.age.is_multiple_of(REPORT_INTERVAL) {
+            self.report_fall(&mut entity);
+        }
         entity.vy -= GRAVITY;
         let new_y = old_y + entity.vy;
         entity.age = entity.age.saturating_add(1);
@@ -417,6 +512,9 @@ impl Game {
             .reduce(f64::max);
         if let Some(surface_y) = landed_y {
             let land_pos = (entity.origin_x, surface_y.floor() as i32, entity.origin_z);
+            entity.fallen += f64::from((old_y - surface_y) as f32);
+            entity.y = surface_y;
+            self.crush(&entity, surface_y);
             self.finish_falling_landing(entity_id, &entity, land_pos, powder_concrete.as_deref());
             return;
         }
@@ -453,18 +551,24 @@ impl Game {
             return;
         }
 
+        entity.fallen -= f64::from(entity.vy as f32);
         entity.y = new_y;
         entity.vy *= DRAG;
-        let sync = entity.age.is_multiple_of(POSITION_SYNC_INTERVAL);
         self.falling.insert(entity_id, entity);
-        if sync && let Some(ent) = self.falling.get(&entity_id) {
-            let packet = Arc::new(position_sync_packet(ent));
-            for viewer in self.players.values() {
-                if viewer.seen.contains(&entity_id) {
-                    viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
-                }
-            }
-        }
+    }
+
+    /// Tells viewers how fast it falls and where it is.
+    fn report_fall(&self, entity: &mut FallingBlock) {
+        let mut speed = Vec::new();
+        put_varint(entity.entity_id as u32, &mut speed);
+        put_velocity([0.0, entity.vy, 0.0], &mut speed);
+        let speed = Packet {
+            id: clientbound::SET_ENTITY_MOTION,
+            body: speed,
+        };
+        self.tell_who_sees(entity.entity_id, speed);
+        self.tell_who_sees(entity.entity_id, place_packet(entity));
+        entity.told_y = entity.y;
     }
 
     fn finish_falling_landing(
@@ -480,29 +584,50 @@ impl Game {
             .and_then(|id| self.source.tables.state_name(id))
             .is_some_and(|name| can_replace_on_land(name, &self.block_tags));
 
-        let kind = self.source.tables.state_name(entity.block_state);
-        if target_replaceable && !kind.is_some_and(crumbles) {
+        let key = self.source.tables.state_name(entity.block_state);
+        let key = key.unwrap_or_default().to_owned();
+        let mut state = entity.block_state;
+        let worn = weight::wear(&key, entity.fallen, &mut self.random);
+        if let weight::Wear::Next(next) = &worn
+            && let Ok(next) = self.source.tables.state(next)
+        {
+            state = next.id;
+        }
+        let shatters = crumbles(&key) || weight::is_spike(split_state(&key).0);
+        let mut leaves_item = false;
+        let is_gone = worn == weight::Wear::Breaks || !target_replaceable;
+        if worn == weight::Wear::Breaks {
+            // Nothing is left of it.
+        } else if target_replaceable && !shatters {
             let final_state = if let Some(concrete_name) = powder_concrete
                 && (has_water_at(self, land_pos) || touches_water(self, land_pos))
                 && let Ok(concrete) = self.source.tables.state(concrete_name)
             {
                 concrete.id
             } else {
-                entity.block_state
+                state
             };
             if self.set_block(land_pos, final_state) {
                 // Without this it would be gone for a tick: the entity goes now.
-                let update = Arc::new(block_update(land_pos, final_state));
-                for viewer in self.players.values() {
-                    if viewer.seen.contains(&entity_id) {
-                        viewer.handle.send(Outgoing::Shared(Arc::clone(&update)));
-                    }
-                }
+                let update = block_update(land_pos, final_state);
+                // Clients draw the block at once with this, before they draw the chunk anew.
+                let at_once = Packet {
+                    id: clientbound::ADD_TRANSIENT_BLOCK,
+                    body: update.body.clone(),
+                };
+                self.tell_who_sees(entity_id, update);
+                self.tell_who_sees(entity_id, at_once);
             }
         } else {
-            self.drop_falling_item(land_pos, entity.block_state);
+            leaves_item = true;
         }
         self.remove_falling_entity(entity_id);
+        if let Some(event) = weight::landing_event(split_state(&key).0, is_gone) {
+            self.broadcast_level_event(event, land_pos, 0, false);
+        }
+        if leaves_item {
+            self.drop_falling_item(land_pos, state);
+        }
     }
 
     /// Spawns the block's own item drop when a falling block breaks on an
@@ -529,16 +654,19 @@ impl Game {
         else {
             return;
         };
-        for entity in self.falling.values() {
+        for entity in self.falling.values_mut() {
             let entity_at = entity.position();
-            let spawn = spawn_falling_packet(entity, entity_type);
+            let spawn = spawn_falling_packets(entity, entity_type);
             for viewer in self.players.values_mut() {
                 let visible = viewer.is_shown(entity_at, FARTHEST);
                 let known = viewer.seen.contains(&entity.entity_id);
                 if visible && !known {
-                    if let Some(pkt) = &spawn {
-                        viewer.handle.send(Outgoing::Packet(pkt.clone()));
+                    if let Some(packets) = &spawn {
+                        for packet in packets {
+                            viewer.handle.send(Outgoing::Packet(packet.clone()));
+                        }
                         viewer.seen.insert(entity.entity_id);
+                        entity.has_late_viewers = true;
                     }
                 } else if !visible && known {
                     viewer.seen.remove(&entity.entity_id);
@@ -570,6 +698,12 @@ impl Game {
                     // `set_block` schedules the block's falling tick via `on_block_changed`,
                     // which `sync_chunk_ticks_for_save` persists to chunk NBT `block_ticks`.
                     if self.set_block(pos, entity.block_state) {
+                        // What hung from a ceiling falls on without one.
+                        let key = self.source.tables.state_name(entity.block_state);
+                        let block = key.map_or("", |key| split_state(key).0).to_owned();
+                        if weight::is_spike(&block) {
+                            self.schedule_block_tick(pos, block, COLUMN_DELAY, NORMAL_PRIORITY);
+                        }
                         placed = true;
                         break;
                     }

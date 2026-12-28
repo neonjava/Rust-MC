@@ -47,7 +47,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Saved files](provenance/saved-files.md) | Anvil chunk storage; Player files |
 | **Blocks** | |
 | [Breaking, placing and using blocks](provenance/blocks.md) | Player actions; Block placement; Doors and beds; Switchable blocks; Block reach distance; Survival digging, tools and harvest drops |
-| [Fluids and falling blocks](provenance/fluids-and-falling-blocks.md) | Scheduled block and fluid ticks; Water, lava and buckets; Falling blocks and combined random verification; Where falling blocks come to rest |
+| [Fluids and falling blocks](provenance/fluids-and-falling-blocks.md) | Scheduled block and fluid ticks; Water, lava and buckets; Falling blocks and combined random verification; Where falling blocks come to rest; Harm, wear and packets of falling blocks |
 | **Items and crafting** | |
 | [Rule data](provenance/rule-data.md) | Vanilla 26.3 rule bundle and data provenance |
 | [Inventory and crafting](provenance/inventory-and-crafting.md) | Inventory clicks and thrown items; Crafting recipes; Items held at death; Clicks in the 2x2 crafting grid; Crafting table window and recipe book |

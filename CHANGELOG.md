@@ -56,6 +56,8 @@
 - The tab list shows the real latency of everybody. Spectators are only shown to other spectators.
 - Changed blocks are sent once per tick, those of a section together. A filled section of 4,096 blocks is one packet instead of 4,096, and sounds and particles come before the block they belong to.
 - Digging goes on when a slow connection lets the client finish early, when you look at a block out of reach or when you change the held item; before, the block came back. After every click the server shows the clicked block again, so none stays wrong.
+- Falling anvils hurt whoever is below by the height of their fall, wear and break, and are heard. Stalactites fall when they lose their hold and hurt even more. Helmets take a quarter off.
+- Cactus, bamboo, kelp and other columns come down one block per tick instead of all at once.
 - Furnaces, smokers and blast furnaces give experience when you empty or break them. Wounds from blows, arrows and explosions make hungry.
 - Changed blocks arrive before the server confirms the action, so they no longer flicker. Air climbs back slowly after a change to Creative mode under water.
 - Others see your jumps and hear your splashes and strokes in water, and those of mobs, items and arrows. Players slide down the sides of honey blocks without falling.

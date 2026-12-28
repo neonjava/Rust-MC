@@ -726,7 +726,7 @@ impl Game {
             }
         }
         if hazard.armor_helps() {
-            self.wear_armor(id, above);
+            self.wear_armor(id, above, None);
         }
         self.damage(id, dealt, cause);
         if fresh {

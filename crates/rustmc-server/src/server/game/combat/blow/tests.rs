@@ -218,7 +218,7 @@ fn armour_wears_by_a_quarter_of_the_blow() {
         let helmet = ItemStack::try_new("minecraft:iron_helmet", 1, 1).expect("stack");
         let slots = &mut player.inventory;
         slots.set_slot(HEAD_SLOT, Some(helmet)).expect("slot");
-        game.wear_armor(STRUCK, damage);
+        game.wear_armor(STRUCK, damage, None);
         let worn = game.players[&STRUCK].inventory.get_slot(HEAD_SLOT);
         worn.expect("a helmet").components().damage().unwrap_or(0)
     };

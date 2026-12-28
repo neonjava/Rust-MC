@@ -351,12 +351,12 @@ impl Game {
         };
         let animal = self.animals.get_mut(&entity_id)?;
         match source {
-            Source::Creature(_) if fresh => {
+            Source::Creature(striker) if fresh => {
                 // Wolves bite back.
                 if animal.wolf.is_some() {
                     let after = self.random.next_int_bounded(pack::TURNS_AFTER.len() as u32);
                     animal.halts = pack::TURNS_AFTER[after as usize];
-                } else if !rolls {
+                } else if !rolls && !striker.is_block() {
                     animal.panic_ticks = between(animal.kind.panic(), &mut self.random);
                     animal.halts = 0;
                 }

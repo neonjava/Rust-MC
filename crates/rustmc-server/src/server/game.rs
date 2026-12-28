@@ -925,7 +925,6 @@ impl Game {
         // the next tick, as on the official server.
         self.tell_changed_blocks();
         self.tick_digging();
-        self.tick_falling();
         self.tick_sign_writers();
         self.tick_drops();
         self.tick_xp_orbs();
@@ -935,6 +934,8 @@ impl Game {
         self.tick_bottles();
         self.push_mobs_apart();
         self.tell_pushes(combat::Told::AfterDrift);
+        // After all whom a block may hit, who are older than it.
+        self.tick_falling();
         self.tick_later();
         self.tick_furnaces();
         self.tick_open_windows();

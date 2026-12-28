@@ -27,6 +27,7 @@ use std::collections::VecDeque;
 use super::chat::system_message;
 use super::chests::is_container_block;
 pub use super::reach::within_reach;
+use super::ticks::NORMAL_PRIORITY;
 use super::use_block::split_state;
 use super::{Game, Player, resting_height};
 use crate::discovery_java::actions::{
@@ -54,6 +55,9 @@ pub const PLAYER_HEIGHT: f64 = 1.8;
 
 /// The main hand in Use Item On; the other value is the off hand.
 pub const MAIN_HAND: u32 = 0;
+
+/// Until a block of a column breaks after the one that held it.
+const NEXT_TICK: u64 = 1;
 
 /// Mushrooms do not stay in light of this level or more, but on mycelium and the like.
 const TOO_BRIGHT_FOR_MUSHROOMS: u8 = 13;
@@ -488,7 +492,7 @@ impl Game {
         self.support_checks = None;
     }
 
-    fn drop_unsupported_around(&mut self, (x, y, z): (i32, i32, i32)) {
+    pub(super) fn drop_unsupported_around(&mut self, (x, y, z): (i32, i32, i32)) {
         const AROUND: [(i32, i32, i32); 6] = [
             (0, 1, 0),
             (0, -1, 0),
@@ -502,27 +506,64 @@ impl Game {
             let Some(state) = self.store.block(at.0, at.1, at.2) else {
                 continue;
             };
-            let tables = &self.source.tables;
-            let block_at = |p: (i32, i32, i32)| self.store.block(p.0, p.1, p.2);
-            let falls = tables.state_name(state).is_some_and(|key| {
-                !placement::support::stays(key, at, tables, &self.block_tags, &block_at)
-            });
-            if !falls && !self.is_dazzled(at, state) {
+            if self.stays(at, state) {
                 self.tear_growth(at, state);
                 continue;
             }
-            // Rails come down without a sound.
-            let is_silent = tables.state_name(state).is_some_and(|key| {
-                let block = placement::parse_state_key(key).0;
-                self.block_tags.contains("minecraft:rails", block)
-            });
-            let left = placement::clear_state_for(at, tables, block_at);
-            if self.set_block(at, left) {
-                if !is_silent {
-                    self.show_breaking((at, state), None);
-                }
-                self.drop_loot_of_fallen_block(at, state);
+            let key = self.source.tables.state_name(state);
+            if let Some(key) = key.filter(|key| placement::growths::breaks_later(key)) {
+                let block = split_state(key).0.to_owned();
+                let delay = if placement::growths::hangs(key) {
+                    super::falling::COLUMN_DELAY
+                } else {
+                    NEXT_TICK
+                };
+                self.schedule_block_tick(at, block, delay, NORMAL_PRIORITY);
+            } else {
+                self.drop_fallen(at, state);
             }
+        }
+    }
+
+    /// Breaks a block of a column that lost its hold before, or lets it fall if it hung from
+    /// a ceiling, unless it has a hold again.
+    pub(super) fn break_later(&mut self, at: BlockPos) {
+        let Some(state) = self.store.block(at.0, at.1, at.2) else {
+            return;
+        };
+        if self.stays(at, state) {
+            return;
+        }
+        let key = self.source.tables.state_name(state);
+        if key.is_some_and(placement::growths::hangs) {
+            self.drop_column(at);
+        } else {
+            self.drop_fallen(at, state);
+        }
+    }
+
+    /// Whether what is around `at` holds the block `state` there.
+    fn stays(&self, at: BlockPos, state: u32) -> bool {
+        let tables = &self.source.tables;
+        let block_at = |p: BlockPos| self.store.block(p.0, p.1, p.2);
+        let holds = |key| placement::support::stays(key, at, tables, &self.block_tags, &block_at);
+        tables.state_name(state).is_none_or(holds) && !self.is_dazzled(at, state)
+    }
+
+    /// Takes away a block that nothing holds, and drops its items.
+    fn drop_fallen(&mut self, at: BlockPos, state: u32) {
+        let tables = &self.source.tables;
+        // Rails come down without a sound.
+        let is_silent = tables.state_name(state).is_some_and(|key| {
+            let block = placement::parse_state_key(key).0;
+            self.block_tags.contains("minecraft:rails", block)
+        });
+        let left = placement::clear_state_for(at, tables, |p| self.store.block(p.0, p.1, p.2));
+        if self.set_block(at, left) {
+            if !is_silent {
+                self.show_breaking((at, state), None);
+            }
+            self.drop_loot_of_fallen_block(at, state);
         }
     }
 

@@ -86,6 +86,9 @@ impl Default for Frailty {
     }
 }
 
+/// The damage types of falling blocks.
+const ANVIL: &str = "minecraft:falling_anvil";
+const STALACTITE: &str = "minecraft:falling_stalactite";
 /// The damage type of a bottle that somebody threw.
 const SPELL: &str = "minecraft:indirect_magic";
 
@@ -143,6 +146,19 @@ impl Striker {
             with: bottle,
             ..Self::itself(id, from, SPELL)
         }
+    }
+
+    /// The falling block `id`: an anvil, or a stalactite.
+    pub fn falling(id: i32, from: [f64; 3], is_stalactite: bool) -> Self {
+        let kind = if is_stalactite { STALACTITE } else { ANVIL };
+        Self::itself(id, from, kind)
+    }
+
+    /// Whether it is no creature: helmets help against it, shields do not, and no animal
+    /// runs from it (the damage type tags `damages_helmet`, `bypasses_shield` and
+    /// `panic_causes`).
+    pub fn is_block(&self) -> bool {
+        matches!(self.kind, ANVIL | STALACTITE)
     }
 
     /// Whether armor does not help against it, but the skin of a witch does.

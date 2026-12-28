@@ -9,7 +9,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::{Receiver, sync_channel};
 
+use super::{FallingBlock, place_packet, spawn_falling_packets};
 use crate::chunk_adapter::RegistryTables;
+use crate::java_packets::play::clientbound;
 use crate::net::identity::GameProfile;
 use crate::net::login::{ClientSettings, JoinRequest};
 use crate::protocol::ids::ProtocolIds;
@@ -50,6 +52,15 @@ fn test_tables() -> Arc<RegistryTables> {
     add("minecraft:white_concrete", None);
     add("minecraft:anvil[facing=north]", Some("minecraft:anvil"));
     add("minecraft:dragon_egg", None);
+    add("minecraft:chipped_anvil[facing=north]", None);
+    add("minecraft:damaged_anvil[facing=north]", None);
+    for thickness in ["frustum", "tip"] {
+        let hanging = format!(
+            "minecraft:pointed_dripstone[thickness={thickness},vertical_direction=down,waterlogged=false]"
+        );
+        add(&hanging, None);
+    }
+    add("minecraft:cactus[age=0]", None);
     add("minecraft:torch", None);
     add("minecraft:infested_stone", None);
     add("minecraft:tall_grass[half=lower]", None);
@@ -257,8 +268,8 @@ fn step_ticks(game: &mut Game, count: u64) {
     for _ in 0..count {
         game.tick += 1;
         game.tick_scheduled();
-        game.tick_falling();
         game.tick_drops();
+        game.tick_falling();
     }
 }
 
@@ -660,4 +671,165 @@ fn compare_falling_and_random_scenes() {
         eprintln!("{line}");
     }
     assert_eq!(differed_scenes, 0, "scenes differed from official 26.3");
+}
+
+/// The heights on which the harm of an anvil was measured on the official server, with the
+/// blocks that count.
+const COUNTED: [(i32, i32); 8] = [
+    (1, 0),
+    (2, 1),
+    (3, 3),
+    (4, 4),
+    (5, 4),
+    (8, 7),
+    (20, 19),
+    (30, 20),
+];
+
+/// Drops `key` from `height` blocks above the stone on which a player stands; what they lose
+/// at once, and all packets they are told.
+fn dropped_on_player(key: &str, height: i32) -> (f32, Vec<Outgoing>) {
+    const FULL: f32 = 100.0;
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    let state = |key: &str| game.source.tables.state(key).expect("state").id;
+    let (stone, block) = (state("minecraft:stone"), state(key));
+    game.set_block((4, 10, 4), stone);
+    let told = add_player(&mut game, 1, [4.5, 11.0, 4.5]);
+    let player = game.players.get_mut(&1).expect("player");
+    player.health.health = FULL;
+    while player.view.next_batch(&mut game.store).is_some() {
+        player.view.batch_received(100.0);
+    }
+    game.set_block((4, 11 + height, 4), block);
+    let mut lost = 0.0;
+    for _ in 0..80 {
+        step_ticks(&mut game, 1);
+        let player = &game.players[&1];
+        lost = FULL - player.health.health;
+        if lost > 0.0 || game.falling.is_empty() && game.tick > 10 {
+            break;
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("clean");
+    (lost, told.try_iter().collect())
+}
+
+#[test]
+fn an_anvil_hurts_by_the_height_of_its_fall_as_on_the_official_server() {
+    for (height, blocks) in COUNTED {
+        let (lost, _) = dropped_on_player("minecraft:anvil[facing=north]", height);
+        assert_eq!(lost, (blocks * 2) as f32, "{height} blocks");
+    }
+    assert_eq!(dropped_on_player("minecraft:gravel", 20).0, 0.0);
+}
+
+#[test]
+fn a_hanging_column_falls_and_only_its_tip_hurts() {
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    let state = |key: &str| game.source.tables.state(key).expect("state").id;
+    let stone = state("minecraft:stone");
+    let hanging = |thickness: &str| {
+        state(&format!(
+            "minecraft:pointed_dripstone[thickness={thickness},vertical_direction=down,waterlogged=false]"
+        ))
+    };
+    let (frustum, tip) = (hanging("frustum"), hanging("tip"));
+    let air = game.source.tables.air_state();
+    game.set_block((4, 10, 4), stone);
+    game.set_block((4, 20, 4), stone);
+    game.set_block((4, 19, 4), frustum);
+    game.set_block((4, 18, 4), tip);
+    let _told = add_player(&mut game, 1, [4.5, 11.0, 4.5]);
+    game.players.get_mut(&1).expect("player").health.health = 100.0;
+    step_ticks(&mut game, 5);
+    assert_eq!(
+        block_name(&game, (4, 18, 4)).split('[').next(),
+        Some("minecraft:pointed_dripstone")
+    );
+
+    game.set_block((4, 20, 4), air);
+    game.drop_unsupported_around((4, 20, 4));
+    step_ticks(&mut game, 1);
+    assert!(game.falling.is_empty());
+    step_ticks(&mut game, 1);
+    assert_eq!(game.falling.len(), 2);
+    assert_eq!(block_name(&game, (4, 19, 4)), "minecraft:air");
+    step_ticks(&mut game, 40);
+    // Both shattered; the tip fell seven blocks, of which six count.
+    assert!(game.falling.is_empty());
+    assert_eq!(game.players[&1].health.health, 100.0 - 6.0 * 6.0);
+    assert_eq!(block_name(&game, (4, 11, 4)), "minecraft:air");
+    std::fs::remove_dir_all(dir).expect("clean");
+}
+
+#[test]
+fn viewers_hear_of_a_fall_when_it_begins_every_second_and_when_it_ends() {
+    let (_, told) = dropped_on_player("minecraft:anvil[facing=north]", 30);
+    let ids: Vec<u32> = told
+        .iter()
+        .filter_map(|told| match told {
+            Outgoing::Packet(packet) => Some(packet.id),
+            Outgoing::Shared(packet) => Some(packet.id),
+            _ => None,
+        })
+        .filter(|id| {
+            [
+                clientbound::ADD_ENTITY,
+                clientbound::MOVE_ENTITY_POS,
+                clientbound::ENTITY_POSITION_SYNC,
+                clientbound::DAMAGE_EVENT,
+                clientbound::ADD_TRANSIENT_BLOCK,
+                clientbound::REMOVE_ENTITIES,
+                clientbound::LEVEL_EVENT,
+            ]
+            .contains(id)
+        })
+        .collect();
+    let expected = [
+        clientbound::ADD_ENTITY,
+        clientbound::MOVE_ENTITY_POS,
+        clientbound::ENTITY_POSITION_SYNC,
+        clientbound::DAMAGE_EVENT,
+        clientbound::ADD_TRANSIENT_BLOCK,
+        clientbound::REMOVE_ENTITIES,
+        clientbound::LEVEL_EVENT,
+    ];
+    assert_eq!(ids, expected);
+}
+
+#[test]
+fn a_fall_is_told_with_the_bytes_of_the_official_server() {
+    // A block that began to fall at a height of -30, 20 ticks ago.
+    let mut block = FallingBlock {
+        entity_id: 4,
+        uuid: [0; 16],
+        block_state: 0,
+        origin_x: 5,
+        origin_z: 5,
+        start_y: -30,
+        y: -37.425_537_109_375,
+        told_y: -30.0,
+        has_late_viewers: false,
+        vy: 0.0,
+        fallen: 0.0,
+        harm: 0.0,
+        age: 20,
+    };
+    let short = place_packet(&block);
+    assert_eq!(short.id, clientbound::MOVE_ENTITY_POS);
+    assert_eq!(short.body, [4, 0, 0, 0, 0x89, 0x31, 0, 0]);
+
+    block.has_late_viewers = true;
+    let whole = place_packet(&block);
+    assert_eq!(whole.id, clientbound::ENTITY_POSITION_SYNC);
+    let mut expected = vec![4, 0];
+    for part in [5.5, block.y, 5.5] {
+        expected.extend(f64::to_be_bytes(part));
+    }
+    expected.extend([0; 9]);
+    assert_eq!(whole.body, expected);
+
+    let [_, start] = spawn_falling_packets(&block, 50).expect("packets");
+    let place = [0, 0, 1, 0x40, 0, 0, 0x5f, 0xe2];
+    assert_eq!(start.body, [&[4, 8, 10][..], &place, &[0xff]].concat());
 }

@@ -50,6 +50,14 @@ impl Drift {
         }
     }
 
+    /// The same for one who was hit after all moved in this tick, and goes in the next.
+    pub fn thrown_late(speed: [f64; 3], on_ground: bool) -> Self {
+        Self {
+            is_new: false,
+            ..Self::thrown(speed, on_ground)
+        }
+    }
+
     /// The whole speed of a player who by themselves would fall as fast as `falls`.
     pub fn speed(&self, falls: f64) -> [f64; 3] {
         let [x, y, z] = self.speed;

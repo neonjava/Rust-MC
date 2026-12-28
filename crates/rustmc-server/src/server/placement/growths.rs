@@ -5,8 +5,8 @@
 //! Done: vines, lichen and the other growths that cover several sides of their cell and lose
 //! them one by one; dripstone and spikes, chorus, scaffolding, mushrooms, corals, water
 //! plants, lily pads, dripleaves, amethyst, bells, cakes and hanging signs.
-//! TODO: falling scaffolding and dripstone drop at once instead of falling as a block; a bell
-//! between two walls does not turn into one on a single wall.
+//! TODO: scaffolding that is too far from its hold drops instead of falling as a block; a
+//! bell between two walls does not turn into one on a single wall.
 //! Sources: 500,000 pairs of blocks measured on the official Java 26.3 server
 //! (docs/provenance/block-support.md); the official block tags.
 
@@ -46,8 +46,41 @@ const CLEAR_BLOCKS: [&str; 13] = [
     "vault",
     "azalea",
 ];
+/// What breaks a tick after its hold is gone, so that a column goes one block after the other.
+/// Everything else goes at once.
+const BREAKS_LATER: [&str; 19] = [
+    "bamboo",
+    "bamboo_sapling",
+    "big_dripleaf_stem",
+    "cactus",
+    "cave_vines",
+    "cave_vines_plant",
+    "chorus_flower",
+    "chorus_plant",
+    "kelp",
+    "kelp_plant",
+    "pale_hanging_moss",
+    "pointed_dripstone",
+    "scaffolding",
+    "sugar_cane",
+    "sulfur_spike",
+    "twisting_vines",
+    "twisting_vines_plant",
+    "weeping_vines",
+    "weeping_vines_plant",
+];
 /// How far scaffolding reaches sideways from where it stands.
 const SCAFFOLD_REACH: u8 = 6;
+
+/// Whether the block `key` breaks or falls some time after its hold is gone.
+pub fn breaks_later(key: &str) -> bool {
+    BREAKS_LATER.contains(&short(parse_state_key(key).0))
+}
+
+/// Whether the block `key` hangs from a ceiling, so that it falls as a block without it.
+pub fn hangs(key: &str) -> bool {
+    key.contains("vertical_direction=down")
+}
 
 /// The blocks around one that may lose its hold.
 pub(super) struct Around<'a, F> {
