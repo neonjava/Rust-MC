@@ -148,6 +148,22 @@ every 20 ticks; the rules below give every recorded place to a thousandth of a b
 - **New orbs** appear at the feet of who died, with up to 0.2 to each side and 0 to 0.4 up.
   They are shown at once, before they move. Two animals that have young leave a single orb
   worth 1 to 7, whatever the value; other experience is split.
+- **Mined blocks** leave their experience in the middle of the block. 36 to 60 of each were mined
+  with a diamond pickaxe:
+
+  | Block | Points |
+  | --- | --- |
+  | Coal ore | 0 to 2 |
+  | Nether gold ore | 0 or 1 |
+  | Redstone ore | 1 to 5 |
+  | Lapis ore, nether quartz ore | 2 to 5 |
+  | Diamond ore, emerald ore | 3 to 7 |
+  | Sculk | 1 |
+  | Sculk sensors, sculk shrieker, sculk catalyst | 5 |
+  | Spawner | 17 to 41, on average 28; RustMC rolls 15 and twice 0 to 14 |
+  | Iron, copper and gold ore, ancient debris, trial spawner, sculk vein, amethyst, bookshelf | none |
+
+  Deepslate ores give what the others do. All values of an ore came about equally often.
 - **Taking.** A player takes one orb every 2 ticks, 45 orbs in 90 ticks. An orb is touched
   from 1 block to the side and half a block above and below. Everybody who sees it gets
   `take_item_entity`; the client makes the sound.

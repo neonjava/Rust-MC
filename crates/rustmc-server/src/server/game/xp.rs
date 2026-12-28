@@ -6,8 +6,7 @@
 //! merge, fall, bounce, slide, float in water, follow the player who came near
 //! first, and are taken one after the other with the level-up sound; the packets
 //! that show them; despawn after five minutes.
-//! TODO: `/experience`, spending levels, experience from ores and furnaces, orbs
-//! in lava and in the saved world.
+//! TODO: `/experience`, spending levels, orbs in lava and in the saved world.
 //!
 //! Sources: tracks of orbs on the official 26.3 server at eight distances from a
 //! player, falling from six heights, thrown, in water, beside a wall and in heaps

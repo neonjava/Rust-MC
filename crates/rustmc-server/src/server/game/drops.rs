@@ -28,6 +28,7 @@ use std::sync::Arc;
 use super::Game;
 use super::combat::SoundSource;
 use super::entity_files::{ChunkPos, Kept};
+use super::falling::split_state;
 use super::health::is_in_void;
 use super::stride::Wet;
 use super::tracking::LYING;
@@ -49,6 +50,7 @@ use crate::storage::entities::GroundItem;
 use crate::storage::nbt::Tag;
 
 mod moving;
+mod ores;
 
 use moving::Known;
 pub(super) use moving::glide;
@@ -189,7 +191,7 @@ impl Game {
         self.drops.insert(entity_id, item);
     }
 
-    /// Rolls the loot of a block a player broke and drops it.
+    /// Rolls the loot of a block a player broke and drops it, with its experience.
     pub(super) fn drop_block_loot(
         &mut self,
         breaker: ConnectionId,
@@ -211,6 +213,13 @@ impl Game {
         }
         let keeps_whole = tool.is_some_and(|(_, levels)| levels.contains_key(SILK_TOUCH));
         self.release_silverfish(pos, state, keeps_whole);
+        if !keeps_whole && self.game_rules.is_on(GameRule::BlockDrops) {
+            let name = self.source.tables.state_name(state).unwrap_or_default();
+            let points = ores::experience_of(split_state(name).0, &mut self.random);
+            let (x, y, z) = pos;
+            let middle = [x, y, z].map(|part| f64::from(part) + 0.5);
+            self.spawn_xp_orbs(middle, points);
+        }
     }
 
     /// Rolls the loot of a block that nobody broke, as it was washed away or
