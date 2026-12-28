@@ -8,7 +8,6 @@
 //! the `attribute` command asks for.
 //! TODO: mobs still have fixed numbers. The attributes that no part of RustMC
 //! reads yet (gravity, scale, knockback resistance and others) keep their saved tags.
-//! Attack speed is sent, but blows do not grow weaker without a pause yet.
 //!
 //! Sources: measured on the official Java 26.3 server
 //! (docs/provenance/effects.md); minecraft.wiki `Attribute` (how the three ways

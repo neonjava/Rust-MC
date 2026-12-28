@@ -5,7 +5,7 @@
 //! Done: when the bow goes up and down, the time between shots, who is seen,
 //! where the arrow is aimed, how far it strays and how much it hurts; the worn
 //! bow it sometimes leaves.
-//! TODO: enchanted bows. Skeletons still notice players behind walls; they only do not shoot.
+//! TODO: enchanted bows.
 //!
 //! Sources: 325 shots at three difficulties, targets that hide, and the bows of
 //! 2,450 skeletons on the

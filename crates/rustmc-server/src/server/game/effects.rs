@@ -6,9 +6,8 @@
 //! and are saved; those that change an attribute, act over time or are asked
 //! for by other parts (fire resistance, water breathing, resistance, absorption,
 //! levitation, slow falling, invisibility, glowing, digging speed).
-//! TODO: effects of mobs, with the potions and tipped arrows that give them;
-//! lasting clouds; how far monsters see somebody invisible; the fainter swirls
-//! of beacons and conduits. What single effects still miss is in `kinds`.
+//! TODO: effects of mobs other than poison, tipped arrows, lasting clouds, the
+//! fainter swirls of beacons and conduits. What single effects still miss is in `kinds`.
 //!
 //! Sources: measured on the official Java 26.3 server
 //! (docs/provenance/effects.md); minecraft.wiki `Effect` (what each does).

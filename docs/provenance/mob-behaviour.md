@@ -496,6 +496,8 @@ official recording in 99.3 %. After rabbits and the way monsters
 notice players were corrected, it is 5,016 of 5,063 (99.1 %). Weakest are rabbits that follow food,
 whose first turn of the head takes a tick longer, and silverfish that hunt. The 60 scenes with
 struck, killed and frightened mobs were replayed after the changes for struck foxes: 1,743 of 1,752.
+After the corrections of the same day to wolves, slimes and the ground all scenes, now 193, were
+replayed once more: 99.8 % of 5,094 values.
 
 Monsters above a player: 48 zombies stood on platforms 5 blocks up, 4.5 blocks from the edge, with a
 player 12 blocks away below. Twice on each server, 26 and 27 of them reached the player within 20
@@ -524,7 +526,7 @@ What the others are:
 - Those that are killed: in which tick a place is told, which also changes the highest one.
 - Skeletons, strays, bogged and parched that are struck turn their heads a little more.
 - Arrows: in the official recording skeletons of another scene shot nearby.
-- Endermen that stood near endermites attacked them on the official server; RustMC's do not yet.
+- Endermen that stood near endermites attacked them on the official server. RustMC's do so since then.
 
 In the older table, the number of values differs where other mobs appeared nearby and were heard; those count
 as different. So do the smaller numbers of packets and bytes, which are wanted.

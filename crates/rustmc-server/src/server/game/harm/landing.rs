@@ -14,9 +14,8 @@
 //!   powder snow, ladders, vines and scaffolding where the feet are in them.
 //! - Each tick in lava halves the fall so far.
 //!
-//! Done: everything above.
-//! TODO: Slow Falling, Jump Boost and Feather Falling; farmland and turtle eggs under a
-//! fall.
+//! Done: everything above; Jump Boost and Slow Falling; farmland that is trampled.
+//! TODO: Feather Falling, turtle eggs under a fall.
 //!
 //! Sources: measurements on the official Java 26.3 server; its block tags
 //! `fall_damage_resetting` and `beds`.
