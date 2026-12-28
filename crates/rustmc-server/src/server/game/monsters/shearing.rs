@@ -11,7 +11,6 @@
 use super::{Monster, MonsterKind};
 use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
-use crate::server::game::animals::INTERACT_REACH;
 use crate::server::game::appearance::Hand;
 use crate::server::game::combat::SoundSource;
 use crate::server::game::entity_files::Kept;
@@ -29,12 +28,11 @@ impl Game {
         let Some(player) = self.players.get(&id) else {
             return;
         };
-        let eye = player.eyes();
+        let (eye, reach) = (player.eyes(), player.creature_reach());
         let held = player.inventory.get_slot(slot);
         let holds_shears = held.is_some_and(|stack| stack.item() == SHEARS);
         let is_creative = player.game_mode == GameMode::Creative;
-        let reaches =
-            |mob: &Monster| mob.distance_sq_to_eye(eye) <= INTERACT_REACH * INTERACT_REACH;
+        let reaches = |mob: &Monster| mob.distance_sq_to_eye(eye) <= reach.powi(2);
         let is_near = self.monsters.get(&on).is_some_and(reaches);
         let wears = holds_shears && is_near && self.shear(on);
         if wears || is_near && self.light_creeper(id, slot, on) {

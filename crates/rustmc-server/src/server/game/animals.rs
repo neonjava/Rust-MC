@@ -115,8 +115,6 @@ pub const TEMPT_RANGE: f64 = 10.0;
 pub const BREED_SEARCH_RANGE: f64 = 12.0;
 /// How near the two have to be when their time is over.
 const BREED_DONE_RANGE: f64 = 3.0;
-/// Maximum eye-to-animal distance for `INTERACT`.
-pub const INTERACT_REACH: f64 = 4.5;
 
 /// How near a place an animal is there.
 const REACHED: f64 = 0.35;

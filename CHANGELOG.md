@@ -7,7 +7,7 @@
   - A blow only pushes a mob that is in the air, and no longer lifts it higher. The last blow throws a mob too: before, the dead stopped where they were, even in the air.
   - Mobs that hunt no longer stand still for up to two seconds when they look for a way while their target jumps.
   - Cats and ocelots leap at their prey. Foxes see prey from 32 blocks, leap at what is near before they run, and go on with their pounce after they ran from a player.
-  - Blows reach mobs up to 6 blocks away, and 8 in Creative, as on the official server.
+  - Blows and clicks reach mobs up to 6 blocks away, and 8 in Creative, as on the official server.
   - Heads turn back to the body when a mob stops, and mobs that turn round take their first step to the side.
   - Foxes look at a stranger for a moment before they run, sit as long as on the official server, and screech only when nobody is near.
   - Zombies, endermen, silverfish and endermites hunt in rounds of one second, so that a step aside gets you out of their way for a moment. Wolves and spiders stay with you in their own ways.

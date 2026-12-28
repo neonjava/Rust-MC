@@ -248,7 +248,11 @@ impl Monster {
     }
 
     #[cfg(test)]
-    pub(super) fn new_for_test(kind: MonsterKind, entity_id: i32, position: [f64; 3]) -> Self {
+    pub(in crate::server::game) fn new_for_test(
+        kind: MonsterKind,
+        entity_id: i32,
+        position: [f64; 3],
+    ) -> Self {
         Self {
             kind,
             entity_id,

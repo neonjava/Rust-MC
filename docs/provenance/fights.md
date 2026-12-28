@@ -41,6 +41,9 @@ them too: `knockback` first for a sprinting blow, then one of `crit`, `sweep`, `
 | Armor | every piece wears by a quarter of the damage, rounded down, but at least by 1. Elytra do not |
 | Death | `Entity Event` 3 at once, 60 about 19 ticks later, then the body is gone |
 
+Blows count from up to 6 blocks between the eyes and the box of the mob, and 8 in Creative. Clicks
+reach as far: creepers were lit at each quarter block from 3 to 9 (28 December 2026).
+
 Damage that takes no health, because of Resistance V or because absorption takes it all, is told
 with `Damage Event` and the motion only: no `Set Health` and no `Enter Combat`.
 

@@ -11,8 +11,8 @@
 use super::packets::decode_interact;
 use super::species::VoiceType;
 use super::{
-    Animal, AnimalKind, ENTITY_EVENT_LOVE_HEARTS, INTERACT_REACH, LOVE_DURATION_TICKS, Speaker,
-    dye_color_of, wool_item_of,
+    Animal, AnimalKind, ENTITY_EVENT_LOVE_HEARTS, LOVE_DURATION_TICKS, Speaker, dye_color_of,
+    wool_item_of,
 };
 use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
@@ -73,7 +73,7 @@ impl Game {
         if player.health.dead || player.game_mode == GameMode::Spectator {
             return Ok(());
         }
-        let eye = player.eyes();
+        let (eye, reach) = (player.eyes(), player.creature_reach());
         let (hand, slot) = if packet.hand == 0 {
             (Hand::Main, player.inventory.held_slot())
         } else {
@@ -87,7 +87,7 @@ impl Game {
             self.use_on_monster(id, slot, entity_id);
             return Ok(());
         };
-        if !animal.is_alive() || animal.distance_sq_to_eye(eye) > INTERACT_REACH.powi(2) {
+        if !animal.is_alive() || animal.distance_sq_to_eye(eye) > reach.powi(2) {
             return Ok(());
         }
         let at = animal.position;

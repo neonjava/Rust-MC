@@ -164,6 +164,8 @@ every 20 ticks; the rules below give every recorded place to a thousandth of a b
   | Iron, copper and gold ore, ancient debris, trial spawner, sculk vein, amethyst, bookshelf | none |
 
   Deepslate ores give what the others do. All values of an ore came about equally often.
+  48 creepers in ores, spawners and sculk left no experience, although the blocks dropped items
+  (28 December 2026).
 - **Taking.** A player takes one orb every 2 ticks, 45 orbs in 90 ticks. An orb is touched
   from 1 block to the side and half a block above and below. Everybody who sees it gets
   `take_item_entity`; the client makes the sound.

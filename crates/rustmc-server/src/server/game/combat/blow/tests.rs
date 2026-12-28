@@ -15,6 +15,7 @@ use crate::server::game::dying::Beast;
 use crate::server::game::falling::tests::{add_player, test_game};
 use crate::server::game::fluids::tests::fill_floor;
 use crate::server::game::mobs::Pass;
+use crate::server::game::monsters::{Monster, MonsterKind};
 use crate::server::items::ItemTable;
 use crate::world::inventory::HEAD_SLOT;
 
@@ -359,5 +360,26 @@ fn a_blow_that_absorption_takes_begins_no_fight() {
     assert!(!ids.contains(&clientbound::PLAYER_COMBAT_ENTER));
     assert!(!ids.contains(&clientbound::SET_HEALTH));
     assert_eq!(game.players[&STRUCK].health.absorption, 3.0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_click_reaches_as_far_as_a_blow() {
+    let (mut game, dir, _told) = fight();
+    let player = game.players.get_mut(&STRIKER).expect("player");
+    let slot = player.inventory.held_slot();
+    let lighter = ItemStack::try_new("minecraft:flint_and_steel", 1, 1).expect("stack");
+    let placed = player.inventory.set_slot(slot, Some(lighter));
+    placed.expect("slot");
+    let eye = player.eyes();
+    for (away, lights) in [(6.1, false), (5.9, true)] {
+        let mut creeper = Monster::new_for_test(MonsterKind::Creeper, 77, [0.0; 3]);
+        let half_width = creeper.bounds().0;
+        creeper.position = [eye[0], eye[1] - 1.0, eye[2] + away + half_width];
+        game.monsters.insert(77, creeper);
+        game.use_on_monster(STRIKER, slot, 77);
+        let is_lit = game.monsters[&77].is_about_to_explode();
+        assert_eq!(is_lit, lights, "{away} blocks away");
+    }
     let _ = std::fs::remove_dir_all(dir);
 }

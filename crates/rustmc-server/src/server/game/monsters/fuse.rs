@@ -36,7 +36,7 @@ pub(super) enum Fuse {
 
 impl Monster {
     /// Whether it stands still because it is about to explode.
-    pub(super) fn is_about_to_explode(&self) -> bool {
+    pub(in crate::server::game) fn is_about_to_explode(&self) -> bool {
         self.swelling || self.is_lit
     }
 

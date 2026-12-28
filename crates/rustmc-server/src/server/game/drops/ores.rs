@@ -2,8 +2,7 @@
 //!
 //! Why: ores are where most players get their first levels from.
 //! Done: how many points each block gives to who mines it with the right tool and without
-//! Silk Touch.
-//! TODO: ores that an explosion breaks, which give none yet.
+//! Silk Touch. Ores that a creeper blows up give none.
 //!
 //! Sources: each block mined on the official Java 26.3 server
 //! (docs/provenance/hunger-and-experience.md).

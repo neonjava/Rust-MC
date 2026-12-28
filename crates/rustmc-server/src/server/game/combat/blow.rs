@@ -168,7 +168,7 @@ impl Game {
             return Ok(());
         };
         let eye = player.eyes();
-        if room.away_from(eye) > player.blow_reach() {
+        if room.away_from(eye) > player.creature_reach() {
             return Ok(());
         }
         let falls_freely = self.falls_freely(player);
