@@ -346,6 +346,7 @@ impl Game {
         let animal = self.animals.get_mut(&entity_id)?;
         if !is_kept_off {
             animal.health = (animal.health - damage).max(0.0);
+            animal.mind.idle.is_disturbed();
         }
         let rolls = match source {
             Source::Creature(Striker { id, .. }) if fresh && animal.health > 0.0 => {
@@ -494,6 +495,7 @@ impl Game {
         let mut heard: Vec<([f64; 3], Speaker, &str)> = Vec::new();
         let herds = self.herds();
         let people = self.people_of_pets();
+        let company = self.company();
         let dangers = self.dangers();
         let threats = self.threats();
         let mut eggs: Vec<([f64; 3], Climate)> = Vec::new();
@@ -532,6 +534,7 @@ impl Game {
                 }
             }
             self.show_gladness(&mut animal);
+            animal.mind.idle.waits(animal.position, &company);
             animal.protection.tick();
             animal.breed_cooldown = animal.breed_cooldown.saturating_sub(1);
             animal.panic_ticks = animal.panic_ticks.saturating_sub(1);

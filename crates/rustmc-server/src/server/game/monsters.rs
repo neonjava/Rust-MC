@@ -265,7 +265,6 @@ impl Game {
             hunt: Hunt::default(),
             is_angry: false,
             looked_angry: false,
-            left_alone_ticks: 0,
             wander_target: None,
             route: None,
             mind: Mind {
@@ -368,7 +367,7 @@ impl Game {
             vermin.is_hurt_by(&source);
         }
         mob.health = (mob.health - damage).max(0.0);
-        mob.left_alone_ticks = 0;
+        mob.mind.idle.is_disturbed();
         if fresh && matches!(source, Source::Creature(_)) {
             mob.mind.jolted = true;
         }

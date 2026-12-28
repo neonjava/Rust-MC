@@ -83,8 +83,6 @@ pub(in crate::server::game) struct Monster {
     /// Whether it looks angry: a zombie raises its arms.
     pub is_angry: bool,
     pub looked_angry: bool,
-    /// Ticks since a player was near or hurt it.
-    pub left_alone_ticks: u32,
     pub wander_target: Option<[f64; 2]>,
     /// The way it is on.
     pub route: Option<Route>,
@@ -290,7 +288,6 @@ impl Monster {
             hunt: Hunt::default(),
             is_angry: false,
             looked_angry: false,
-            left_alone_ticks: 0,
             wander_target: None,
             route: None,
             mind: Mind::default(),

@@ -24,13 +24,10 @@
 
 use super::Monster;
 use crate::server::game::Game;
-use crate::server::join::GameMode;
 use crate::storage::nbt::Tag;
 
 /// Farther than this from every player, a monster goes at once.
 const GONE_BEYOND: f64 = 128.0;
-/// Within this of a player, a monster stays.
-const KEPT_WITHIN: f64 = 32.0;
 /// Ticks left alone before chance can take a monster.
 const LEFT_ALONE_TICKS: u32 = 600;
 /// The chance after that is 1 in this, each tick.
@@ -38,18 +35,10 @@ const ODDS: u32 = 800;
 /// The tag of a mob that never goes away.
 const PERSISTENCE: &str = "PersistenceRequired";
 
-/// What happens to a monster this tick, `away` blocks squared from the nearest
-/// player; `roll` is a number below [`ODDS`], 0 for the unlucky one.
-fn goes(mob: &mut Monster, away: f64, roll: u32) -> bool {
-    if away > GONE_BEYOND * GONE_BEYOND {
-        return true;
-    }
-    if away < KEPT_WITHIN * KEPT_WITHIN {
-        mob.left_alone_ticks = 0;
-        return false;
-    }
-    mob.left_alone_ticks = mob.left_alone_ticks.saturating_add(1);
-    mob.left_alone_ticks > LEFT_ALONE_TICKS && roll == 0
+/// Whether a monster goes that has no player near for `alone` ticks and is `away` blocks
+/// squared from the nearest one; `roll` is a number below [`ODDS`], 0 for the unlucky one.
+fn goes(alone: u32, away: f64, roll: u32) -> bool {
+    away > GONE_BEYOND * GONE_BEYOND || alone > LEFT_ALONE_TICKS && roll == 0
 }
 
 pub(super) fn stays_for_good(mob: &Monster) -> bool {
@@ -65,18 +54,14 @@ pub(super) fn stays_for_good(mob: &Monster) -> bool {
 impl Game {
     /// Removes the monsters that players have left behind.
     pub(super) fn despawn_far_monsters(&mut self) {
-        let players: Vec<[f64; 3]> = self
-            .players
-            .values()
-            .filter(|player| player.game_mode != GameMode::Spectator)
-            .map(|player| player.position)
-            .collect();
-        if players.is_empty() {
-            return;
-        }
+        let players = self.company();
         let mut gone = Vec::new();
         for (&entity_id, mob) in &mut self.monsters {
-            if mob.dying_ticks.is_some() || stays_for_good(mob) {
+            if mob.dying_ticks.is_some() {
+                continue;
+            }
+            let alone = mob.mind.idle.waits(mob.position, &players);
+            if players.is_empty() || stays_for_good(mob) {
                 continue;
             }
             let away = players
@@ -84,7 +69,7 @@ impl Game {
                 .map(|player| (0..3).map(|i| (player[i] - mob.position[i]).powi(2)).sum())
                 .fold(f64::INFINITY, f64::min);
             let roll = self.random.next_int() % ODDS;
-            if goes(mob, away, roll) {
+            if goes(alone, away, roll) {
                 gone.push(entity_id);
             }
         }

@@ -14,20 +14,22 @@ fn zombie() -> Monster {
 
 #[test]
 fn beyond_128_blocks_a_monster_goes_at_once() {
-    assert!(!goes(&mut zombie(), 128.0 * 128.0, 1));
-    assert!(goes(&mut zombie(), 128.05 * 128.05, 1));
+    assert!(!goes(1, 128.0 * 128.0, 1));
+    assert!(goes(1, 128.05 * 128.05, 1));
 }
 
 #[test]
 fn chance_takes_one_left_alone_for_600_ticks() {
-    let mut mob = zombie();
+    let idle = &mut zombie().mind.idle;
+    let mut after =
+        |away: f64, roll| goes(idle.waits([0.0; 3], &[[away, 0.0, 0.0]]), away * away, roll);
     for _ in 0..600 {
-        assert!(!goes(&mut mob, 40.0 * 40.0, 0));
+        assert!(!after(40.0, 0));
     }
-    assert!(!goes(&mut mob, 40.0 * 40.0, 1));
-    assert!(goes(&mut mob, 40.0 * 40.0, 0));
-    assert!(!goes(&mut mob, 31.0 * 31.0, 0), "a player came back");
-    assert_eq!(mob.left_alone_ticks, 0);
+    assert!(!after(40.0, 1));
+    assert!(after(40.0, 0));
+    assert!(!after(31.0, 0), "a player came back");
+    assert!(!after(40.0, 0), "and it waits anew");
 }
 
 #[test]

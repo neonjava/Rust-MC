@@ -44,6 +44,22 @@ seconds at midnight on both servers (25 December 2026).
 - Cats and ocelots stroll with factor 0.8, all other animals with 1 but rabbits.
 - Mobs made with `/summon` look south at first.
 
+Measured on 28 December 2026 with 6 to 8 mobs of each of 25 kinds and one player in Creative, at
+night, on a flat world:
+
+- Mobs only set off while a player is within 32 blocks, and for 100 ticks after that. Cows and
+  zombies went this far on average in 90 seconds:
+
+  | Blocks to the player | 10 | 20 | 28 | 31 | 34 | 40 | 60 |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Cow | 58 | 41 | 24 | 25 | 4 | 0 | 1 |
+  | Zombie | 53 | 50 | 24 | 15 | 1 | 0 | 0 |
+  | Cow in RustMC | 54 | 41 | 35 | 17 | 2 | 1 | 0 |
+
+- Spectators do not count: with only one, even mobs beside them stay where they are.
+- A name tag or `PersistenceRequired` does not change it. Goats, armadillos and slimes go on, and
+  so do those that hunt or flee. Heads turn as always.
+
 ## Water and lava
 
 One mob of each kind was followed tick by tick in pools 5 deep, in water one block below

@@ -2,14 +2,21 @@
 //!
 //! Why: mobs that all set off after the same time look like clockwork.
 //! Done: when an idle mob sets off and how far, in the rhythm of its kind; where one
-//! that flees runs.
-//! TODO: mobs far from any player stay where they are on the official server.
+//! that flees runs; mobs far from every player stay where they are.
+//! TODO: monsters in bright light are left alone sooner on the official server.
 //!
 //! Sources: the pauses and walks of 80 mobs, and 24 animals that were hit, on
 //! the official 26.3 server (docs/provenance/mob-behaviour.md).
 
 use super::look::between;
+use crate::server::game::Game;
+use crate::server::join::GameMode;
 use crate::vanilla::random::RandomSource;
+
+/// Within this of a player, a mob is not alone.
+const COMPANY: f64 = 32.0;
+/// A mob that was alone for so many ticks does not set off any more.
+const LEFT_BEHIND: u32 = 100;
 
 /// When an idle mob sets off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,9 +56,32 @@ pub(in crate::server::game) struct Idle {
     has_begun: bool,
     /// Ticks until it makes up its mind again, unless it just stopped.
     rests: Option<u32>,
+    /// For how many ticks no player was near.
+    alone: u32,
 }
 
 impl Idle {
+    /// One tick, with those `players` who are in the world. Returns for how long the mob is
+    /// alone.
+    pub fn waits(&mut self, at: [f64; 3], players: &[[f64; 3]]) -> u32 {
+        let is_near = |player: &[f64; 3]| {
+            let away: [f64; 3] = std::array::from_fn(|axis| player[axis] - at[axis]);
+            away.iter().map(|part| part * part).sum::<f64>() < COMPANY * COMPANY
+        };
+        let is_alone = !players.iter().any(is_near);
+        self.alone = if is_alone {
+            self.alone.saturating_add(1)
+        } else {
+            0
+        };
+        self.alone
+    }
+
+    /// Somebody hurt it.
+    pub fn is_disturbed(&mut self) {
+        self.alone = 0;
+    }
+
     /// Whether it sets off in this tick.
     fn sets_off(&mut self, rhythm: Rhythm, random: &mut RandomSource) -> bool {
         let chance = |first, later| if self.has_begun { later } else { first };
@@ -98,15 +128,30 @@ impl Idle {
         }
     }
 
-    /// Where a mob that stands at `position` goes, if it sets off now.
+    /// Where a mob that stands at `position` goes, if it sets off now. Goats and armadillos,
+    /// which have a rhythm of their own, go on when nobody is near.
     pub fn wander_off(
         &mut self,
         position: [f64; 3],
         rhythm: Rhythm,
         random: &mut RandomSource,
     ) -> Option<[f64; 2]> {
+        if matches!(rhythm, Rhythm::Seldom(_)) && self.alone >= LEFT_BEHIND {
+            return None;
+        }
         self.sets_off(rhythm, random)
             .then(|| around(position, FAR, random))
+    }
+}
+
+impl Game {
+    /// Where the players are who keep mobs company: all but spectators.
+    pub(in crate::server::game) fn company(&self) -> Vec<[f64; 3]> {
+        let players = self.players.values();
+        players
+            .filter(|player| player.game_mode != GameMode::Spectator)
+            .map(|player| player.position)
+            .collect()
     }
 }
 
@@ -135,6 +180,31 @@ pub(in crate::server::game) fn flight_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_is_alone_stays_after_five_seconds() {
+        let mut random = RandomSource::from_world_seed(3);
+        let mut set_off = |ticks: u32, players: &[[f64; 3]], rhythm| {
+            let mut idle = Idle::default();
+            for _ in 0..ticks {
+                idle.waits([0.0; 3], players);
+            }
+            (0..2_000)
+                .filter(|_| idle.wander_off([0.0; 3], rhythm, &mut random).is_some())
+                .count()
+        };
+        let usual = Rhythm::USUAL;
+        assert!(set_off(99, &[], usual) > 0);
+        assert_eq!(set_off(100, &[], usual), 0);
+        assert_eq!(set_off(100, &[[32.0, 0.0, 0.0]], usual), 0);
+        assert!(set_off(100, &[[90.0, 0.0, 0.0], [31.9, 0.0, 0.0]], usual) > 0);
+        let steady = Rhythm::Steady {
+            first: 100,
+            again: 100,
+            rest: [3, 5],
+        };
+        assert!(set_off(100, &[], steady) > 0, "goats go on");
+    }
 
     #[test]
     fn pauses_and_walks_are_as_uneven_as_measured() {
