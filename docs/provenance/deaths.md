@@ -70,3 +70,5 @@ fight that ends by itself differs by up to 16 ticks from run to run on both.
 - The message in the chat comes before them.
 - When the body goes, the dead player is told that everything they saw is gone, and is shown
   nothing more until they respawn.
+- An animal or a monster that dies from a blow flies on, and its step is heard as it comes down:
+  after 9 to 13 ticks for pigs, cows, sheep, goats and wolves, and 15 to 20 for chickens (32 of each).

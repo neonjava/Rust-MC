@@ -381,6 +381,15 @@ impl ProtocolIds {
         self.sound_events.id(name)
     }
 
+    /// Makes `name` the only sound there is, for tests that listen.
+    #[cfg(test)]
+    pub fn know_sound(&mut self, name: &str) {
+        let entries = serde_json::json!({ "entries": { name: { "protocol_id": 0 } } });
+        let file = Path::new("test");
+        self.sound_events = RegistryLookup::parse(file, REGISTRY_SOUND_EVENT, Some(&entries))
+            .expect("a good registry");
+    }
+
     /// Returns the `minecraft:menu` protocol ID for `name`.
     #[must_use]
     pub fn menu_id(&self, name: &str) -> Option<u32> {

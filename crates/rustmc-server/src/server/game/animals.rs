@@ -784,7 +784,6 @@ impl Game {
             } else {
                 self.step_animal_physics(&mut animal, way);
             }
-            let [dx, dz] = [0, 2].map(|axis| animal.position[axis] - before[axis]);
             let stance = Stance {
                 position: animal.position,
                 velocity: animal.velocity,
@@ -793,15 +792,7 @@ impl Game {
             if runs && made_no_way(before, &stance, way) {
                 self.run_into_wall(&mut animal);
             }
-            let dip = std::mem::take(&mut animal.mind.dip);
-            let sounds = animal.on_ground || dip.is_in;
-            if animal.mind.voice.steps(dx.hypot(dz), sounds) {
-                if animal.on_ground {
-                    heard.push((animal.position, voice, "step"));
-                } else {
-                    self.play_stroke(Faller::Animal, animal.position, dip.speed);
-                }
-            }
+            self.let_animal_step(&mut animal, before);
             let next = animal.chunk();
             if !self.store.is_loaded(next) {
                 // It waits at the edge until there is ground to step on.
@@ -852,11 +843,7 @@ impl Game {
             self.drop_item_stack(climate.egg(), 1, [pos[0], pos[1] + 0.3, pos[2]]);
         }
         for (pos, voice, what) in heard {
-            if what == "step" && voice.0.walks_softly() {
-                self.play_block_step(pos, SoundSource::Neutral, None);
-            } else {
-                self.play_voice(pos, voice, what);
-            }
+            self.play_voice(pos, voice, what);
         }
         for eid in to_remove {
             self.remove_animal_for_viewers(eid);
@@ -877,8 +864,28 @@ impl Game {
         let before = animal.position;
         animal.protection.tick();
         self.step_animal_physics(animal, [0.0; 2]);
+        // It is heard as it comes down.
+        self.let_animal_step(animal, before);
         if !self.store.is_loaded(animal.chunk()) {
             animal.position = before;
+        }
+    }
+
+    /// Lets the step be heard that an animal takes on its way from `before`.
+    fn let_animal_step(&mut self, animal: &mut Animal, before: [f64; 3]) {
+        let [dx, dz] = [0, 2].map(|axis| animal.position[axis] - before[axis]);
+        let dip = std::mem::take(&mut animal.mind.dip);
+        let sounds = animal.on_ground || dip.is_in;
+        if !animal.mind.voice.steps(dx.hypot(dz), sounds) {
+            return;
+        }
+        if !animal.on_ground {
+            self.play_stroke(Faller::Animal, animal.position, dip.speed);
+        } else if animal.kind.walks_softly() {
+            self.play_block_step(animal.position, SoundSource::Neutral, None);
+        } else {
+            let voice = (animal.kind, animal.voice_type, animal.is_baby());
+            self.play_voice(animal.position, voice, "step");
         }
     }
 

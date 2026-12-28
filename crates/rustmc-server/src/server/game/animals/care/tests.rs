@@ -210,3 +210,24 @@ fn a_collar_of_the_same_colour_makes_a_cat_sit() {
     assert!(farm.holds().is_some(), "it keeps the dye");
     farm.end();
 }
+
+#[test]
+fn who_dies_from_a_blow_is_heard_as_it_comes_down() {
+    let (mut farm, ids) = Farm::new(AnimalKind::Pig, 1, SHEARS);
+    let ids_of_sounds = std::sync::Arc::get_mut(&mut farm.game.ids).expect("only this game");
+    ids_of_sounds.know_sound("minecraft:entity.pig.step");
+    let animal = farm.game.animals.get_mut(&ids[0]).expect("the pig");
+    animal.position = FARM;
+    (animal.on_ground, animal.velocity) = (false, [0.0, 0.36, 0.4]);
+    let mut dead = farm.game.animals.remove(&ids[0]).expect("the pig");
+    farm.count(clientbound::SOUND);
+    let heard: Vec<_> = (1..20)
+        .filter(|_| {
+            farm.game.throw_dead_animal(&mut dead);
+            farm.count(clientbound::SOUND)[0] > 0
+        })
+        .collect();
+    // 9 to 13 ticks after the blow on the official server.
+    assert!(matches!(heard[..], [9..=13]), "{heard:?}");
+    farm.end();
+}
