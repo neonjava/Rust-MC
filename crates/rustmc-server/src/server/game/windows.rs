@@ -325,7 +325,11 @@ impl Game {
             let Some(win) = &player.open_window else {
                 continue;
             };
-            let valid = if player.health.dead || player.game_mode == GameMode::Spectator {
+            // A dead player keeps the window until the body goes (`bury`).
+            if player.health.dead {
+                continue;
+            }
+            let valid = if player.game_mode == GameMode::Spectator {
                 false
             } else {
                 match &win.kind {

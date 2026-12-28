@@ -290,7 +290,9 @@ impl Player {
     /// Whether the player sees those in a chunk, who are spectators or not. Only spectators see
     /// spectators.
     fn sees_crowd(&self, (chunk, are_ghosts): ((i32, i32), bool)) -> bool {
-        self.view.has_sent(chunk) && (!are_ghosts || self.game_mode == GameMode::Spectator)
+        !self.is_gone()
+            && self.view.has_sent(chunk)
+            && (!are_ghosts || self.game_mode == GameMode::Spectator)
     }
 }
 
@@ -343,7 +345,7 @@ fn info_packet(packet: PlayerInfoUpdatePacket) -> Option<Packet> {
     })
 }
 
-fn remove_entity(entity_id: i32) -> Packet {
+pub(super) fn remove_entity(entity_id: i32) -> Packet {
     let mut body = Vec::new();
     RemoveEntitiesPacket::single(entity_id).encode_payload(&mut body);
     Packet {

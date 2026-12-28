@@ -209,3 +209,43 @@ fn wounds_by_somebody_cost_food_but_not_by_their_potions() {
     }
     assert!(cost(Cause::World(Hazard::Lava)) > 0.0);
 }
+
+#[test]
+fn what_is_held_falls_only_when_the_body_goes() {
+    use crate::server::game::falling::tests::{add_player, test_game};
+    const DEAD: ConnectionId = 1;
+    let (mut game, dir) = test_game(&[(0, 0)]);
+    let _told = add_player(&mut game, DEAD, [8.5, 70.0, 8.5]);
+    let stack = |item| ItemStack::try_new(item, 1, 64).expect("stack");
+    let player = game.players.get_mut(&DEAD).expect("player");
+    let placed = player.inventory.set_slot(0, Some(stack("minecraft:stone")));
+    placed.expect("slot");
+    player.held.cursor = Some(stack("minecraft:dirt"));
+    player.held.grid[0] = Some(stack("minecraft:oak_log"));
+    let chest_height = player.eyes()[1] - 0.3;
+    game.damage(DEAD, 100.0, Cause::World(Hazard::Lava));
+    let fallen = |game: &Game| {
+        let mut names: Vec<_> = game
+            .drops
+            .values()
+            .map(|drop| drop.item.stack.item())
+            .collect();
+        names.sort_unstable();
+        names.join(" ")
+    };
+    assert_eq!(fallen(&game), "minecraft:stone");
+    let drop = game.drops.values().next().expect("the stone");
+    assert_eq!(drop.item.position, [8.5, chest_height, 8.5]);
+    let [x, up, z] = drop.item.velocity;
+    assert!(x.hypot(z) <= 0.5 && up == 0.2, "flies {x} {up} {z}");
+    game.tick += 20;
+    game.bury_players();
+    assert_eq!(
+        fallen(&game),
+        "minecraft:dirt minecraft:oak_log minecraft:stone"
+    );
+    assert!(game.players[&DEAD].held.cursor.is_none());
+    let dead = &game.players[&DEAD];
+    assert!(dead.is_gone() && dead.seen.is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}

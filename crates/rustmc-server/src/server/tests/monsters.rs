@@ -362,6 +362,9 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
         "creeper explosion must break floor blocks"
     );
 
+    // The explosion may have killed them, and the dead are shown nothing.
+    hunter.send(play::serverbound::CLIENT_COMMAND, &[0]);
+
     // 4. Summon Spider, then `/difficulty peaceful` -> `CHANGE_DIFFICULTY` (0, 0) & spider removed!
     send_command(&mut hunter, &format!("summon spider 4.0 {base_y} 0.5"));
     // Read until the spider appears: a busy runner can take longer than one

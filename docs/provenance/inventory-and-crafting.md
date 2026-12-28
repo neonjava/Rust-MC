@@ -110,9 +110,10 @@ Measured side-by-side against the official Java 26.3 server:
   then empty slots in `0..36` (overflow is thrown). Walking past
   `interaction_range + 4.0` (8.5 blocks in Survival, 9.0 in Creative) or
   breaking the table sends `Close Container` and returns items identically.
-  On player disconnect, official 26.3 drops cursor and grid items as item
-  entities; RustMC returns them to player inventory before saving so items are
-  not lost.
+  When a player leaves, the cursor and then the grid are thrown the way they look, as with the
+  drop key, also if they have room (28 December 2026). When they die, the same happens as the
+  body goes, 20 ticks later or when they respawn; until then the window stays open. When the
+  server stops, the official one loses those items; RustMC keeps them on the ground.
 - **Random click comparison.** 1,833 random clicks across 30 rounds (seed 202601)
   covering all 7 click modes, 3x3 recipes and remainder recipes, plus closing
   the window after every round: 0 click differences and 0 close-return

@@ -256,7 +256,7 @@ fn try_receive(client: &mut Client) -> Option<Packet> {
 }
 
 #[test]
-fn what_the_cursor_holds_drops_at_death() {
+fn what_the_cursor_holds_is_lost_at_death() {
     let dir = temp_dir();
     std::fs::create_dir_all(&dir).expect("dir");
     let uuid = crate::net::identity::uuid_text(&offline_uuid("Holder"));
@@ -292,8 +292,9 @@ fn what_the_cursor_holds_drops_at_death() {
     glide(&mut client, [0.5, 130.0, 0.5], landing);
     move_to(&mut client, landing, true);
     receive_until(&mut client, play::clientbound::PLAYER_COMBAT_KILL);
-    receive_until(&mut client, play::clientbound::ADD_ENTITY);
+    // It falls when the player respawns, or when the body goes.
     client.send(play::serverbound::CLIENT_COMMAND, &[0]);
+    receive_until(&mut client, play::clientbound::RESPAWN);
     let content = receive_until(&mut client, play::clientbound::CONTAINER_SET_CONTENT);
     assert!(slots(&content).iter().all(Option::is_none));
 }

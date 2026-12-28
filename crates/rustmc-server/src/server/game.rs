@@ -521,9 +521,8 @@ impl Game {
         }
         let online_ids: Vec<ConnectionId> = self.players.keys().copied().collect();
         for id in online_ids {
-            if !self.close_open_window(id, false) {
-                self.put_held_back(id);
-            }
+            self.throw_held(id);
+            self.close_open_window(id, false);
         }
         for player in self.players.values() {
             disconnect(&player.handle, reason::SHUTDOWN);
@@ -1011,9 +1010,8 @@ impl Game {
         self.cancel_dig(id);
         self.stop_using(id);
         let was_asleep = self.get_up(id);
-        if !self.close_open_window(id, false) {
-            self.put_held_back(id);
-        }
+        self.throw_held(id);
+        self.close_open_window(id, false);
         self.journal_player(id);
         let player = self.players.remove(&id)?;
         self.save_player(&player);

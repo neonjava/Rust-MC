@@ -4,7 +4,8 @@
 //! its own state and corrects whatever the client got wrong.
 //! Done: Click Container for the player inventory with every click mode,
 //! 2x2 crafting output and ingredient consumption, returning the grid and the
-//! cursor when the window closes, the drop keys, the off-hand key, and putting
+//! cursor when the window closes and throwing them when the player dies or
+//! leaves, the drop keys, the off-hand key, and putting
 //! armor on by using it; the part of a chest or furnace window click that is
 //! the same for both (running it and applying the player's side).
 //! TODO: equip sounds.
@@ -16,7 +17,7 @@
 
 use super::crafting::{CraftingGrid, OUTPUT_SLOT, apply_crafting_click};
 use super::inventory::PLAYER_WINDOW;
-use super::windows::PLAYER_OFF_HAND_WINDOW_SLOT;
+use super::windows::{OpenKind, PLAYER_OFF_HAND_WINDOW_SLOT};
 use super::{Game, Player, reason};
 use crate::item::ItemStack;
 use crate::java_wire::{read_i16_be, read_varint};
@@ -287,6 +288,9 @@ impl Game {
         if fields.varint().is_none() || !fields.0.is_empty() {
             return Err(reason::BAD_PACKET);
         }
+        if self.players.get(&id).is_some_and(|p| p.health.dead) {
+            self.throw_held(id);
+        }
         if !self.close_open_window(id, false) {
             self.put_held_back(id);
         }
@@ -334,6 +338,30 @@ impl Game {
         player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
         self.send_inventory(id);
         for stack in thrown {
+            self.throw(id, stack);
+        }
+    }
+
+    /// Throws what is on the cursor and in a crafting grid of a player who dies or leaves.
+    /// They do not get it back, even if they have room or keep their inventory.
+    pub(super) fn throw_held(&mut self, id: ConnectionId) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        let held = std::mem::take(&mut player.held);
+        let window = player.open_window.as_mut().map(|window| &mut window.kind);
+        let table = match window {
+            Some(OpenKind::CraftingTable(table)) => std::mem::take(&mut table.grid),
+            _ => Default::default(),
+        };
+        let small = held.grid.into_iter().flatten();
+        let all: Vec<ItemStack> = held
+            .cursor
+            .into_iter()
+            .chain(small)
+            .chain(table.into_iter().flatten())
+            .collect();
+        for stack in all {
             self.throw(id, stack);
         }
     }

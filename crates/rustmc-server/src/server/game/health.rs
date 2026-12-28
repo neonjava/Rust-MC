@@ -27,12 +27,12 @@ use super::dying::{Cause, last_death, previous_mode, put_text};
 use super::effects::Effects;
 use super::harm::{Body, Exposure, Hazard};
 use super::hunger::change_difficulty_packet;
+use super::players::remove_entity;
 use super::{Game, Player};
 use crate::chunk_adapter::OVERWORLD_MIN_Y as MIN_Y;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_varint, read_varint};
 use crate::net::framing::Packet;
-use crate::protocol::entity_spawn::RemoveEntitiesPacket;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::{
     GameMode, SpawnInfo, abilities, chunk_cache_center, default_spawn, no_post_effects, respawn,
@@ -195,6 +195,13 @@ pub fn takes_damage(mode: GameMode) -> bool {
     matches!(mode, GameMode::Survival | GameMode::Adventure)
 }
 
+impl Player {
+    /// Whether they died and even their body is gone, until they respawn.
+    pub(super) fn is_gone(&self) -> bool {
+        self.health.dead && self.lies_until.is_none()
+    }
+}
+
 impl Game {
     /// Sends a player their health.
     pub(super) fn send_health(&mut self, id: ConnectionId) {
@@ -233,9 +240,6 @@ impl Game {
     }
 
     fn die(&mut self, id: ConnectionId, cause: Cause) {
-        if !self.close_open_window(id, true) {
-            self.put_held_back(id);
-        }
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
@@ -256,6 +260,9 @@ impl Game {
                 body: kill,
             }));
         }
+        if let Some(message) = message {
+            self.tell_all(system_text(&message));
+        }
         if !self.game_rules.is_on(GameRule::KeepInventory) {
             self.drop_belongings(id);
         }
@@ -266,9 +273,6 @@ impl Game {
             entity_id,
             entity_event_packet(entity_id, ENTITY_EVENT_DEATH),
         );
-        if let Some(message) = message {
-            self.tell_all(system_text(&message));
-        }
         if let Some(player) = self.players.get_mut(&id) {
             player.rest(self.tick);
         }
@@ -284,7 +288,8 @@ impl Game {
         }
     }
 
-    /// Takes the body of a dead player away, with or without a puff of smoke.
+    /// Takes the body of a dead player away, with or without a puff of smoke. What they held
+    /// on the cursor and in a crafting grid falls only now.
     fn bury(&mut self, id: ConnectionId, with_smoke: bool) {
         let Some(player) = self.players.get_mut(&id) else {
             return;
@@ -299,12 +304,15 @@ impl Game {
                 entity_event_packet(entity_id, ENTITY_EVENT_SMOKE),
             );
         }
-        let mut body = Vec::new();
-        RemoveEntitiesPacket::single(entity_id).encode_payload(&mut body);
-        let removed = Arc::new(Packet {
-            id: clientbound::REMOVE_ENTITIES,
-            body,
-        });
+        self.throw_held(id);
+        self.close_open_window(id, false);
+        // They are shown nothing more until they respawn.
+        if let Some(player) = self.players.get_mut(&id) {
+            for seen in std::mem::take(&mut player.seen) {
+                player.handle.send(Outgoing::Packet(remove_entity(seen)));
+            }
+        }
+        let removed = Arc::new(remove_entity(entity_id));
         for viewer in self.players.values_mut() {
             if viewer.seen.remove(&entity_id) {
                 viewer.handle.send(Outgoing::Shared(Arc::clone(&removed)));
@@ -317,17 +325,8 @@ impl Game {
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
-        // Everything carried (inventory, cursor, and 2x2 crafting grid — never
-        // the virtual crafting output preview) drops where the player died.
         let before = player.slots();
-        let held = std::mem::take(&mut player.held);
-        let carried: Vec<_> = before
-            .iter()
-            .cloned()
-            .chain(held.grid)
-            .chain([held.cursor])
-            .flatten()
-            .collect();
+        let carried: Vec<_> = before.iter().flatten().cloned().collect();
         player.inventory = crate::world::inventory::PlayerInventory::new();
         player.recorded.forget_revision();
         player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
@@ -338,14 +337,7 @@ impl Game {
             self.spawn_xp_orbs(at, drop_xp);
         }
         for stack in carried {
-            self.spawn_item(
-                stack,
-                (
-                    at[0].floor() as i32,
-                    at[1].floor() as i32,
-                    at[2].floor() as i32,
-                ),
-            );
+            self.scatter(id, stack);
         }
     }
 

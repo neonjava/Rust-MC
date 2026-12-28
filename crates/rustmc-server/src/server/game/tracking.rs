@@ -51,6 +51,7 @@ impl Player {
     /// Whether they are shown an entity at `position` that is seen from `range` blocks away.
     pub(super) fn is_shown(&self, position: [f64; 3], range: f64) -> bool {
         is_within(self.position, position, range, self.view.distance())
+            && !self.is_gone()
             && self.view.has_sent(chunk_of(position[0], position[2]))
     }
 }

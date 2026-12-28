@@ -62,3 +62,11 @@ fight that ends by itself differs by up to 16 ticks from run to run on both.
 - Weapons of mobs are not named, and names are white whatever the rarity of the item.
 - Of a named weapon with more than 4 KiB of data only the name is sent, and names that long are
   left out.
+
+## What is left
+
+- The things of a dead player start 0.3 below the eyes and fly 0 to 0.5 sideways, evenly spread,
+  and 0.2 up (72 stacks). Others can take them after 40 ticks, the experience at once.
+- The message in the chat comes before them.
+- When the body goes, the dead player is told that everything they saw is gone, and is shown
+  nothing more until they respawn.

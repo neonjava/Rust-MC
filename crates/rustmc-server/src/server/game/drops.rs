@@ -80,6 +80,8 @@ const THROW_LIFT: f64 = 0.1;
 const THROW_LIFT_SPREAD: f64 = 0.1;
 const THROW_SPREAD: f64 = 0.02;
 const THROW_BELOW_EYES: f64 = 0.3;
+/// Fastest that what a dead player carried flies to a side.
+const SCATTER_SPEED: f64 = 0.5;
 /// Ticks before a block drop can be picked up.
 pub const PICKUP_DELAY_TICKS: i16 = 10;
 /// Ticks before a thrown item can be picked up.
@@ -344,6 +346,19 @@ impl Game {
         if let Some(feet) = feet {
             self.play_sound(SoundSource::Players, feet, SOUND, VOLUME, pitch);
         }
+    }
+
+    /// Lets a stack of a player who died fly off to any side.
+    pub(super) fn scatter(&mut self, id: ConnectionId, stack: ItemStack) {
+        let Some(player) = self.players.get(&id) else {
+            return;
+        };
+        let [x, eyes, z] = player.eyes();
+        let speed = self.random.next_double() * SCATTER_SPEED;
+        let angle = self.random.next_double() * std::f64::consts::TAU;
+        let velocity = [-angle.sin() * speed, POP_SPEED, angle.cos() * speed];
+        let position = [x, eyes - THROW_BELOW_EYES, z];
+        self.add_item(stack, position, velocity, THROWN_PICKUP_DELAY_TICKS);
     }
 
     /// Where a thrown item starts, and how fast.
