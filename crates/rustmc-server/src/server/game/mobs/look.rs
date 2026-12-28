@@ -30,13 +30,18 @@ pub(in crate::server::game) enum Glances {
     Never,
     /// While it stands, in one of so many ticks, anywhere.
     Seldom(u32),
-    /// Also while it walks, as far to one side as its neck goes.
+    /// Also while it walks, at a place close by that lies a little to one side.
     Aside,
 }
 
 /// Ticks from one glance aside to the next, and how long one is.
 const ASIDE_EVERY: [u32; 2] = [150, 250];
 const ASIDE_TICKS: [u32; 2] = [45, 90];
+/// How far to a side that place is at most, in degrees, and how far away, in blocks.
+const ASIDE_MOST: f32 = 30.0;
+const ASIDE_AWAY: f64 = 1.0;
+/// How far a head tips up or down to such a place at most.
+const ASIDE_TIPS: f32 = 40.0;
 
 /// What a kind likes to look at.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -60,6 +65,8 @@ pub(in crate::server::game) enum Gaze {
     /// The face of somebody with food in the hand; whether it is quick to turn there.
     Food([f64; 3], bool),
     Direction(f32),
+    /// A place close by, which it does not follow when it moves.
+    Spot([f64; 3]),
 }
 
 /// What an idle mob would like to look at.
@@ -107,6 +114,23 @@ pub(super) fn towards(eyes: [f64; 3], place: [f64; 3]) -> (f32, f32) {
     let yaw = (-dx).atan2(dz).to_degrees() as f32;
     let pitch = (-dy).atan2(dx.hypot(dz)).to_degrees() as f32;
     (yaw, pitch)
+}
+
+/// The place at which one that glances aside looks from `eyes`, where its body points to `yaw`.
+pub(super) fn spot_beside(eyes: [f64; 3], yaw: f32, random: &mut RandomSource) -> Gaze {
+    let aside = (random.next_float() * 2.0 - 1.0) * ASIDE_MOST;
+    let (sin, cos) = f64::from(yaw + aside).to_radians().sin_cos();
+    Gaze::Spot([
+        eyes[0] - sin * ASIDE_AWAY,
+        eyes[1],
+        eyes[2] + cos * ASIDE_AWAY,
+    ])
+}
+
+/// Yaw and pitch from `eyes` to the place of a glance.
+pub(super) fn towards_spot(eyes: [f64; 3], spot: [f64; 3]) -> (f32, f32) {
+    let (yaw, pitch) = towards(eyes, spot);
+    (yaw, pitch.clamp(-ASIDE_TIPS, ASIDE_TIPS))
 }
 
 impl Habits {
@@ -194,6 +218,22 @@ impl Look {
         self.left = self.left.saturating_sub(1);
         if self.left == 0 || at.is_none() {
             (self.gaze, self.left) = (Gaze::Nothing, 0);
+        }
+    }
+
+    /// Draws in the head of a mob that rolls up, for one tick: it points where the `body` does,
+    /// and only tips towards the place of its last glance from `eyes`, for as long as that lasts.
+    pub fn draws_in(&mut self, body: f32, pitch: &mut f32, eyes: [f64; 3]) {
+        let at = match self.gaze {
+            Gaze::Spot(spot) => towards_spot(eyes, spot).1,
+            _ => 0.0,
+        };
+        self.head = turned(self.head, body, TURN);
+        self.rest = body;
+        *pitch = at;
+        self.left = self.left.saturating_sub(1);
+        if self.left == 0 {
+            self.gaze = Gaze::Nothing;
         }
     }
 
@@ -290,6 +330,41 @@ mod tests {
         look.start(Gaze::Direction(5.0), 50);
         look.turn(0.0, &mut pitch, None, false);
         assert!(look.is_idle());
+    }
+
+    #[test]
+    fn a_glance_aside_is_at_a_place_close_by() {
+        let mut random = RandomSource::from_world_seed(3);
+        for _ in 0..200 {
+            let gaze = spot_beside([5.0, 1.0, 5.0], 90.0, &mut random);
+            let Gaze::Spot(spot) = gaze else {
+                panic!("{gaze:?}");
+            };
+            let (yaw, pitch) = towards_spot([5.0, 1.0, 5.0], spot);
+            assert!(
+                (60.0..=120.0).contains(&yaw) && pitch == 0.0,
+                "{yaw} {pitch}"
+            );
+        }
+    }
+
+    #[test]
+    fn who_rolls_up_and_flies_off_tips_its_head_to_where_it_looked() {
+        let mut look = Look::along(0.0);
+        look.start(Gaze::Spot([0.0, 0.0, 1.0]), 50);
+        let mut pitch = 0.0;
+        // Where one that was struck is above and behind its place, and how far its head tips.
+        for ([up, along], tips) in [
+            ([0.0, 0.0], 0.0),
+            ([0.40, 0.40], 33.7),
+            ([1.15, 1.16], 40.0),
+            ([0.31, 1.79], 21.4),
+            ([0.0, 1.88], 0.0),
+        ] {
+            look.draws_in(0.0, &mut pitch, [0.0, up, along]);
+            assert!((pitch - tips).abs() < 0.1, "{pitch} {tips}");
+            assert_eq!(look.head, 0.0);
+        }
     }
 
     #[test]

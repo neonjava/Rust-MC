@@ -30,8 +30,13 @@ and with `/data get`.
 - They do not start in the air or in water.
 - Rolled up, a blow of `n` only does `(n - 1) / 2`, whatever the source, and sounds different
   (`hurt_reduced`). The blow that rolls them up counts in full.
-- They glance aside in any direction, for 45 to 90 ticks. While they walk the neck lets the head
-  turn by 32 degrees at most.
+- They glance at a place one block away at the height of their eyes, at most 30 degrees to a side
+  of their body, for 45 to 90 ticks (57 new ones that stood, 28 December 2026). The place stays
+  where it is: who falls looks up at it, by 40 degrees at most, and who walks past it turns the
+  head. While they walk the neck lets the head turn by 32 degrees at most.
+- One that a blow rolls up turns its head to where its body points, and tips it to the place of
+  its last glance: down by 33 degrees in the second tick of its flight, 40 until it is about to
+  land, 21, and 0 on the ground (32 of them, and the same angles in RustMC).
 - While danger lasts they peek out every 150 to 450 ticks (entity event 64). Their heads do not
   turn, they are silent, and nobody can feed them.
 

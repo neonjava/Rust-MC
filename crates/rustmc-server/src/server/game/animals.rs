@@ -760,8 +760,7 @@ impl Game {
             let head = (body, &mut animal.pitch);
             // One that rolls up draws in its head.
             if is_rolled_up {
-                animal.mind.look.start(Gaze::Nothing, 0);
-                self.look_around(&mut animal.mind, eyes, head, (Habits::BLIND, true));
+                animal.mind.look.draws_in(body, &mut animal.pitch, eyes);
             } else {
                 let mut habits = animal.kind.habits();
                 if animal.panic_ticks > 0 && animal.kind == AnimalKind::Goat {

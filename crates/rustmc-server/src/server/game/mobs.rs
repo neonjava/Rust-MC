@@ -109,7 +109,12 @@ impl Game {
                         mind.look.start(Gaze::Player(id), ticks);
                     }
                 }
-                look::Wish::Around if walks && habits.glances != Glances::Aside => {}
+                look::Wish::Around if habits.glances == Glances::Aside => {
+                    let spot = look::spot_beside(eyes, body, &mut self.random);
+                    let ticks = look::glance_ticks(habits.glances, &mut self.random);
+                    mind.look.start(spot, ticks);
+                }
+                look::Wish::Around if walks => {}
                 look::Wish::Around => {
                     let yaw = self.random.next_float() * 360.0 - 180.0;
                     let ticks = look::glance_ticks(habits.glances, &mut self.random);
@@ -120,6 +125,7 @@ impl Game {
         let at = match mind.look.gaze() {
             Gaze::Nothing => None,
             Gaze::Direction(yaw) => Some((yaw, 0.0)),
+            Gaze::Spot(spot) => Some(look::towards_spot(eyes, spot)),
             Gaze::Place(place) | Gaze::Food(place, _) => Some(look::towards(eyes, place)),
             Gaze::Player(id) => self
                 .players

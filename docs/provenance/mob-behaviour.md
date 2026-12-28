@@ -99,7 +99,7 @@ waterfalls that press down.
   is where the share of the time with the head towards a player falls to nothing.
 - A standing animal looks somewhere else once in 100 ticks, a wolf or a monster once in 70.
   Cats, ocelots, rabbits and goats do not, and silverfish look at nothing at all.
-- Armadillos glance aside in any direction for 45 to 90 ticks, every 150 to 250 ticks, also while
+- Armadillos glance at a place beside them (armadillos.md) for 45 to 90 ticks, every 150 to 250 ticks, also while
   they walk.
 
 ## Blows and pushes
