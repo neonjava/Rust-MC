@@ -111,6 +111,16 @@ impl Difficulty {
         self as u8
     }
 
+    /// What a blow of a mob that takes `damage` on Normal takes from a player.
+    pub fn scales(self, damage: f32) -> f32 {
+        match self {
+            Self::Peaceful => 0.0,
+            Self::Easy => damage.min(damage / 2.0 + 1.0),
+            Self::Normal => damage,
+            Self::Hard => damage * 1.5,
+        }
+    }
+
     /// Lowercase canonical name used in commands and configuration.
     pub const fn name(self) -> &'static str {
         match self {

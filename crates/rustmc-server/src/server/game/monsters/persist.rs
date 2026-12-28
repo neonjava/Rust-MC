@@ -3,18 +3,15 @@
 //! Why: a monster that was near a player must not vanish because the server
 //! restarted, or a world would be safer after a restart.
 //! Done: what each kind adds to the tags all mobs have.
-//! TODO: what monsters wear is kept but not shown.
 //!
 //! Sources: the files the official 26.3 server wrote (docs/provenance/saved-files.md).
 
 use super::Monster;
+use super::gear::EQUIPMENT;
 use crate::server::game::entity_files::{ChunkPos, Kept};
 use crate::storage::mobs::SavedMob;
 use crate::storage::nbt::{Tag, compound};
 
-/// What a mob holds and wears. A skeleton without a bow would not shoot on the
-/// official server.
-const EQUIPMENT: &str = "equipment";
 /// Whether a creeper is charged.
 pub(super) const POWERED: &str = "powered";
 /// Whether somebody lit it.
@@ -54,7 +51,8 @@ impl Monster {
         mob.placed.velocity = self.velocity;
         mob.placed.on_ground = self.on_ground;
         mob.pitch = self.pitch;
-        if self.kind.bow().is_some() {
+        if self.kind.bow().is_some() && !self.other.contains_key(EQUIPMENT) {
+            // One without a bow would not shoot on the official server.
             let bow = compound(&[
                 ("id", Tag::String("minecraft:bow".to_owned())),
                 ("count", Tag::Int(1)),

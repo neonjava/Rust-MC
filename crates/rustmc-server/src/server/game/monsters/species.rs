@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use super::enderman::Ender;
 use super::flying::Flyer;
+use super::gear::Gear;
 use super::hopping::Hopper;
 use super::hunt::Hunt;
 use super::infesting::Vermin;
@@ -78,6 +79,8 @@ pub(in crate::server::game) struct Monster {
     pub turning: Turning,
     /// The share of a push that it does not feel.
     pub toughness: f64,
+    /// What it holds and wears.
+    pub gear: Gear,
     pub provoked_ticks: u32,
     pub hunt: Hunt,
     /// Whether it looks angry: a zombie raises its arms.
@@ -292,6 +295,7 @@ impl Monster {
             route: None,
             mind: Mind::default(),
             meta_dirty: false,
+            gear: Gear::default(),
             other: BTreeMap::new(),
             saved_in: None,
         }

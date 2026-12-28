@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Monsters show what they hold and wear, and it counts: armor softens blows, swords and shovels make theirs harder, and a helmet keeps the sun off until it wears out. Some new zombies hold an iron tool, and in dangerous times zombies and skeletons wear armor. They sometimes leave it when a player kills them.
 - Burning animals run to water up to 5 blocks away and save themselves, as on the official server; before, nearly all of them burned. Ocelots no longer run about after a blow or in a fire: they only keep away from people.
 - Experience orbs are saved with the world: what you lost by dying is still there after a restart, and orbs of a world from the official server appear. Fire, lava and cactus destroy them, lava makes them hop, and streams carry them.
 - Items and orbs catch fire: they show flames, burn on after they left a fire, and water and rain put them out. An item in a fire is gone after 3 ticks instead of 5.

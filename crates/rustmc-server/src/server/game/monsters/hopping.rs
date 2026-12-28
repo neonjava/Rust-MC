@@ -123,12 +123,7 @@ impl Hopper {
         } else {
             f32::from(self.size)
         };
-        match difficulty {
-            Difficulty::Peaceful => 0.0,
-            Difficulty::Easy => damage.min(damage / 2.0 + 1.0),
-            Difficulty::Normal => damage,
-            Difficulty::Hard => damage * 1.5,
-        }
+        difficulty.scales(damage)
     }
 
     pub fn volume(&self) -> f32 {

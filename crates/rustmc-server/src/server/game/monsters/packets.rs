@@ -1,10 +1,10 @@
-//! Protocol packet codecs for hostile monsters, skeleton bow equipment, creeper explosions (`EXPLODE`), and
+//! Protocol packet codecs for hostile monsters, creeper explosions (`EXPLODE`), and
 //! arrows.
 //!
 //! Why: keeping wire codecs in a dedicated submodule makes it easy to pin
 //! every byte against live Official Java 26.3 captures.
 //! Done: `Add Entity`, `Set Entity Data` (fire flag, dying pose, health,
-//! creeper swell state, drawn bow, young, sheared and turning ones), `Set Equipment` (`104`, skeleton bow), `Explode`
+//! creeper swell state, drawn bow, young, sheared and turning ones), `Explode`
 //! (`36`, 82-byte 26.3 layout), `Entity Position Sync`, `Rotate Head`, and
 //! `Remove Entities` with unit tests.
 //!
@@ -160,19 +160,13 @@ pub(super) fn monster_metadata_packet(mob: &Monster) -> Packet {
     }
 }
 
-/// Encodes `Set Equipment` (`104`) giving a mob one main-hand item (e.g., skeleton bow).
-/// Verified live on Official 26.3: `eid: VarInt`, `slot: 0x00` (MAINHAND, last),
-/// `count: VarInt(1)`, `item_id: VarInt`, `added: VarInt(0)`, `removed: VarInt(0)`.
-pub(super) fn mainhand_equipment_packet(entity_id: i32, item_id: u32) -> Packet {
-    let mut body = Vec::with_capacity(10);
-    put_varint(entity_id as u32, &mut body);
-    body.push(0x00); // MAINHAND, no more entries
-    put_varint(1, &mut body); // count = 1
-    put_varint(item_id, &mut body);
-    put_varint(0, &mut body); // 0 added components
-    put_varint(0, &mut body); // 0 removed components
+/// `Entity Event`: something happens to a monster that clients show by themselves.
+pub(super) fn monster_event(entity_id: i32, status: u8) -> Packet {
+    let mut body = Vec::with_capacity(5);
+    body.extend(entity_id.to_be_bytes());
+    body.push(status);
     Packet {
-        id: clientbound::SET_EQUIPMENT,
+        id: clientbound::ENTITY_EVENT,
         body,
     }
 }
@@ -197,8 +191,7 @@ pub(super) fn drink_packet(
 pub(super) fn monster_spawn_packets(
     mob: &Monster,
     entity_type: i32,
-    bow_item_id: Option<u32>,
-    drink: Option<Packet>,
+    held: impl IntoIterator<Item = Packet>,
 ) -> Option<Vec<Packet>> {
     let told = mob.mind.told.as_ref()?;
     let spawn = SpawnEntityPacket::new(EntitySpawnFields {
@@ -222,12 +215,7 @@ pub(super) fn monster_spawn_packets(
         },
         monster_metadata_packet(mob),
     ];
-    if mob.kind.bow().is_some()
-        && let Some(bow_id) = bow_item_id
-    {
-        out.push(mainhand_equipment_packet(mob.entity_id, bow_id));
-    }
-    out.extend(drink);
+    out.extend(held);
     Some(out)
 }
 
@@ -349,12 +337,6 @@ mod tests {
         skeleton.lower_bow();
         let released = monster_metadata_packet(&skeleton).body;
         assert_eq!(released[1..], [&[0x08, 0x00, 0x00][..], &health].concat());
-
-        // Skeleton bow equipment (`SET_EQUIPMENT` 104) verified live: `1f 00 01 f0 07 00 00`.
-        assert_eq!(
-            mainhand_equipment_packet(31, 1008).body,
-            vec![0x1f, 0x00, 0x01, 0xf0, 0x07, 0x00, 0x00]
-        );
 
         // Creeper EXPLODE (36) verified live: exact 82-byte capture!
         let exp = explode_packet(

@@ -11,12 +11,12 @@
 //!   skeletons do not freeze.
 //! - Whoever falls out of the world loses 4 health at once and every 10 ticks.
 //! - In the sun zombies and skeletons catch fire with a chance of about 1 in 25
-//!   per tick, for 160 ticks, which go on in the shade.
+//!   per tick, for 160 ticks, which go on in the shade. What they have on their
+//!   head wears instead.
 //!
 //! Own choice: how mobs keep clear of danger when they flee or go straight at
 //! something. They look half a block ahead; other ways are planned (`paths`).
 //! Done: everything above.
-//! TODO: helmets against the sun, which no monster of RustMC wears yet.
 //!
 //! Sources: measurements on the official Java 26.3 server; its entity type tags
 //! `fall_damage_immune`, `can_breathe_under_water` and `burn_in_daylight` and
@@ -466,6 +466,7 @@ impl Game {
                 && at.powder_snow.is_none()
                 && self.random.next_float() < sun_chance(self.sky_light())
                 && self.is_in_sunlight(position)
+                && !self.is_shaded_by_hat(id)
             {
                 exposure.set_alight();
             }

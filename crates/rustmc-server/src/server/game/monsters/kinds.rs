@@ -11,7 +11,6 @@
 //! Java 26.3 server (docs/provenance/animals-and-monsters.md); entity types and
 //! sounds in `reports/registries.json`.
 
-use super::super::combat::Difficulty;
 use super::super::harm::Frailty;
 use super::super::mobs::{Glances, Habits, Rhythm, WALKING_LIMIT, speed};
 use crate::server::ProtocolIds;
@@ -557,23 +556,12 @@ impl MonsterKind {
         self.family() == Family::Skeleton
     }
 
-    pub(super) fn melee_damage(self, difficulty: Difficulty) -> f32 {
-        if self == Self::Silverfish {
-            return match difficulty {
-                Difficulty::Peaceful => 0.0,
-                Difficulty::Easy | Difficulty::Normal => 1.0,
-                Difficulty::Hard => 1.5,
-            };
-        }
-        match (self.family(), difficulty) {
-            (_, Difficulty::Peaceful) => 0.0,
-            (Family::Zombie, Difficulty::Easy) => 2.5,
-            (Family::Zombie, Difficulty::Normal) => 3.0,
-            (Family::Zombie, Difficulty::Hard) => 4.5,
-            (Family::Spider | Family::Vermin, Difficulty::Hard) => 3.0,
-            (Family::Enderman, Difficulty::Easy) => 4.5,
-            (Family::Enderman, Difficulty::Normal) => 7.0,
-            (Family::Enderman, Difficulty::Hard) => 10.5,
+    /// What its blow takes with empty hands, on Normal.
+    pub(super) fn melee_damage(self) -> f32 {
+        match self.family() {
+            _ if self == Self::Silverfish => 1.0,
+            Family::Zombie => 3.0,
+            Family::Enderman => 7.0,
             _ => 2.0,
         }
     }

@@ -36,6 +36,7 @@ mod despawn;
 mod enderman;
 mod flying;
 mod fuse;
+mod gear;
 mod hopping;
 mod hunt;
 mod infesting;
@@ -62,6 +63,7 @@ pub(super) use afflict::fullness_of_moon;
 use enderman::Ender;
 use flying::{Flyer, SWOOP_SOUND, SWOOP_VOLUME};
 use fuse::Fuse;
+use gear::Gear;
 use hopping::Hopper;
 use hunt::Hunt;
 use infesting::{ENTITY_EVENT_POOF, Vermin};
@@ -69,8 +71,8 @@ pub use kinds::MonsterKind;
 pub(super) use kinds::MonsterTypeIds;
 use kinds::{Family, Step};
 use packets::{
-    ExplodeIds, drink_packet, explode_packet, monster_metadata_packet, monster_spawn_packets,
-    remove_entity,
+    ExplodeIds, drink_packet, explode_packet, monster_event, monster_metadata_packet,
+    monster_spawn_packets, remove_entity,
 };
 pub(super) use species::Monster;
 use toughness::{new_toughness, toughness};
@@ -81,7 +83,9 @@ use witch::Witch;
 use super::animals::{
     BODY_TURN, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, ENTITY_EVENT_SMOKE, PUNCH, is_passable_block,
 };
+use super::appearance::set_equipment_packet;
 use super::arrows::Shot;
+use super::attributes::Attribute;
 use super::block_sounds::Faller;
 use super::combat::{Difficulty, Push, SoundSource, damage_after_armor};
 use super::dying::{Beast, Cause, How, Who};
@@ -100,10 +104,8 @@ use super::tracking::range_of_monster;
 use super::{Game, TICKS_PER_DAY};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
-use crate::java_packets::play::clientbound;
 use crate::loot::{Context, Death, Loot};
 use crate::net::crypto::random_bytes;
-use crate::net::framing::Packet;
 use crate::recipes::FurnaceKind;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::world::column::MAX_Y;
@@ -189,6 +191,7 @@ impl Game {
             mob.other.insert(persist::YOUNG.to_owned(), Tag::Byte(1));
         }
         mob.other.extend(new_toughness(kind, &mut self.random));
+        mob.other.extend(self.gear_for(kind));
         if kind == MonsterKind::ZombieVillager {
             self.new_villager(position).write(&mut mob.other);
         }
@@ -261,6 +264,7 @@ impl Game {
             flees: false,
             turning: Turning::of(kind, &mob.other),
             toughness: toughness(&mob.other),
+            gear: Gear::of(kind, &mob.other, &self.items),
             provoked_ticks: 0,
             hunt: Hunt::default(),
             is_angry: false,
@@ -361,7 +365,9 @@ impl Game {
             };
         }
         if armor_helps {
-            damage = damage_after_armor(damage, mob.kind.armor(), 0.0);
+            let armor = mob.kind.armor() + mob.gear.adds(Attribute::Armor, &self.items);
+            let toughness = mob.gear.adds(Attribute::ArmorToughness, &self.items);
+            damage = damage_after_armor(damage, armor, toughness);
         }
         if let Some(vermin) = &mut mob.vermin {
             vermin.is_hurt_by(&source);
@@ -385,6 +391,11 @@ impl Game {
         };
         let (volume, reward) = (mob.volume(), mob.reward());
         let load = mob.ender.as_ref().and_then(|ender| ender.load.clone());
+        let gear = if killed {
+            mob.gear.clone()
+        } else {
+            Gear::default()
+        };
         if killed {
             mob.dying_ticks = Some(DEATH_REMOVE_TICKS);
             mob.swelling = false;
@@ -407,6 +418,7 @@ impl Game {
             self.play_monster_sound(pos, death_cry, volume, high);
             self.broadcast_monster_event(entity_id, ENTITY_EVENT_DEATH);
             self.drop_monster_loot(kind, reward, death, pos);
+            self.drop_gear(&gear, death.by_player, pos);
             if let Some(load) = load.filter(|_| self.game_rules.is_on(GameRule::MobDrops)) {
                 self.drop_load(&load, pos);
             }
@@ -651,7 +663,8 @@ impl Game {
                         if !clings {
                             strikes = Some((prey.id, prey.feet));
                         } else if mob.can_strike(prey.feet) {
-                            melee_hits.push(mob.strikes(prey.id, difficulty));
+                            let weapon = mob.gear.adds(Attribute::AttackDamage, &self.items);
+                            melee_hits.push(mob.strikes(prey.id, difficulty, weapon));
                         }
                         comes = turn != Turn::Rests && !leaps;
                         if comes && let Some(on) = mob.pushes_on(prey.feet) {
@@ -776,7 +789,8 @@ impl Game {
             self.step_monster_physics(&mut mob, way);
             self.let_step(&mut mob, before);
             if let Some((prey, _)) = strikes.filter(|(_, feet)| mob.can_strike(*feet)) {
-                melee_hits.push(mob.strikes(prey, difficulty));
+                let weapon = mob.gear.adds(Attribute::AttackDamage, &self.items);
+                melee_hits.push(mob.strikes(prey, difficulty, weapon));
             }
             self.put_back(mob, before);
             stepped.push((eid, before));
@@ -1013,11 +1027,14 @@ impl Game {
                 self.spawn_entity_drop(stack, at);
             }
         }
-        if kind.bow().is_some()
-            && death.by_player
-            && let Some(bow) = self.dropped_bow()
-        {
-            self.spawn_entity_drop(bow, at);
+    }
+
+    /// Lets some of what a monster held and wore fall.
+    fn drop_gear(&mut self, gear: &Gear, by_player: bool, at: [f64; 3]) {
+        if self.game_rules.is_on(GameRule::MobDrops) {
+            for stack in self.drops_of_gear(gear, by_player) {
+                self.spawn_entity_drop(stack, at);
+            }
         }
     }
 
@@ -1045,7 +1062,6 @@ impl Game {
     /// Tells viewers of the monsters. What changed between two ticks is told before they step.
     pub(super) fn track_monsters(&mut self, pass: Pass) {
         let types = self.monster_types;
-        let bow_id = self.ids.item_id("minecraft:bow");
         for mob in self.monsters.values_mut() {
             let is_changed = mob.mind.jolted || mob.meta_dirty;
             if !pass.tells(is_changed && mob.mind.told.is_some()) {
@@ -1071,6 +1087,11 @@ impl Game {
                 }
                 packet.filter(|_| drink.is_some())
             });
+            if std::mem::take(&mut mob.gear.hat_changed) {
+                let hat = [mob.gear.hat_now()];
+                let id = mob.entity_id;
+                news.extend(set_equipment_packet(id, &hat, &self.ids, &self.dynamic_ids));
+            }
             let emerges = mob
                 .vermin
                 .as_mut()
@@ -1087,8 +1108,10 @@ impl Game {
             let id = mob.entity_id;
             let seen_at = (mob.position, range_of_monster(mob.kind));
             show(&mut self.players, id, seen_at, &news, || {
-                let mut packets = monster_spawn_packets(mob, entity_type, bow_id, held.clone())
-                    .unwrap_or_default();
+                let worn = mob.gear.entries();
+                let worn = set_equipment_packet(id, &worn, &self.ids, &self.dynamic_ids);
+                let gear = worn.into_iter().chain(held.clone());
+                let mut packets = monster_spawn_packets(mob, entity_type, gear).unwrap_or_default();
                 if emerges {
                     packets.push(monster_event(id, ENTITY_EVENT_POOF));
                 }
@@ -1123,16 +1146,6 @@ impl Game {
         pitch: f32,
     ) {
         self.play_sound(SoundSource::Hostile, pos, sound, volume, pitch);
-    }
-}
-
-fn monster_event(entity_id: i32, status: u8) -> Packet {
-    let mut body = Vec::with_capacity(5);
-    body.extend(entity_id.to_be_bytes());
-    body.push(status);
-    Packet {
-        id: clientbound::ENTITY_EVENT,
-        body,
     }
 }
 

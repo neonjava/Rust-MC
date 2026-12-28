@@ -82,6 +82,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Fire](provenance/fire.md) | How fire gets older, burns blocks, spreads and goes out, what lava lights, and lighting by hand |
 | [Game rules](provenance/game-rules.md) | The 58 rules, what each does, what clients are told, and the file |
 | [Beds and sleeping](provenance/sleeping.md) | When players can sleep, waking, skipping the night, where they stand up and respawn, straw beds, and the files |
+| [What monsters hold and wear](provenance/monster-gear.md) | What new monsters get by difficulty, what armor, weapons and helmets do, and what is left behind |
 | [Harmful blocks and fluids](provenance/harmful-blocks.md) | Lava, fire, drowning, suffocation, magma, cactus, campfires, powder snow and falls |
 | [Hunger, eating and experience](provenance/hunger-and-experience.md) | Survival hunger, healing and starving; Eating and drinking; Experience orbs and `Set Experience` |
 | [Animals and monsters](provenance/animals-and-monsters.md) | Cow animal behavior and protocol packets; Pig, sheep, and chicken packets and behavior; Hostile monsters, equipment, motion, and explosions |

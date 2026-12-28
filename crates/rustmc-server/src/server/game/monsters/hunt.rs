@@ -204,10 +204,10 @@ impl Monster {
         is_ready && self.hunt.sees && self.reaches(feet)
     }
 
-    /// Its blow at `prey`, after which its arm needs a while.
-    pub(super) fn strikes(&mut self, prey: Foe, difficulty: Difficulty) -> MeleeHit {
+    /// Its blow at `prey` with a `weapon` that adds so much. Its arm needs a while after it.
+    pub(super) fn strikes(&mut self, prey: Foe, difficulty: Difficulty, weapon: f32) -> MeleeHit {
         self.attack_cooldown = MELEE_COOLDOWN_TICKS;
-        let damage = self.kind.melee_damage(difficulty);
+        let damage = difficulty.scales(self.kind.melee_damage() + weapon);
         (prey, self.entity_id, self.position, self.kind, damage)
     }
 
