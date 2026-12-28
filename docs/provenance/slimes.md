@@ -27,7 +27,8 @@ with `/attribute` and `/data get`.
 - It acts in every other tick only. Between two hops it waits for 10 to 29 of these turns,
   a third of that when it hunts. The smallest wait as long as ever.
 - It turns by up to 10 degrees a tick towards its prey. Without one it takes a new
-  direction every 40 to 99 ticks.
+  direction every 40 to 99 ticks, not counting those in the air: 50 to 130 in all, 86 on
+  average (28 December 2026).
 
 | | Official | RustMC |
 | --- | --- | --- |
@@ -38,7 +39,8 @@ with `/attribute` and `/data get`.
 ## Hunting and hits
 
 - It notices players within 16 blocks in sight, if their feet are at most 4 blocks higher
-  or lower.
+  or lower. A new one does so as soon as any other monster: of 480 that had a player 9 blocks
+  away a quarter turned to them in the first tick, half within 4 and three quarters within 10.
 - It hurts whoever it touches with the reach of all monsters (0.83 blocks between the
   bodies): size 2 from up to 1.5 blocks away, size 4 from up to 2.1. A player takes damage
   again after 10 ticks.

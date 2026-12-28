@@ -26,8 +26,6 @@ use crate::vanilla::random::RandomSource;
 const NOTICE_SELDOM: u32 = 10;
 /// Ticks after which it gives up a player whom it does not see.
 const FORGETS_AFTER: u32 = 60;
-/// Ticks before a new slime notices anybody.
-const FIRST_LOOK: u32 = 22;
 /// Ticks from when a zombie sets off until it raises its arms, and before its next bite
 /// at most so many.
 const ARMS_UP: u32 = 4;
@@ -63,9 +61,6 @@ pub(in crate::server::game) struct Hunt {
     pub target: Option<ConnectionId>,
     /// The mob that bit it or that its kind hunts, which it goes for before anybody else.
     foe: Option<Foe>,
-    /// Ticks until it may notice somebody, and whether it would by then.
-    look_in: u32,
-    is_alert: bool,
     /// How long it has hunted this target.
     ticks: u32,
     pub sees: bool,
@@ -80,20 +75,6 @@ pub(in crate::server::game) struct Hunt {
     /// How it circles: towards the target or away, and which way round.
     inward: bool,
     leftward: bool,
-}
-
-impl Hunt {
-    pub fn new(kind: MonsterKind) -> Self {
-        let look_in = if kind.family() == Family::Slime {
-            FIRST_LOOK
-        } else {
-            0
-        };
-        Self {
-            look_in,
-            ..Self::default()
-        }
-    }
 }
 
 impl Hunt {
@@ -422,11 +403,9 @@ impl Game {
             }
         }
         mob.hunt.target = None;
-        mob.hunt.look_in = mob.hunt.look_in.saturating_sub(1);
         // One that was just hit looks at once.
         let was_hit = mob.provoked_ticks == PROVOKED_TICKS - 1;
-        mob.hunt.is_alert |= self.random.next_int_bounded(NOTICE_SELDOM) == 0;
-        let looks = mob.hunt.look_in == 0 && std::mem::take(&mut mob.hunt.is_alert);
+        let looks = self.random.next_int_bounded(NOTICE_SELDOM) == 0;
         if !hunts || !(was_hit || looks) {
             return None;
         }
@@ -479,7 +458,7 @@ mod tests {
 
     #[test]
     fn a_monster_gives_up_who_was_out_of_sight_for_three_seconds() {
-        let mut hunt = Hunt::new(MonsterKind::Zombie);
+        let mut hunt = Hunt::default();
         hunt.start(Some(1));
         let mut hidden_for = |ticks: u32| {
             hunt.follow(Some(true));

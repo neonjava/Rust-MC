@@ -61,6 +61,7 @@
 - Sweet berry bushes prick players and mobs that move in them, except foxes, and wither roses make whoever touches them wither.
 - Cows, pigs and chickens of cold and warm biomes have their own looks, which their young inherit, and their chickens lay blue and brown eggs. Calves, piglets, chicks and kittens are born with the usual voice.
 - Flint and steel and fire charges light creepers.
+- New slimes notice players sooner, and slimes change their way less often.
 - Armadillos glance at places beside them, also while a blow throws them.
 - Goats and armadillos stop at food and set off on walks as in vanilla.
 - Animals that die from a blow are heard as they land.

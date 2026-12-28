@@ -113,6 +113,27 @@ fn the_wait_is_shorter_for_one_that_hunts() {
 }
 
 #[test]
+fn a_slime_looks_for_a_new_way_only_while_it_is_not_in_the_air() {
+    let (mut game, dir) = with_floor();
+    let id = slime(&mut game, 1, 8.5);
+    let mut mob = game.monsters.remove(&id).expect("slime");
+    let left = |mob: &Monster| mob.hopper.as_ref().expect("hopper").turns_in;
+    let mut ticks = [0; 2];
+    for _ in 0..400 {
+        let (before, stood) = (left(&mob), mob.on_ground);
+        game.tick_slime(&mut mob, None, &[]);
+        game.tick += 1;
+        if before > 1 {
+            assert_eq!(before - left(&mob), u32::from(stood));
+            ticks[usize::from(stood)] += 1;
+        }
+    }
+    assert!(ticks.iter().all(|ticks| *ticks > 50), "{ticks:?}");
+    drop(game);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_slime_hurts_by_its_size_but_the_smallest_do_not() {
     let damage = |size: u8| {
         let tags = BTreeMap::from([(SIZE.to_owned(), Tag::Int(i32::from(size) - 1))]);

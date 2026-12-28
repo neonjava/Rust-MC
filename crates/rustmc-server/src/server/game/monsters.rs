@@ -262,7 +262,7 @@ impl Game {
             turning: Turning::of(kind, &mob.other),
             toughness: toughness(&mob.other),
             provoked_ticks: 0,
-            hunt: Hunt::new(kind),
+            hunt: Hunt::default(),
             is_angry: false,
             looked_angry: false,
             left_alone_ticks: 0,

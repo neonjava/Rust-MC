@@ -224,12 +224,14 @@ impl Game {
             return done;
         };
 
-        hopper.turns_in = hopper.turns_in.saturating_sub(1);
+        let stands = in_fluid || mob.on_ground;
+        // The time to its next turn does not run while it is in the air.
+        hopper.turns_in = hopper.turns_in.saturating_sub(u32::from(stands));
         if let Some(prey) = prey {
             let [dx, dz] = [0, 2].map(|axis| prey.feet[axis] - mob.position[axis]);
             let there = (-dx).atan2(dz).to_degrees() as f32;
             hopper.heading = turned(mob.yaw, there, PREY_TURN);
-        } else if hopper.turns_in == 0 && (in_fluid || mob.on_ground) {
+        } else if hopper.turns_in == 0 && stands {
             hopper.turns_in = TURN + self.random.next_int_bounded(TURN_MORE);
             hopper.heading = self.random.next_float() * 360.0 - 180.0;
         }
