@@ -192,6 +192,10 @@ Each click was made on both servers with a second player 5 blocks away, 28 Decem
   when it gets there and again when a round begins, and takes its first step one tick after that.
   So it follows a player who steps aside up to 20 ticks later. In the block of its foe it still
   goes to the middle, until less than 0.45 blocks are missing.
+  From a block beside that it takes one step with every round, however near it is: silverfish and
+  endermites stand 0.50 to 0.61 blocks away and step in every 20 ticks (28 December 2026).
+- What is left of a speed along an axis is lost below 0.003 blocks a tick, but a step is not: a
+  silverfish 0.019 blocks beside its line came 0.001 nearer in every tick until it was on it.
 - It strikes after its step in a tick. Zombies struck first with 1.43 blocks between them and the
   player, and came from 1.54.
 - Wolves stand at their foe. When it stepped more than a block aside, 79 % of 105 followed at once,

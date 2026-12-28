@@ -310,7 +310,9 @@ impl Game {
                 || route.complete && (over || matches!(who.aim, Aim::Loosely { .. }));
             route.is_old || rested && (over && !route.complete || is_new)
         });
+        let mut sets_off = false;
         if is_due && can_turn && self.planner.has_time(tick) {
+            sets_off = who.aim == Aim::WHOLE_WAY;
             let mut terrain = self.terrain();
             let ground = grounded(goal, &mut terrain);
             let limit = (range * PER_BLOCK) as usize;
@@ -364,6 +366,11 @@ impl Game {
                     }
                     Course::Along(place)
                 }
+                // One in a block beside that is near enough still takes a step when it sets off.
+                None if sets_off && route.complete && !route.was_there => route
+                    .places
+                    .last()
+                    .map_or(Course::There, |&last| Course::Along(last)),
                 None if route.complete => match who.aim {
                     Aim::Exactly | Aim::Closely => Course::Straight,
                     Aim::Stroll { .. } | Aim::Loosely { .. } => Course::There,

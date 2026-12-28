@@ -45,7 +45,8 @@ pub(super) const GRIP: f64 = 0.454;
 pub(super) const GLIDE: f64 = 0.09;
 /// How fast a spider goes up a wall.
 const CLIMB: f64 = 0.2;
-/// Slower than this along an axis a mob stands still.
+/// What is left of a speed along an axis is lost when it is less than this. A step is not,
+/// however small.
 const CRAWL: f64 = 0.003;
 /// A shorter way than this is none.
 const NOTHING: f64 = 1.0e-7;
@@ -109,8 +110,9 @@ pub(super) fn stride(
     // Who flies from a blow has no say in it.
     let way = if knocked { [0.0; 2] } else { way };
     let along = |axis: usize, wanted: f64| {
-        let next = stance.velocity[axis] + wanted * hold;
-        if next.abs() < CRAWL { 0.0 } else { next }
+        let left = stance.velocity[axis];
+        let left = if left.abs() < CRAWL { 0.0 } else { left };
+        left + wanted * hold
     };
     let ([push_x, push_z], fall) = match &wet {
         Some(wet) => (

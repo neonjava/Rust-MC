@@ -202,7 +202,10 @@ fn hunt(kind: MonsterKind, gap: f64, ticks: usize, seed: u64) -> (Vec<[f64; 3]>,
         game.tick += 1;
         let ready = game.monsters[&id].attack_cooldown;
         game.tick_monsters();
-        let mob = &game.monsters[&id];
+        // A silverfish may hide in a block before it notices anybody.
+        let Some(mob) = game.monsters.get(&id) else {
+            break;
+        };
         if mob.attack_cooldown == MELEE_COOLDOWN_TICKS && ready != MELEE_COOLDOWN_TICKS {
             strikes.push(tick);
         }
@@ -225,7 +228,9 @@ fn a_zombie_strikes_as_its_round_begins_and_walks_from_the_next_tick() {
         away(first)
     );
     // Nothing pushes it here: it goes on to the middle of the player's block and stays.
-    let last = away(199);
+    // Later it may stroll off for a while.
+    let stops = (first + 1..200).find(|&tick| places[tick] == places[tick - 1]);
+    let last = away(stops.expect("it stops"));
     assert!((0.0..0.45).contains(&last), "{last}");
 
     // Some stroll until they notice the player; here is one that stood.
@@ -236,6 +241,24 @@ fn a_zombie_strikes_as_its_round_begins_and_walks_from_the_next_tick() {
     });
     let (places, struck) = stood.expect("one that stands and strikes");
     assert!(places[struck + 1][2] < places[struck][2], "and goes");
+}
+
+#[test]
+fn a_silverfish_that_is_near_enough_still_steps_in_once() {
+    // It is in the next block, and nearer to the middle of the player's than it has to be.
+    const NEAR: f64 = 0.52;
+    let ends: Vec<_> = (0..20)
+        .filter_map(|seed| {
+            let (places, _) = hunt(MonsterKind::Silverfish, NEAR, 70, seed);
+            places.get(69).map(|place| place[2] - PREY[2])
+        })
+        .collect();
+    // Then it is in the player's block, and nothing pushes it out of there here.
+    let stepped_in = ends
+        .iter()
+        .filter(|away| (0.3..0.5).contains(*away))
+        .count();
+    assert!(stepped_in > 10, "{ends:?}");
 }
 
 #[test]

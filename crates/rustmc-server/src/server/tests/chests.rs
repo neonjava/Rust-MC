@@ -317,6 +317,8 @@ fn chests_sync_between_two_players_block_lids_persist_and_drop_on_break() {
         let _ = spawn_position(&mut beta);
         receive_until(&mut beta, play::clientbound::LEVEL_CHUNK_WITH_LIGHT);
 
+        // Grass that turns to dirt in the tick of a lid would be told together with it.
+        run_command(&mut alpha, "gamerule random_tick_speed 0");
         // Give Alpha 12 stone.
         run_command(&mut alpha, "give @s stone 12");
         receive_until(&mut alpha, play::clientbound::CONTAINER_SET_SLOT);

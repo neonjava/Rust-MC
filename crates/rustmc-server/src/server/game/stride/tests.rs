@@ -93,6 +93,20 @@ fn a_wall_two_blocks_high_stops_a_mob() {
 }
 
 #[test]
+fn a_mob_takes_small_steps_but_does_not_slide_on_slowly() {
+    let mut cow = at([0.5, 0.0, 0.5]);
+    (cow.on_ground, cow.velocity[1]) = (true, -0.08);
+    walk(&mut cow, COW, [0.002, 0.2], 30, &[]);
+    // Nothing is left of the small part from tick to tick, so it gets 30 single steps.
+    let single = 0.002 * GRIP;
+    let went = cow.position[0] - 0.5;
+    assert!((went - 30.0 * single).abs() < 1.0e-6, "{went} {single}");
+    // Without a way what is left of 0.2 blocks a tick is lost at some time.
+    walk(&mut cow, COW, [0.0; 2], 30, &[]);
+    assert!(cow.velocity[2].abs() < f64::EPSILON, "{:?}", cow.velocity);
+}
+
+#[test]
 fn a_mob_jumps_on_a_block_and_not_over_a_fence() {
     let block = [([2, 0, 0], "stone"), ([3, 0, 0], "stone")];
     let mut cow = at([0.5, 0.0, 0.5]);
