@@ -19,7 +19,6 @@ use crate::server::game::arrows::{Shooter, Shot};
 use crate::server::game::blocks::PLAYER_HEIGHT;
 use crate::server::game::combat::Difficulty;
 use crate::server::game::dying::Who;
-use crate::server::game::reach::eye_position;
 use crate::storage::arrows::{ARROW, Pickup};
 use crate::vanilla::random::RandomSource;
 
@@ -117,7 +116,7 @@ impl Game {
     ) -> Option<Shot> {
         let player = self.players.get(&target)?;
         let feet = player.position;
-        let player_eyes = eye_position(feet, player.sneaking);
+        let player_eyes = player.eyes();
         let eyes = mob.eyes();
         let [x, _, z] = eyes;
         let difficulty = self.difficulty;

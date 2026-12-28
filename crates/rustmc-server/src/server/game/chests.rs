@@ -367,7 +367,7 @@ impl Game {
             let (primary, secondary) = self.resolve_chest_halves(pos, &state);
             if self.is_chest_blocked(primary) || secondary.is_some_and(|p| self.is_chest_blocked(p))
             {
-                if let Some(player) = self.players.get(&id) {
+                if let Some(player) = self.players.get_mut(&id) {
                     player.acknowledge(sequence);
                 }
                 return true;

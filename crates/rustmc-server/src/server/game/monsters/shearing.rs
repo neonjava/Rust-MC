@@ -29,7 +29,7 @@ impl Game {
         let Some(player) = self.players.get(&id) else {
             return;
         };
-        let eye = crate::server::game::reach::eye_position(player.position, player.sneaking);
+        let eye = player.eyes();
         let held = player.inventory.get_slot(slot);
         let holds_shears = held.is_some_and(|stack| stack.item() == SHEARS);
         let is_creative = player.game_mode == GameMode::Creative;

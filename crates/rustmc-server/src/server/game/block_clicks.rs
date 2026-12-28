@@ -174,7 +174,7 @@ impl Game {
                 false
             }
         };
-        if is_taken && let Some(player) = self.players.get(&id) {
+        if is_taken && let Some(player) = self.players.get_mut(&id) {
             player.acknowledge(action.sequence);
         }
         is_taken

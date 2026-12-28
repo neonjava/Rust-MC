@@ -26,7 +26,6 @@ use crate::net::framing::Packet;
 use crate::server::connection::ConnectionId;
 use crate::server::game::blocks::MALFORMED;
 use crate::server::game::game_rules::GameRule;
-use crate::server::game::reach::eye_position;
 
 /// How a blow pushes, and how much more that of somebody who sprints.
 const PUSH: f64 = 0.4;
@@ -168,7 +167,7 @@ impl Game {
         let Some(player) = self.players.get(&id) else {
             return Ok(());
         };
-        let eye = eye_position(player.position, player.sneaking);
+        let eye = player.eyes();
         if room.away_from(eye) > player.blow_reach() {
             return Ok(());
         }

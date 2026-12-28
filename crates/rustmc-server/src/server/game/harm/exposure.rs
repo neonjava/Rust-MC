@@ -98,7 +98,7 @@ impl Exposure {
                 harmed.hits.push((DROWN_DAMAGE, Hazard::Drown));
             }
         } else {
-            self.air = (self.air + AIR_GAIN).min(FULL_AIR);
+            self.regain_air();
         }
         if at.cactus {
             harmed.hits.push((BLOCK_DAMAGE, Hazard::Cactus));
@@ -126,11 +126,15 @@ impl Exposure {
         harmed
     }
 
-    /// Puts air and the burning timer back to rest, as for a player who takes
-    /// no damage.
+    /// A tick of one who takes no damage: they burn no longer, and their air comes back
+    /// under water too.
     pub fn rest(&mut self) {
-        self.air = FULL_AIR;
+        self.regain_air();
         self.fire = self.unlit;
+    }
+
+    fn regain_air(&mut self) {
+        self.air = (self.air + AIR_GAIN).min(FULL_AIR);
     }
 
     /// Tracks a move from height `from` to `y`; returns how far the player

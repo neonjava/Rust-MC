@@ -161,6 +161,8 @@ impl Game {
             speed[0] -= sin * LEAP;
             speed[2] += cos * LEAP;
         }
+        // Their place goes with it, and they are off the ground from here on.
+        player.is_changed = true;
         let packet = entity_motion_packet(player.entity_id, *speed);
         let entity_id = player.entity_id;
         self.send_about(id, entity_id, &Arc::new(packet), false);

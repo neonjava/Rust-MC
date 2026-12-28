@@ -21,7 +21,6 @@ use crate::server::game::Game;
 use crate::server::game::arrows::bow::look;
 use crate::server::game::harm::mobs::sun_chance;
 use crate::server::game::movement::room::Room;
-use crate::server::game::reach::eye_position;
 use crate::server::world::column::MAX_Y;
 use crate::server::world::view::chunk_of;
 use crate::storage::nbt::Tag;
@@ -136,7 +135,7 @@ impl Game {
         let Some(player) = self.players.get(&id) else {
             return false;
         };
-        let from = eye_position(player.position, player.sneaking);
+        let from = player.eyes();
         let head = player.inventory.get_slot(HEAD_SLOT);
         let is_disguised = head.is_some_and(|worn| worn.item() == DISGUISE);
         !is_disguised

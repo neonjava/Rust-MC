@@ -81,12 +81,7 @@ impl Game {
         };
         let survival = player.game_mode == GameMode::Survival;
         if !(survival || player.game_mode == GameMode::Creative)
-            || !within_reach(
-                player.position,
-                player.sneaking,
-                player.block_range(),
-                action.pos,
-            )
+            || !within_reach(player.eyes(), player.block_range(), action.pos)
         {
             return false;
         }

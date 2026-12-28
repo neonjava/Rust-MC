@@ -6,11 +6,11 @@
 //! Done: Player Info Update for every player (the joining one included) and
 //! Player Info Remove on leaving, with a line in the chat; a player's entity is spawned for a viewer
 //! while the viewer has the chunk it stands in and removed otherwise;
-//! position, rotation and head rotation sent once per tick for players that
-//! moved. All of it goes by chunk, so a crowd costs little.
-//! TODO: the old name of a player who changed it, in the line about joining;
-//! the latency shown in the tab list; sprinting, swimming and gliding
-//! poses. Sneaking, swings, equipment and skin layers are in `appearance`.
+//! moves told every second tick (`mobs::show`). All of it goes by chunk, so a
+//! crowd costs little. Only spectators are told of spectators. The latency in
+//! the tab list is told every half a minute. Poses, swings, equipment and skin
+//! layers are in `appearance`.
+//! TODO: the old name of a player who changed it, in the line about joining.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` for 26.3, protocol
 //! 777 (Player Info Update, Player Info Remove, Spawn Entity, Remove Entities,
@@ -20,20 +20,20 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::mobs::{Hurry, Pose, Told};
 use super::{Game, Player};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
 use crate::net::identity::GameProfile;
 use crate::protocol::chat::player_notice;
-use crate::protocol::entity_spawn::{
-    EntitySpawnAngles, RemoveEntitiesPacket, SpawnEntityPacket, angle_to_byte,
-};
+use crate::protocol::entity_spawn::{EntitySpawnAngles, RemoveEntitiesPacket, SpawnEntityPacket};
 use crate::protocol::player_info::{
     ChatSessionData, GameMode as InfoGameMode, PlayerInfoAction, PlayerInfoEntry,
     PlayerInfoUpdatePacket, ProfileProperty,
 };
 use crate::server::connection::{ConnectionId, Outgoing};
+use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
 
 /// The registry name of the player entity type.
@@ -47,13 +47,17 @@ const JOIN_ACTIONS: u8 = PlayerInfoAction::ADD_PLAYER
     | PlayerInfoAction::UPDATE_LISTED
     | PlayerInfoAction::UPDATE_LATENCY;
 
-/// Entity Position Sync path type for a plain position (wiki: 0 = Linear).
-const PATH_LINEAR: u32 = 0;
+/// Ticks between two updates of the latency of everybody, measured on the official server.
+pub(super) const LATENCY_INTERVAL_TICKS: u64 = 601;
 
 /// What the chat says when a player comes or goes, as keys the client
 /// translates.
 const JOINED: &str = "multiplayer.player.joined";
 const LEFT: &str = "multiplayer.player.left";
+
+fn shown_latency(player: &Player) -> i32 {
+    i32::try_from(player.keepalive.latency_ms()).unwrap_or(i32::MAX)
+}
 
 fn notice(text: &str, profile: &GameProfile) -> Option<Packet> {
     let body = player_notice(text, &profile.name, &profile.uuid).ok()?;
@@ -81,7 +85,7 @@ impl Game {
             .with_properties(properties)
             .with_game_mode(game_mode)
             .with_listed(true)
-            .with_latency(0);
+            .with_latency(shown_latency(player));
         // A key that has ended is of no use to anybody.
         entry.chat_session = player
             .chat_session
@@ -128,6 +132,19 @@ impl Game {
             if *other != id {
                 player.handle.send(Outgoing::Shared(Arc::clone(&shared)));
             }
+        }
+    }
+
+    /// Tells everybody how long the answers of each player take.
+    pub(super) fn tell_latencies(&self) {
+        let entries = self.players.values().map(|player| {
+            PlayerInfoEntry::new(player.profile.uuid, &player.profile.name)
+                .with_latency(shown_latency(player))
+        });
+        let action = PlayerInfoAction::UPDATE_LATENCY;
+        let packet = PlayerInfoUpdatePacket::new(action, entries.collect());
+        if let Some(packet) = info_packet(packet).filter(|_| !self.players.is_empty()) {
+            self.broadcast(packet);
         }
     }
 
@@ -185,33 +202,41 @@ impl Game {
         };
         // Who has a chunk sees everybody in it, so players are looked at by
         // chunk and not one by one.
-        let mut crowds: HashMap<(i32, i32), Crowd> = HashMap::new();
-        for (id, player) in &self.players {
+        let tick = self.tick;
+        let mut crowds: HashMap<((i32, i32), bool), Crowd> = HashMap::new();
+        for (id, player) in &mut self.players {
             // The body of a dead player lies there for a while, and is gone until they respawn.
             if player.health.dead && player.lies_until.is_none() {
+                player.told = None;
                 continue;
             }
-            let snapshot = Snapshot::of(player);
+            let is_ghost = player.game_mode == GameMode::Spectator;
             let chunk = chunk_of(player.position[0], player.position[2]);
-            let crowd = crowds.entry(chunk).or_default();
-            if player.moved {
-                let packets = movement_packets(&snapshot);
-                crowd
-                    .moves
-                    .extend(packets.map(|packet| (snapshot.entity_id, packet)));
-            }
+            let pose = pose_of(player);
+            let told = player
+                .told
+                .get_or_insert_with(|| Told::of_player(&pose, tick));
+            // Who begins to see them is shown the place the others know, and told the move after it.
+            let snapshot = Snapshot::of(player.entity_id, player.profile.uuid, told);
+            let hurry = Hurry::of(false, std::mem::take(&mut player.is_changed));
+            let news = told.news(&pose, tick, hurry);
+            player.head = player.yaw;
+            let crowd = crowds.entry((chunk, is_ghost)).or_default();
+            crowd
+                .moves
+                .extend(news.into_iter().map(|packet| (snapshot.entity_id, packet)));
             crowd.members.push((*id, snapshot));
         }
         let crowds: Vec<_> = crowds
             .into_iter()
-            .map(|(chunk, crowd)| (chunk, crowd.members, Arc::new(crowd.moves)))
+            .map(|(place, crowd)| (place, crowd.members, Arc::new(crowd.moves)))
             .collect();
 
         // Who starts or stops seeing whom; most ticks change nothing.
         let mut changes: Vec<(ConnectionId, ConnectionId, &Snapshot, bool)> = Vec::new();
         for (viewer_id, viewer) in &self.players {
-            for (chunk, members, _) in &crowds {
-                let visible = viewer.view.has_sent(*chunk);
+            for (place, members, _) in &crowds {
+                let visible = viewer.sees_crowd(*place);
                 changes.extend(
                     members
                         .iter()
@@ -250,8 +275,8 @@ impl Game {
         }
         // Moves come behind the packets that make a player appear.
         for viewer in self.players.values() {
-            for (chunk, _, moves) in &crowds {
-                if !moves.is_empty() && viewer.view.has_sent(*chunk) {
+            for (place, _, moves) in &crowds {
+                if !moves.is_empty() && viewer.sees_crowd(*place) {
                     viewer.handle.send(Outgoing::About {
                         packets: Arc::clone(moves),
                         except: viewer.entity_id,
@@ -259,9 +284,28 @@ impl Game {
                 }
             }
         }
-        for player in self.players.values_mut() {
-            player.moved = false;
-        }
+    }
+}
+
+impl Player {
+    /// Whether the player sees those in a chunk, who are spectators or not. Only spectators see
+    /// spectators.
+    fn sees_crowd(&self, (chunk, are_ghosts): ((i32, i32), bool)) -> bool {
+        self.view.has_sent(chunk) && (!are_ghosts || self.game_mode == GameMode::Spectator)
+    }
+}
+
+/// How a player stands. Their head follows a tick later, as on the official server.
+fn pose_of(player: &Player) -> Pose {
+    Pose {
+        entity_id: player.entity_id,
+        position: player.position,
+        velocity: player.sway.velocity,
+        yaw: player.yaw,
+        pitch: player.pitch,
+        head: player.head,
+        on_ground: player.on_ground,
+        glides: false,
     }
 }
 
@@ -273,25 +317,22 @@ struct Crowd {
     moves: Vec<(i32, Packet)>,
 }
 
-/// What other players need to know about one player this tick.
+/// How a player appears to those who begin to see them.
 struct Snapshot {
     entity_id: i32,
     uuid: [u8; 16],
     position: [f64; 3],
-    yaw: f32,
-    pitch: f32,
-    on_ground: bool,
+    /// Yaw, pitch and yaw of the head, as they are sent.
+    turns: [u8; 3],
 }
 
 impl Snapshot {
-    fn of(player: &Player) -> Self {
+    fn of(entity_id: i32, uuid: [u8; 16], told: &Told) -> Self {
         Self {
-            entity_id: player.entity_id,
-            uuid: player.profile.uuid,
-            position: player.position,
-            yaw: player.yaw,
-            pitch: player.pitch,
-            on_ground: player.on_ground,
+            entity_id,
+            uuid,
+            position: told.position(),
+            turns: [told.yaw, told.pitch, told.head],
         }
     }
 }
@@ -313,14 +354,16 @@ fn remove_entity(entity_id: i32) -> Packet {
 }
 
 fn spawn_packet(player: &Snapshot, entity_type: u32) -> Option<Packet> {
+    let [yaw, pitch, head] = player.turns;
+    let degrees = |turn: u8| f64::from(turn) * 360.0 / 256.0;
     let spawn = SpawnEntityPacket::with_angles(EntitySpawnAngles {
         entity_id: player.entity_id,
         uuid: player.uuid,
         entity_type: i32::try_from(entity_type).ok()?,
         position: player.position,
-        pitch_deg: f64::from(player.pitch),
-        yaw_deg: f64::from(player.yaw),
-        head_yaw_deg: f64::from(player.yaw),
+        pitch_deg: degrees(pitch),
+        yaw_deg: degrees(yaw),
+        head_yaw_deg: degrees(head),
         data: 0,
     })
     .ok()?;
@@ -330,30 +373,4 @@ fn spawn_packet(player: &Snapshot, entity_type: u32) -> Option<Packet> {
         id: clientbound::ADD_ENTITY,
         body,
     })
-}
-
-fn movement_packets(player: &Snapshot) -> [Packet; 2] {
-    let entity_id = player.entity_id as u32;
-    let mut sync = Vec::new();
-    put_varint(entity_id, &mut sync);
-    put_varint(PATH_LINEAR, &mut sync);
-    for axis in player.position {
-        sync.extend(axis.to_be_bytes());
-    }
-    sync.extend(player.yaw.to_be_bytes());
-    sync.extend(player.pitch.to_be_bytes());
-    sync.push(u8::from(player.on_ground));
-    let mut head = Vec::new();
-    put_varint(entity_id, &mut head);
-    head.push(angle_to_byte(f64::from(player.yaw)));
-    [
-        Packet {
-            id: clientbound::ENTITY_POSITION_SYNC,
-            body: sync,
-        },
-        Packet {
-            id: clientbound::ROTATE_HEAD,
-            body: head,
-        },
-    ]
 }

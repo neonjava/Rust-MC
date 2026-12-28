@@ -23,7 +23,7 @@
 //!   difference.
 //!
 //! Done: everything above, and campfires, magma blocks and cactus.
-//! TODO: showing the forced crouch and crawl to other players; the same dangers
+//! TODO: the same dangers
 //! for dropped items; sweet berry bushes and wither roses; Fire Resistance, Water
 //! Breathing, Respiration and fire protection.
 //!
@@ -43,7 +43,6 @@ pub use exposure::{Exposure, Harmed};
 pub(super) use mobs::{EASY_DROP, drop_dared};
 pub use mobs::{Frailty, MobBody, Protection, Source, Striker};
 
-use super::Game;
 use super::combat::damage_after_armor;
 use super::digging::entity_event_packet;
 use super::dying::{Beast, Cause, How, Who};
@@ -53,6 +52,7 @@ use super::falling::split_state;
 use super::fluids::{FluidKind, fluid_state_of_name};
 use super::health::takes_damage;
 use super::hunger;
+use super::{Game, Player};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
@@ -453,12 +453,12 @@ pub(super) fn surroundings<'a>(
     at
 }
 
-/// The room a player at `position` can take: what they ask for by sneaking or
-/// not, or the next smaller one when a block is in the way. `None` when even
+/// The room a player at `position` can take: the one they want, or the next
+/// smaller one when a block is in the way. `None` when even
 /// crawling is in the way: the player then stays as they are.
 pub(super) fn body_that_fits<'a>(
     position: [f64; 3],
-    sneaking: bool,
+    wanted: Body,
     tags: &BlockTags,
     state_at: impl Fn(i32, i32, i32) -> Option<&'a str>,
 ) -> Option<Body> {
@@ -490,13 +490,47 @@ pub(super) fn body_that_fits<'a>(
     };
     if !fits(Body::Crawling) {
         None
-    } else if !sneaking && fits(Body::Standing) {
-        Some(Body::Standing)
+    } else if fits(wanted) {
+        Some(wanted)
     } else if fits(Body::Crouching) {
         Some(Body::Crouching)
     } else {
         Some(Body::Crawling)
     }
+}
+
+impl Player {
+    /// The body the player takes where nothing is in the way. One who flies does not crouch.
+    pub(super) fn wanted_body(&self, swims: bool) -> Body {
+        if self.asleep.is_some() {
+            Body::Sleeping
+        } else if swims {
+            Body::Crawling
+        } else if self.sneaking && !self.flying {
+            Body::Crouching
+        } else {
+            Body::Standing
+        }
+    }
+
+    pub(super) fn eyes(&self) -> [f64; 3] {
+        self.health.body.eye(self.position)
+    }
+
+    pub(super) fn eye_height(&self) -> f64 {
+        self.health.body.shape().eye_height
+    }
+}
+
+/// Whether a player who `swam` swims in the next tick: from when they `sprint` with their eyes
+/// under water until they stop sprinting, leave it or fly.
+fn swims_on(swam: bool, sprints: bool, at: &Surroundings, feet_in_water: bool) -> bool {
+    let is_deep = if swam {
+        at.in_water
+    } else {
+        at.eyes_in_water && feet_in_water
+    };
+    sprints && is_deep
 }
 
 impl Game {
@@ -518,20 +552,29 @@ impl Game {
             };
             let mut at = surroundings(position, body.shape(), sneaking, &self.block_tags, state_at);
             at.in_rain = self.rains_on(position, body.height());
+            let [x, y, z] = position.map(|at| at.floor() as i32);
+            let feet_in_water = matches!(
+                state_at(x, y, z).and_then(fluid_in),
+                Some((FluidKind::Water, _))
+            );
+            let sprints = player.sprinting && !player.flying;
+            let swims = swims_on(player.swims, sprints, &at, feet_in_water);
             // Like the official server, the body gives way one tick later.
-            let vulnerable = takes_damage(player.game_mode);
-            let next_body = if player.asleep.is_some() {
-                Some(Body::Sleeping)
+            let wanted = player.wanted_body(swims);
+            let is_free = player.asleep.is_some() || player.game_mode == GameMode::Spectator;
+            let next_body = if is_free {
+                Some(wanted)
             } else {
-                vulnerable
-                    .then(|| body_that_fits(position, sneaking, &self.block_tags, state_at))
-                    .flatten()
+                body_that_fits(position, wanted, &self.block_tags, state_at)
             };
+            let vulnerable = takes_damage(player.game_mode);
             let (tick, entity_id) = (self.tick, player.entity_id);
             let flicker = 1 + self.random.next_int_bounded(2) as i32;
             let Some(player) = self.players.get_mut(&id) else {
                 continue;
             };
+            player.swims = swims;
+            player.health.body = next_body.unwrap_or(body);
             if at.in_lava {
                 player.health.exposure.slow_fall(position[1]);
             }
@@ -541,7 +584,6 @@ impl Game {
             let breathes = player.breathes_under_water();
             let mut harmed = Harmed::default();
             if vulnerable {
-                player.health.body = next_body.unwrap_or(body);
                 harmed = player.health.exposure.tick_harm(&at, flicker, breathes);
             } else {
                 player.health.exposure.rest();

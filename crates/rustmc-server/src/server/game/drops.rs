@@ -347,8 +347,7 @@ impl Game {
             f64::from(player.yaw).to_radians(),
             f64::from(player.pitch).to_radians(),
         );
-        let [x, y, z] = player.position;
-        let eye_height = super::reach::eye_height(player.sneaking);
+        let [x, eyes, z] = player.eyes();
         let mut random = || self.random.next_double();
         let angle = random() * std::f64::consts::TAU;
         let spread = random() * THROW_SPREAD;
@@ -357,7 +356,7 @@ impl Game {
             -pitch.sin() * THROW_SPEED + THROW_LIFT + (random() - random()) * THROW_LIFT_SPREAD,
             yaw.cos() * pitch.cos() * THROW_SPEED + angle.sin() * spread,
         ];
-        Some(([x, y + eye_height - THROW_BELOW_EYES, z], velocity))
+        Some(([x, eyes - THROW_BELOW_EYES, z], velocity))
     }
 
     /// Puts an item into the world and returns its entity ID.

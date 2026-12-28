@@ -18,7 +18,6 @@ use crate::server::game::combat::SoundSource;
 use crate::server::game::effects::EffectKind;
 use crate::server::game::harm::Hazard;
 use crate::server::game::potions::Potion;
-use crate::server::game::reach::eye_position;
 use crate::vanilla::random::RandomSource;
 
 /// Ticks between two throws, and from finding a player to the first.
@@ -228,7 +227,7 @@ impl Game {
         let Some(player) = prey.player().and_then(|id| self.players.get(&id)) else {
             return comes;
         };
-        let aim = eye_position(player.position, player.sneaking)[1] - BELOW_EYES;
+        let aim = player.eyes()[1] - BELOW_EYES;
         let [dx, dz] = [0, 2].map(|axis| player.position[axis] - feet[axis]);
         let target = Target {
             away: dx.hypot(dz),

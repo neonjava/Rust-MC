@@ -37,7 +37,6 @@ pub(super) use voice::{STEP_VOLUME, Voice, pitch};
 pub(super) use wander::{Idle, Rhythm, flight_from};
 
 use super::Game;
-use super::reach::eye_position;
 use super::splashes::Dip;
 use crate::server::connection::ConnectionId;
 use crate::server::join::GameMode;
@@ -114,7 +113,7 @@ impl Game {
                 .players
                 .get(&id)
                 .filter(|player| !player.health.dead)
-                .map(|player| eye_position(player.position, player.sneaking))
+                .map(|player| player.eyes())
                 .filter(|face| distance(*face, eyes) < range)
                 .map(|face| look::towards(eyes, face)),
         };
@@ -127,7 +126,7 @@ impl Game {
             .iter()
             .filter(|(_, player)| !player.health.dead && player.game_mode != GameMode::Spectator)
             .map(|(id, player)| {
-                let face = eye_position(player.position, player.sneaking);
+                let face = player.eyes();
                 (*id, distance(face, eyes))
             })
             .filter(|(_, away)| *away < range)

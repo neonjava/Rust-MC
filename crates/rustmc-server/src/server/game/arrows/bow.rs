@@ -13,7 +13,6 @@ use super::{Shooter, Shot};
 use crate::item::ItemStack;
 use crate::server::connection::ConnectionId;
 use crate::server::game::Game;
-use crate::server::game::reach::eye_position;
 use crate::server::game::using::{InUse, Use};
 use crate::server::join::GameMode;
 use crate::storage::arrows::{ARROW, Pickup, SavedArrow};
@@ -122,7 +121,7 @@ impl Game {
             None => return,
         };
         let feet = player.position;
-        let [x, eyes, z] = eye_position(feet, player.sneaking);
+        let [x, eyes, z] = player.eyes();
         let shooter = Shooter {
             entity_id: player.entity_id,
             uuid: player.profile.uuid,

@@ -393,7 +393,7 @@ impl Game {
         player.flying = false;
         // Official 26.3 forgets the sneaking key until the client reports it.
         player.sneaking = false;
-        player.pose = super::appearance::POSE_STANDING;
+        player.swims = false;
         player.attributes.after_death();
         player.gear = Gear::default();
         player.effects = Effects::default();
@@ -413,7 +413,6 @@ impl Game {
         let teleport_id = player.next_teleport_id;
         player.awaiting_teleport = Some(teleport_id);
         player.position = spawn;
-        player.moved = true;
         // The client forgets its world on respawn: chunks and entities are
         // sent again.
         let center = chunk_of(spawn[0], spawn[2]);

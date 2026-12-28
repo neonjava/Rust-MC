@@ -178,8 +178,6 @@ struct Player {
     main_hand: u8,
     /// Messages they want to see, as the client last sent it.
     chat_mode: ChatMode,
-    /// Pose others see; follows sneaking and flying one tick later.
-    pose: u8,
     /// Entity data as last sent to this player and their viewers.
     synced: appearance::PlayerEntityData,
     effects: effects::Effects,
@@ -190,6 +188,8 @@ struct Player {
     last_equipment: [Option<crate::item::ItemStack>; appearance::EQUIPMENT_SLOTS],
     /// Sprinting now, as reported via `Player Command` (cleared at food <= 6).
     sprinting: bool,
+    /// Whether they swim: they began to sprint with their eyes under water.
+    swims: bool,
     inventory: PlayerInventory,
     held: clicks::Held,
     /// The last window state id sent.
@@ -213,8 +213,14 @@ struct Player {
     on_ground: bool,
     /// How much they moved lately.
     pace: movement::pace::Pace,
-    /// Moved since other players were last told.
-    moved: bool,
+    /// The last action on a block that was handled and not yet acknowledged.
+    handled: Option<u32>,
+    /// Where other players think this one is; nothing while nobody sees them.
+    told: Option<mobs::Told>,
+    /// Which way the head points, which others see a tick after the player turned.
+    head: f32,
+    /// Whether something else about them changed, with which others are told their place.
+    is_changed: bool,
     /// Entity ids of the other players spawned on this client.
     seen: HashSet<i32>,
     health: health::Health,
@@ -680,13 +686,13 @@ impl Game {
                 skin_parts: join.settings.skin_parts,
                 chat_mode: join.settings.chat_mode,
                 main_hand: join.settings.main_hand,
-                pose: appearance::POSE_STANDING,
                 synced: appearance::PlayerEntityData::DEFAULTS,
                 effects: effects::Effects::restored(&data.other),
                 attributes: attributes::Attributes::restored(&data.other),
                 gear: attributes::Gear::default(),
                 last_equipment: appearance::visible_equipment(&data.inventory),
                 sprinting: false,
+                swims: false,
                 health: health::Health::restored(&data, position[1]),
                 hurt_ticks: 0,
                 last_hurt: 0.0,
@@ -714,7 +720,10 @@ impl Game {
                 entity_id,
                 on_ground: false,
                 pace: movement::pace::Pace::default(),
-                moved: false,
+                handled: None,
+                told: None,
+                head: 0.0,
+                is_changed: false,
                 seen: HashSet::new(),
                 chat_spam: chat::SpamCount::default(),
                 command_spam: chat::SpamCount::default(),
@@ -796,8 +805,7 @@ impl Game {
             serverbound::KEEP_ALIVE => match <[u8; 8]>::try_from(body) {
                 Ok(bytes) => player
                     .keepalive
-                    .handle_response(tick, i64::from_be_bytes(bytes))
-                    .map(|_| ())
+                    .handle_response(tick, Instant::now(), i64::from_be_bytes(bytes))
                     .map_err(|_| reason::TIMED_OUT),
                 Err(_) => Err(reason::BAD_PACKET),
             },
@@ -808,7 +816,6 @@ impl Game {
                         // They may have turned since it was sent.
                         if let Some([yaw, pitch]) = confirmed.target_rot {
                             (player.yaw, player.pitch) = (yaw, pitch);
-                            player.moved = true;
                         }
                         player.pace.restart(player.position);
                         player.drift = mobs::Drift::default();
@@ -869,7 +876,7 @@ impl Game {
                 healthy = random_bytes(&mut challenge).is_ok()
                     && player
                         .keepalive
-                        .issue_challenge(tick, i64::from_be_bytes(challenge))
+                        .issue_challenge(tick, Instant::now(), i64::from_be_bytes(challenge))
                         .is_ok()
                     && player.handle.send(Outgoing::Packet(Packet {
                         id: clientbound::KEEP_ALIVE,
@@ -889,6 +896,9 @@ impl Game {
         }
         if tick.is_multiple_of(TIME_INTERVAL_TICKS) {
             self.broadcast(join::age(tick));
+        }
+        if tick.is_multiple_of(players::LATENCY_INTERVAL_TICKS) {
+            self.tell_latencies();
         }
         self.tick_pace();
         // Changes go to those who already see a player before new viewers
@@ -926,6 +936,9 @@ impl Game {
         self.tick_sleep();
         self.tick_revivals();
         self.tick_attributes();
+        for player in self.players.values_mut() {
+            player.send_acknowledgement();
+        }
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {
             self.save_all();
         }

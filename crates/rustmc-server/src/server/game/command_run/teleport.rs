@@ -14,7 +14,6 @@ use crate::commands::{Coordinate, Coordinates3};
 use crate::java_wire::put_varint;
 use crate::protocol::movement::normalize_yaw;
 use crate::server::game::commands::Look;
-use crate::server::game::reach::eye_position;
 use crate::server::join::{Turn, teleport_turning};
 
 /// Leaves the view of the player as it is.
@@ -197,7 +196,6 @@ impl Game {
         let yaw = yaw.wrapped();
         player.yaw = normalize_yaw(yaw.apply(player.yaw));
         player.pitch = pitch.apply(player.pitch).clamp(-STEEPEST, STEEPEST);
-        player.moved = true;
         player.health.exposure.reset_fall();
         player.handle.send(Outgoing::Packet(teleport_turning(
             teleport_id,
@@ -217,11 +215,7 @@ impl Game {
                 let Some(seen) = self.players.get(&id) else {
                     return;
                 };
-                let place = if eyes {
-                    eye_position(seen.position, seen.sneaking)
-                } else {
-                    seen.position
-                };
+                let place = if eyes { seen.eyes() } else { seen.position };
                 (place, Some((seen.entity_id, eyes)))
             }
         };

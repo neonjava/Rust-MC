@@ -49,3 +49,51 @@ Onlooker packets for remote player appearance were captured live on the official
     `PUNCH` arm swing, equipping all 6 slots, hotbar switch to empty, hand
     swap `Entity Event 55`, late-joining viewer spawn metadata and equipment):
     **10 / 10 matched (0 differences)**.
+
+## Poses, moves, latency and spectators (28 December 2026)
+
+Two or three scripted clients on a flat world with a pool, the same steps on both servers, every
+packet logged with its tick.
+
+**Flags and poses.** The flags in index `0` are sent in the tick of the input, the pose in index
+`6` one tick later:
+
+| | Flag | Pose |
+| --- | --- | --- |
+| sprints | `0x08` | |
+| swims | `0x10`, with `0x08` | `3` |
+| sneaks | `0x02` | `5`, on foot only |
+| no room to stand, 1.5 blocks high | | `5` |
+| no room to crouch, 1 block high | | `3` |
+
+- Swimming begins when a player sprints with the eyes and the feet in water. It goes on while
+  any part of them is in water, and ends when they stop sprinting, leave the water or fly.
+- The body gives way to blocks in every game mode but Spectator, in Creative too.
+- Reach and sight start at the eyes of the body: 1.62 above the feet, 1.27 crouching, and 0.4
+  swimming or crawling.
+
+**Moves.** A player is told like a mob ([packets of mobs](mob-behaviour.md#packets)), but every
+second tick, counted from when they appeared:
+
+- The whole position (`Entity Position Sync`) only comes when the feet leave or touch the ground,
+  or after more than 8 blocks. It did not come again by itself in 130 seconds of walking.
+- A jump sends the speed and the whole position in the same tick.
+- The head follows the body one tick later, so its last turn comes with the next report.
+- 12 steps of a walk take 66 bytes on both servers.
+
+Two differences are left, which players do not see: the official server also sends an empty move
+once in a while for a player who stands, and a teleport shows the player in the air until the next
+packet of the client.
+
+**Latency.** It goes a quarter of the way to each new measurement: with answers after 300 ms the
+tab list shows 75, 131 and 173 ms, with answers after 800 ms 200, 350 and so on. `Player Info
+Update` with the latency of everybody (action `0x10`) goes to all players every 601 ticks. One who
+joins gets the latest numbers with the list.
+
+**Spectators.** Players who are no spectators are not told of spectators:
+
+- One who changes to Spectator mode is removed (`Remove Entities`) for them, and stays for other
+  spectators. On the official server that happens with the first move or turn after the change;
+  RustMC does it in the same tick.
+- Whoever joins or comes near later does not get them either.
+- After the change back they appear again.

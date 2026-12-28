@@ -133,7 +133,7 @@ pub fn beside<'a>(
 ) -> Option<Stand> {
     let (x, y, z) = bed.head;
     let fits = |stand: &Stand| {
-        body_that_fits(stand.position, false, tags, state_at) == Some(Body::Standing)
+        body_that_fits(stand.position, Body::Standing, tags, state_at) == Some(Body::Standing)
     };
     around(bed, yaw)
         .into_iter()

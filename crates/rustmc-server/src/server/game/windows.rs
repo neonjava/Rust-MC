@@ -61,17 +61,11 @@ pub(super) enum OpenKind {
     Furnace(OpenFurnace),
 }
 
-/// Whether `position` (player feet) is still within `interaction_range + 4.0`
+/// Whether the `eyes` of a player are still within `interaction_range + 4.0`
 /// of the unit block box at `pos`.
-pub(super) fn can_stay_open(
-    position: [f64; 3],
-    sneaking: bool,
-    range: f64,
-    pos: (i32, i32, i32),
-) -> bool {
+pub(super) fn can_stay_open(eyes: [f64; 3], range: f64, pos: (i32, i32, i32)) -> bool {
     let reach = range + STAY_OPEN_EXTRA_REACH;
-    super::reach::distance_sq_to_block(super::reach::eye_position(position, sneaking), pos)
-        <= reach * reach
+    super::reach::distance_sq_to_block(eyes, pos) <= reach * reach
 }
 
 /// Clientbound `Open Screen` packet.
@@ -337,37 +331,18 @@ impl Game {
                 match &win.kind {
                     OpenKind::Container(open) => {
                         self.container_block_intact(open)
-                            && (can_stay_open(
-                                player.position,
-                                player.sneaking,
-                                player.block_range(),
-                                open.primary,
-                            ) || open.secondary.is_some_and(|sec| {
-                                can_stay_open(
-                                    player.position,
-                                    player.sneaking,
-                                    player.block_range(),
-                                    sec,
-                                )
-                            }))
+                            && (can_stay_open(player.eyes(), player.block_range(), open.primary)
+                                || open.secondary.is_some_and(|sec| {
+                                    can_stay_open(player.eyes(), player.block_range(), sec)
+                                }))
                     }
                     OpenKind::CraftingTable(table) => {
                         self.is_crafting_table_at(table.pos)
-                            && can_stay_open(
-                                player.position,
-                                player.sneaking,
-                                player.block_range(),
-                                table.pos,
-                            )
+                            && can_stay_open(player.eyes(), player.block_range(), table.pos)
                     }
                     OpenKind::Furnace(open) => {
                         self.furnace_block_intact(open)
-                            && can_stay_open(
-                                player.position,
-                                player.sneaking,
-                                player.block_range(),
-                                open.pos,
-                            )
+                            && can_stay_open(player.eyes(), player.block_range(), open.pos)
                     }
                 }
             };
@@ -407,16 +382,33 @@ impl Game {
 
 #[cfg(test)]
 mod tests {
+    use super::super::reach::eye_position;
     use super::*;
 
     #[test]
     fn auto_close_distance_matches_measured_26_3_threshold() {
         let pos = (2, -60, 2);
         // Official 26.3 server kept open at z=-6.4 and closed at z=-6.5.
-        assert!(can_stay_open([2.5, -60.0, -6.4], false, 4.5, pos));
-        assert!(!can_stay_open([2.5, -60.0, -6.5], false, 4.5, pos));
-        assert!(can_stay_open([2.5, -60.0, -6.5], false, 5.0, pos));
-        assert!(!can_stay_open([2.5, -60.0, -7.2], false, 5.0, pos));
+        assert!(can_stay_open(
+            eye_position([2.5, -60.0, -6.4], false),
+            4.5,
+            pos
+        ));
+        assert!(!can_stay_open(
+            eye_position([2.5, -60.0, -6.5], false),
+            4.5,
+            pos
+        ));
+        assert!(can_stay_open(
+            eye_position([2.5, -60.0, -6.5], false),
+            5.0,
+            pos
+        ));
+        assert!(!can_stay_open(
+            eye_position([2.5, -60.0, -7.2], false),
+            5.0,
+            pos
+        ));
     }
 
     #[test]

@@ -125,6 +125,13 @@ the official 26.3 server, 27 values on each axis:
 - Anything further, `NaN` and infinity included, is acknowledged and does nothing.
   The player stays connected.
 
+## Acknowledgements (28 December 2026)
+
+The changed blocks come first (`Block Update`), then one `Block Changed Ack` with the highest
+number at the end of the tick, also for several actions in one tick. The client drops its own
+picture of the block with the acknowledgement, so it must know the new one by then. An action out
+of reach is only acknowledged.
+
 ## Doors and beds (16 December 2026)
 
 - **Which blocks are full.** A door was placed on the official 26.3 server beside

@@ -21,7 +21,6 @@ use super::combat::{SoundSource, entity_motion_packet};
 use super::drops::{DRAG, GROUND_FRICTION, glide, in_pickup_box};
 use super::health::is_in_void;
 use super::movement::room::Blocks;
-use super::reach::eye_height;
 use super::tracking::LYING;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
@@ -417,7 +416,7 @@ impl Game {
         }
         let player = self.players.get(&orb.follows?)?;
         let [x, y, z] = player.position;
-        Some([x, y + eye_height(player.sneaking) / 2.0, z])
+        Some([x, y + player.eye_height() / 2.0, z])
     }
 
     /// Gives each player an orb that they touch, if they can take one now.

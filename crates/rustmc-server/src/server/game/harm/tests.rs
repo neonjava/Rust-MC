@@ -194,18 +194,30 @@ fn a_protected_player_takes_only_what_exceeds_the_last_hit() {
 
 #[test]
 fn a_player_without_room_crouches_or_crawls_below_the_block() {
-    let body = |sneaking, state: &str| {
+    let body = |wanted, state: &str| {
         let tags = BlockTags::for_tests();
-        body_that_fits(FEET, sneaking, &tags, |_, y, _| {
+        body_that_fits(FEET, wanted, &tags, |_, y, _| {
             Some(if y == 1 { state } else { "minecraft:air" })
         })
     };
-    assert_eq!(body(false, "minecraft:air"), Some(Body::Standing));
-    assert_eq!(body(true, "minecraft:air"), Some(Body::Crouching));
-    assert_eq!(body(false, "minecraft:stone"), Some(Body::Crawling));
+    assert_eq!(body(Body::Standing, "minecraft:air"), Some(Body::Standing));
+    assert_eq!(
+        body(Body::Crouching, "minecraft:air"),
+        Some(Body::Crouching)
+    );
+    assert_eq!(
+        body(Body::Standing, "minecraft:stone"),
+        Some(Body::Crawling)
+    );
     let top = "minecraft:oak_slab[type=top,waterlogged=false]";
-    assert_eq!(body(false, top), Some(Body::Crouching));
-    let buried = body_that_fits(FEET, false, &BlockTags::for_tests(), |_, _, _| {
+    assert_eq!(body(Body::Standing, top), Some(Body::Crouching));
+    // A swimmer stays low where they could stand, one who sneaks crawls under a full block.
+    assert_eq!(body(Body::Crawling, "minecraft:air"), Some(Body::Crawling));
+    assert_eq!(
+        body(Body::Crouching, "minecraft:stone"),
+        Some(Body::Crawling)
+    );
+    let buried = body_that_fits(FEET, Body::Standing, &BlockTags::for_tests(), |_, _, _| {
         Some("minecraft:stone")
     });
     assert_eq!(buried, None);
@@ -254,4 +266,42 @@ fn who_breathes_under_water_keeps_their_air() {
     assert_eq!(exposure.air, FULL_AIR - 1);
     exposure.tick_harm(&at, FLICKER, true);
     assert_eq!(exposure.air, FULL_AIR);
+}
+
+#[test]
+fn air_comes_back_to_who_takes_no_damage_as_to_who_comes_up() {
+    // The official server sent these after a change to Creative mode under water.
+    let mut exposure = Exposure::default();
+    (exposure.air, exposure.fire) = (220, 40);
+    for air in [224, 228, 232] {
+        exposure.rest();
+        assert_eq!((exposure.air, exposure.is_burning()), (air, false));
+    }
+    exposure.air = FULL_AIR - 1;
+    exposure.rest();
+    assert_eq!(exposure.air, FULL_AIR);
+}
+
+#[test]
+fn swimming_begins_below_the_water_and_ends_out_of_it() {
+    let wades = Surroundings {
+        in_water: true,
+        ..Surroundings::default()
+    };
+    let dives = Surroundings {
+        eyes_in_water: true,
+        in_water: true,
+        ..Surroundings::default()
+    };
+    let dry = Surroundings::default();
+    assert!(!swims_on(false, true, &wades, true), "the eyes are dry");
+    assert!(!swims_on(false, false, &dives, true), "no sprint");
+    assert!(!swims_on(false, true, &dives, false), "the feet are dry");
+    assert!(swims_on(false, true, &dives, true));
+    assert!(swims_on(true, true, &wades, false), "goes on at the top");
+    assert!(
+        !swims_on(true, false, &dives, true),
+        "stops with the sprint"
+    );
+    assert!(!swims_on(true, true, &dry, false));
 }

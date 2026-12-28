@@ -269,7 +269,9 @@ The official server sends a mob every 3 ticks at most, with `Update Entity Posit
 `Update Entity Position and Rotation` (55) and `Update Entity Rotation` (57). RustMC uses
 the same ones, and only sends a move that a player would not work out alone. It sends
 less than the official server for that reason: about 54 bytes per second instead of 161
-for a zombie that hunts. The 3 ticks are counted from the tick in which the mob appeared. Blows,
+for a zombie that hunts. The 3 ticks are counted from the tick in which the mob appeared. After
+400 of these reports the whole position comes again, so every 1,203 ticks for a mob that is not
+struck (six cows, 130 seconds). Blows,
 leaps and hops are sent at once, with the speed, and so are pushes: zombies that touched a player
 were sent again after one tick 87 % of the time, and cows put 0.3 blocks apart in each tick until
 they were apart. A mob whose entity data changes, such as when it gets angry, is sent in that tick

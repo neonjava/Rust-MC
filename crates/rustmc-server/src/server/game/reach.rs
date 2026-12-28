@@ -2,15 +2,15 @@
 //! measures it.
 //!
 //! Why: a client must not break, place against, or use blocks out of reach.
-//! Done: distance from the standing (`1.62`) or sneaking (`1.27`) eye position
+//! Done: distance from the eyes, standing (`1.62`) or sneaking (`1.27`),
 //! to the closest point of the block's unit box, against
 //! `block_interaction_range + 1.0` (`5.5` Survival, `6.0` Creative).
 //! Not done, on purpose: a line-of-sight check. The official 26.3 server does
 //! not test for walls between the player and the block (#174), so RustMC does
 //! not either.
 //! The range is the `block_interaction_range` attribute of the player.
-//! TODO: poses other than standing and sneaking (swimming, crawling and
-//! gliding 0.4, sleeping 0.2) are not tracked, so their eye height is wrong.
+//! The eyes of one who swims or crawls are 0.4 blocks up (`harm::Body`).
+//! TODO: gliding, which RustMC does not have.
 //! Exactly at the limit: measured 5.49 accepted and 5.51 refused; a distance
 //! of exactly 5.5 was not measured, and is accepted here.
 //!
@@ -26,8 +26,7 @@ pub const SNEAK_EYE_HEIGHT: f64 = 1.27;
 /// (verified on Official 26.3: `5.5` Survival, `6.0` Creative to block AABB).
 pub const REACH_ALLOWANCE: f64 = 1.0;
 
-/// Eye height above the feet: standing or sneaking. Other poses (swimming,
-/// crawling, gliding 0.4; sleeping 0.2) are not tracked yet.
+/// Eye height above the feet: standing or sneaking. `harm::Body` knows the others.
 pub fn eye_height(sneaking: bool) -> f64 {
     if sneaking {
         SNEAK_EYE_HEIGHT
@@ -54,11 +53,11 @@ pub fn distance_sq_to_block(eye: [f64; 3], (x, y, z): (i32, i32, i32)) -> f64 {
         .sum()
 }
 
-/// Whether `target`'s unit bounding box is within reach from the player's eyes,
+/// Whether `target`'s unit bounding box is within reach from the player's `eyes`,
 /// for one with a `block_interaction_range` of `range`.
-pub fn within_reach(feet: [f64; 3], sneaking: bool, range: f64, target: (i32, i32, i32)) -> bool {
+pub fn within_reach(eyes: [f64; 3], range: f64, target: (i32, i32, i32)) -> bool {
     let reach = range + REACH_ALLOWANCE;
-    distance_sq_to_block(eye_position(feet, sneaking), target) <= reach * reach
+    distance_sq_to_block(eyes, target) <= reach * reach
 }
 
 #[cfg(test)]
@@ -74,26 +73,22 @@ mod tests {
         // Measured on Official 26.3 with target at (10, 101, 5):
         // Survival OK at x=4.51, blocked at x=4.49; Creative OK at 4.01, blocked at 3.99.
         assert!(within_reach(
-            [4.51, 100.0, 5.5],
-            false,
+            eye_position([4.51, 100.0, 5.5], false),
             SURVIVAL,
             (10, 101, 5)
         ));
         assert!(!within_reach(
-            [4.49, 100.0, 5.5],
-            false,
+            eye_position([4.49, 100.0, 5.5], false),
             SURVIVAL,
             (10, 101, 5)
         ));
         assert!(within_reach(
-            [4.01, 100.0, 5.5],
-            false,
+            eye_position([4.01, 100.0, 5.5], false),
             CREATIVE,
             (10, 101, 5)
         ));
         assert!(!within_reach(
-            [3.99, 100.0, 5.5],
-            false,
+            eye_position([3.99, 100.0, 5.5], false),
             CREATIVE,
             (10, 101, 5)
         ));
@@ -101,17 +96,19 @@ mod tests {
         // Overhead sneaking vs standing measured on Official 26.3:
         // y=107 reachable standing (eye 101.62, dist 5.38), out of reach sneaking (eye 101.27, dist 5.73).
         assert!(within_reach(
-            [5.5, 100.0, 5.5],
-            false,
+            eye_position([5.5, 100.0, 5.5], false),
             SURVIVAL,
             (5, 107, 5)
         ));
         assert!(!within_reach(
-            [5.5, 100.0, 5.5],
-            true,
+            eye_position([5.5, 100.0, 5.5], true),
             SURVIVAL,
             (5, 107, 5)
         ));
-        assert!(within_reach([5.5, 100.0, 5.5], true, SURVIVAL, (5, 106, 5)));
+        assert!(within_reach(
+            eye_position([5.5, 100.0, 5.5], true),
+            SURVIVAL,
+            (5, 106, 5)
+        ));
     }
 }

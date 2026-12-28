@@ -20,7 +20,6 @@ use crate::server::game::appearance::Hand;
 use crate::server::game::blocks::MALFORMED;
 use crate::server::game::combat::SoundSource;
 use crate::server::game::entity_files::Kept;
-use crate::server::game::reach::eye_position;
 use crate::server::join::GameMode;
 use crate::world::inventory::OFF_HAND_SLOT;
 
@@ -74,7 +73,7 @@ impl Game {
         if player.health.dead || player.game_mode == GameMode::Spectator {
             return Ok(());
         }
-        let eye = eye_position(player.position, player.sneaking);
+        let eye = player.eyes();
         let (hand, slot) = if packet.hand == 0 {
             (Hand::Main, player.inventory.held_slot())
         } else {

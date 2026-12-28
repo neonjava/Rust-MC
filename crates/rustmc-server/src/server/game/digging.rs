@@ -56,7 +56,6 @@ use std::sync::Arc;
 
 use super::Game;
 use super::effects::{EffectKind, Effects};
-use super::reach::eye_height;
 use crate::chunk_adapter::StateKind;
 use crate::discovery_java::actions::{PlayerAction, PlayerActionStatus};
 use crate::item::ItemStack;
@@ -272,18 +271,17 @@ struct DigTick {
     id: ConnectionId,
     entity_id: i32,
     dig: ActiveDig,
-    position: [f64; 3],
-    sneaking: bool,
+    eyes: [f64; 3],
     on_ground: bool,
     mode: GameMode,
 }
 
 impl Game {
-    /// Whether the player's eyes are currently submerged in water.
-    fn player_eyes_in_water(&self, position: [f64; 3], sneaking: bool) -> bool {
-        let eye_x = position[0].floor() as i32;
-        let eye_y = (position[1] + eye_height(sneaking) - WATER_EYE_INSET).floor() as i32;
-        let eye_z = position[2].floor() as i32;
+    /// Whether the eyes of a player are under water.
+    fn are_in_water(&self, [x, y, z]: [f64; 3]) -> bool {
+        let eye_x = x.floor() as i32;
+        let eye_y = (y - WATER_EYE_INSET).floor() as i32;
+        let eye_z = z.floor() as i32;
         self.store
             .block(eye_x, eye_y, eye_z)
             .and_then(|id| self.source.tables.state_name(id))
@@ -365,8 +363,7 @@ impl Game {
                     id,
                     entity_id: p.entity_id,
                     dig: p.digging?,
-                    position: p.position,
-                    sneaking: p.sneaking,
+                    eyes: p.eyes(),
                     on_ground: p.on_ground,
                     mode: p.game_mode,
                 })
@@ -377,8 +374,7 @@ impl Game {
             id,
             entity_id,
             dig,
-            position,
-            sneaking,
+            eyes,
             on_ground,
             mode,
         } in active
@@ -403,7 +399,7 @@ impl Game {
                 continue;
             };
             let base = base_block_name(state_name);
-            let eyes_in_water = self.player_eyes_in_water(position, sneaking);
+            let eyes_in_water = self.are_in_water(eyes);
             let aqua_affinity = self.player_has_aqua_affinity(id);
             let Some(player) = self.players.get(&id) else {
                 continue;
@@ -442,16 +438,10 @@ impl Game {
     /// Handles digging statuses of `Player Action` (Started / Stopped /
     /// Cancelled / Finished).
     pub(super) fn handle_dig_action(&mut self, id: ConnectionId, action: &PlayerAction) {
-        let Some((mode, position, sneaking, on_ground, entity_id)) =
-            self.players.get(&id).map(|p| {
-                (
-                    p.game_mode,
-                    p.position,
-                    p.sneaking,
-                    p.on_ground,
-                    p.entity_id,
-                )
-            })
+        let Some((mode, eyes, on_ground, entity_id)) = self
+            .players
+            .get(&id)
+            .map(|p| (p.game_mode, p.eyes(), p.on_ground, p.entity_id))
         else {
             return;
         };
@@ -459,7 +449,7 @@ impl Game {
         match action.status {
             PlayerActionStatus::StoppedDigging | PlayerActionStatus::CancelledDigging => {
                 self.cancel_dig(id);
-                if let Some(player) = self.players.get(&id) {
+                if let Some(player) = self.players.get_mut(&id) {
                     player.acknowledge(action.sequence);
                 }
             }
@@ -501,7 +491,7 @@ impl Game {
                 }
 
                 if mode != GameMode::Survival || !in_reach || !non_air {
-                    if let Some(player) = self.players.get(&id) {
+                    if let Some(player) = self.players.get_mut(&id) {
                         player.acknowledge(action.sequence);
                     }
                     return;
@@ -518,7 +508,7 @@ impl Game {
                 else {
                     return;
                 };
-                let eyes_in_water = self.player_eyes_in_water(position, sneaking);
+                let eyes_in_water = self.are_in_water(eyes);
                 let aqua_affinity = self.player_has_aqua_affinity(id);
                 let Some(player) = self.players.get(&id) else {
                     return;
@@ -565,7 +555,7 @@ impl Game {
                     self.broadcast_destroy_stage(id, entity_id, prev.pos, CLEAR_DESTROY_STAGE);
                 }
                 if mode != GameMode::Survival {
-                    if let Some(player) = self.players.get(&id) {
+                    if let Some(player) = self.players.get_mut(&id) {
                         player.acknowledge(action.sequence);
                     }
                     return;
@@ -587,7 +577,7 @@ impl Game {
                     let _ = self.resolve(id, action.pos, None, action.sequence);
                     return;
                 };
-                let eyes_in_water = self.player_eyes_in_water(position, sneaking);
+                let eyes_in_water = self.are_in_water(eyes);
                 let aqua_affinity = self.player_has_aqua_affinity(id);
                 let Some(player) = self.players.get(&id) else {
                     return;

@@ -51,6 +51,10 @@
   - Two animals that have young walk up to each other first, and leave one orb of experience.
 - Experience orbs fly, bounce, float in water and stop at walls as on the official server. You take them one after the other, orbs that lie together merge, and the level-up sound is quieter at low levels. Drops and orbs of dead mobs appear at their feet and are shown at once.
 - Items on the ground move as on the official server: they float, go with streams, slide on ice, lie on slabs and chests, burn in fire and lava, and merge with others of their kind.
+- Others see you sprint, swim and crawl. Where there is no room you crouch or crawl, in Creative too, and you reach blocks from the height of your eyes in that pose.
+- Moves of players are sent as on the official server, every second tick and only what changed, which takes about a sixth of the traffic in a crowd.
+- The tab list shows the real latency of everybody. Spectators are only shown to other spectators.
+- Changed blocks arrive before the server confirms the action, so they no longer flicker. Air climbs back slowly after a change to Creative mode under water.
 - Others see your jumps and hear your splashes and strokes in water, and those of mobs, items and arrows. Players slide down the sides of honey blocks without falling.
 - Death messages appear in the language of each player and name who is to blame: "was doomed to fall by" after a push, "whilst fighting" after a blow, and the weapon if it has a name. Compasses for the last death work, and biome colors blend as on the official server since clients get the hash of the seed.
 - Others hear you eat and drink at the right moments. Chorus fruit teleports you, and ominous bottles are heard.

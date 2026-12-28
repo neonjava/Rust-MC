@@ -138,7 +138,6 @@ impl Game {
         let prev_on_ground = player.on_ground;
         player.position = position;
         player.on_ground = on_ground;
-        player.moved = true;
         if let Some((yaw, pitch)) = rotation {
             player.yaw = yaw;
             player.pitch = pitch;
@@ -203,7 +202,12 @@ impl Game {
         let height = if wet(from) || wet(to) {
             Body::Crawling.height()
         } else {
-            let now = body_that_fits(from, player.sneaking, &self.block_tags, state_at);
+            let now = body_that_fits(
+                from,
+                player.wanted_body(player.swims),
+                &self.block_tags,
+                state_at,
+            );
             let last = player.health.body.height();
             now.map_or(last, |body| body.height().min(last))
         };

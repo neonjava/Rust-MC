@@ -11,14 +11,14 @@
 //!   order, to the player and to everyone who sees them; a player who comes
 //!   into view, and the player itself at join, get every entry that differs
 //!   from its default. Entries: index 0 entity flags (Byte, `0x01`
-//!   burning, `0x02` crouching, `0x20` invisible, `0x40` glowing), 1 air (VarInt), 6 pose (Pose: 0 standing, 2
-//!   sleeping, 5 crouching), 7 how frozen (VarInt), 9 health (Float), 10 particles of
-//!   effects, 11 whether they are faint (Boolean), 14 the bed
-//!   of a sleeper (Optional Position),
-//!   15 main arm (HumanoidArm: 0 left, 1 right), 16 skin parts (Byte),
+//!   burning, `0x02` crouching, `0x08` sprinting, `0x10` swimming, `0x20` invisible, `0x40`
+//!   glowing), 1 air (VarInt), 6 pose (Pose: 0 standing, 2 sleeping, 3 swimming, 5
+//!   crouching), 7 how frozen (VarInt), 9 health (Float), 10 particles of effects, 11
+//!   whether they are faint (Boolean), 14 the bed of a sleeper (Optional Position), 15 main arm (HumanoidArm: 0 left, 1 right), 16 skin parts (Byte),
 //!   17 absorption (Float).
 //! - The crouching flag changes when the input arrives; the pose follows on
-//!   the next tick and stays standing while flying.
+//!   the next tick and stays standing while flying. Where a block is in the way it is that of
+//!   the body that fits (`harm::Body`), in every game mode but Spectator.
 //! - `Swing Animation` (123): `entity_id`, `hand`, `type`, `duration`, from
 //!   the held item's `attack_animation` (on `punch`) or `interact_animation`
 //!   (when a block use or placement succeeds) component. Not sent to the
@@ -27,9 +27,7 @@
 //!   pairs; at spawn only non-empty slots, live every changed slot.
 //!
 //! Done: everything above, live and for players who come into view later.
-//! TODO: the sprinting, swimming and gliding flags and their poses; the hurt
-//! and death animations, and taking a dead player out of view; the text
-//! filtering and server listing choices of `Client Information`, which are
+//! TODO: gliding; the text filtering and server listing choices of `Client Information`, which are
 //! read and ignored.
 //!
 //! Sources: packet captures from the official Java 26.3 server; entry
@@ -38,6 +36,7 @@
 use std::sync::Arc;
 
 use super::effects::{EffectKind, ShownEffects};
+use super::harm::Body;
 use super::{Game, Player, reason};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -81,11 +80,15 @@ const META_END: u8 = 0xFF;
 /// Entity flags bits of a burning and of a crouching entity.
 pub(super) const FLAG_ON_FIRE: u8 = 0x01;
 const FLAG_CROUCHING: u8 = 0x02;
+const FLAG_SPRINTING: u8 = 0x08;
+const FLAG_SWIMMING: u8 = 0x10;
 const FLAG_INVISIBLE: u8 = 0x20;
 const FLAG_GLOWING: u8 = 0x40;
 /// Pose ids.
 pub(super) const POSE_STANDING: u8 = 0;
 const POSE_SLEEPING: u8 = 2;
+/// Swimming, and crawling where nothing else fits.
+const POSE_SWIMMING: u8 = 3;
 const POSE_CROUCHING: u8 = 5;
 
 /// Entity Event `55`: swap the main and off hand items visually.
@@ -243,42 +246,30 @@ impl PlayerEntityData {
 /// The entity flags byte of `player`. Every flag RustMC tracks is set here,
 /// so that sending one change never clears another.
 fn entity_flags(player: &Player) -> u8 {
-    let crouching = if player.sneaking { FLAG_CROUCHING } else { 0 };
-    let burning = if player.health.exposure.fire > 0 {
-        FLAG_ON_FIRE
-    } else {
-        0
-    };
-    // Without it, others would see the whole body.
-    let spectating = if player.game_mode == GameMode::Spectator {
-        FLAG_INVISIBLE
-    } else {
-        0
-    };
-    let shown = |kind, flag| if player.effects.has(kind) { flag } else { 0 };
-    crouching
-        | burning
-        | spectating
-        | shown(EffectKind::Invisibility, FLAG_INVISIBLE)
-        | shown(EffectKind::Glowing, FLAG_GLOWING)
+    // Without it, others would see the whole body of a spectator.
+    let is_invisible =
+        player.game_mode == GameMode::Spectator || player.effects.has(EffectKind::Invisibility);
+    [
+        (player.health.exposure.fire > 0, FLAG_ON_FIRE),
+        (player.sneaking, FLAG_CROUCHING),
+        (player.sprinting, FLAG_SPRINTING),
+        (player.swims, FLAG_SWIMMING),
+        (is_invisible, FLAG_INVISIBLE),
+        (player.effects.has(EffectKind::Glowing), FLAG_GLOWING),
+    ]
+    .into_iter()
+    .filter(|(is_so, _)| *is_so)
+    .fold(0, |flags, (_, flag)| flags | flag)
 }
 
-/// The pose `player` takes on the next tick: crouching while sneaking on
-/// foot, standing otherwise (official 26.3 keeps flying players standing).
-fn next_pose(player: &Player) -> u8 {
-    if player.sneaking && !player.flying {
-        POSE_CROUCHING
-    } else {
-        POSE_STANDING
-    }
-}
-
-/// The pose of `player` now, who leaves the pose of a sleeper with the bed.
+/// The pose of `player` now, who leaves the pose of a sleeper with the bed. The others follow
+/// their body, a tick after what they do.
 fn shown_pose(player: &Player) -> u8 {
-    if player.asleep.is_some() {
-        POSE_SLEEPING
-    } else {
-        player.pose
+    match player.health.body {
+        _ if player.asleep.is_some() => POSE_SLEEPING,
+        Body::Standing | Body::Sleeping => POSE_STANDING,
+        Body::Crouching => POSE_CROUCHING,
+        Body::Crawling => POSE_SWIMMING,
     }
 }
 
@@ -421,9 +412,7 @@ impl Game {
         }
     }
 
-    /// Sends each player's changed entity data to them and to their viewers,
-    /// then moves every pose on, so a pose change follows its cause by one
-    /// tick as on the official server.
+    /// Sends each player's changed entity data to them and to their viewers.
     pub(super) fn sync_entity_data(&mut self) {
         let mut changes: Vec<(ConnectionId, i32, Arc<Packet>)> = Vec::new();
         for (&id, player) in &mut self.players {
@@ -432,9 +421,9 @@ impl Game {
                 self.ids.particle_type_id(name)
             }) {
                 changes.push((id, player.entity_id, Arc::new(packet)));
+                player.is_changed = true;
             }
             player.synced = now;
-            player.pose = next_pose(player);
         }
         for (id, entity_id, packet) in changes {
             self.send_about(id, entity_id, &packet, true);

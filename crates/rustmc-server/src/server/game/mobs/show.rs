@@ -1,17 +1,17 @@
-//! What those who see a mob are told of where it is.
+//! What those who see a mob or a player are told of where it is.
 //!
 //! Why: the whole position of every mob in every tick was nine tenths of what a
 //! player near a farm received.
-//! Done: short moves every third tick from its first on, and in each tick of a push, turns
-//! of body and head by themselves, whole positions after a long way and from time to time,
-//! and the speed after a blow or a push. Viewers who come later are shown the place the
-//! others know, so that the short moves fit for all of them.
+//! Done: short moves every third tick from its first on, every second for players, and in each
+//! tick of a push, turns of body and head by themselves, whole positions after a long way
+//! and from time to time, and the speed after a blow or a push. Viewers who come later are
+//! shown the place the others know, so that the short moves fit for all of them.
 //! TODO: nothing known. The official server also sends the speed with every plain step; that
 //! is left out on purpose, since nobody sees a difference.
 //!
 //! Sources: the layout of the packets from minecraft.wiki `Java Edition
 //! protocol/Packets`; when each is sent from recordings of the official 26.3
-//! server, whose bytes the tests use (docs/provenance/mob-behaviour.md).
+//! server, whose bytes the tests use (docs/provenance/mob-behaviour.md and visible-players.md).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -24,10 +24,23 @@ use crate::protocol::entity_spawn::velocity::put_velocity;
 use crate::protocol::entity_spawn::{RemoveEntitiesPacket, angle_to_byte};
 use crate::server::connection::{ConnectionId, Outgoing};
 
-/// Ticks between two reports, unless something hit or pushed the mob.
-const EVERY: u64 = 3;
-/// Ticks after which the whole position is told again.
-const WHOLE_EVERY: u64 = 400;
+/// When the moves of something are told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Beat {
+    /// Ticks between two reports, unless something hit or pushed it.
+    every: u64,
+    /// After how many reports the whole position is told again, if ever.
+    whole_after: Option<u32>,
+}
+
+const OF_MOBS: Beat = Beat {
+    every: 3,
+    whole_after: Some(400),
+};
+const OF_PLAYERS: Beat = Beat {
+    every: 2,
+    whole_after: None,
+};
 /// Parts of a block in which moves are counted.
 const UNITS: f64 = 4096.0;
 /// The number of steps begins at this bit of the properties of a move; the one
@@ -60,11 +73,12 @@ pub(in crate::server::game) struct Told {
     pub head: u8,
     on_ground: bool,
     velocity: [f64; 3],
-    /// The tick in which it came, from which the reports are counted, that of the last report,
-    /// and that of the last whole position.
+    beat: Beat,
+    /// The tick in which it came, from which the reports are counted, and that of the last one.
     since: u64,
     at: u64,
-    whole_at: u64,
+    /// Reports since the last whole position.
+    reports: u32,
 }
 
 /// Whether viewers hear of a mob before it is its turn.
@@ -122,7 +136,16 @@ pub(in crate::server::game) fn step_packet(
 
 impl Told {
     pub fn new(pose: &Pose, tick: u64) -> Self {
+        Self::with(OF_MOBS, pose, tick)
+    }
+
+    pub fn of_player(pose: &Pose, tick: u64) -> Self {
+        Self::with(OF_PLAYERS, pose, tick)
+    }
+
+    fn with(beat: Beat, pose: &Pose, tick: u64) -> Self {
         Self {
+            beat,
             place: units(pose.position),
             yaw: angle(pose.yaw),
             pitch: angle(pose.pitch),
@@ -131,7 +154,7 @@ impl Told {
             velocity: pose.velocity,
             since: tick,
             at: tick,
-            whole_at: tick,
+            reports: 0,
         }
     }
 
@@ -144,11 +167,12 @@ impl Told {
     pub fn news(&mut self, pose: &Pose, tick: u64, hurry: Hurry) -> Vec<Packet> {
         let age = tick.saturating_sub(self.since);
         let jolted = hurry == Hurry::Jolted;
-        if hurry == Hurry::None && !age.is_multiple_of(EVERY) {
+        if hurry == Hurry::None && !age.is_multiple_of(self.beat.every) {
             return Vec::new();
         }
-        let ticks = tick.saturating_sub(self.at).clamp(1, EVERY) as u32;
+        let ticks = tick.saturating_sub(self.at).clamp(1, self.beat.every) as u32;
         self.at = tick;
+        self.reports = self.reports.saturating_add(1);
         let mut packets = Vec::new();
         let packet = |id, write: &dyn Fn(&mut Vec<u8>)| {
             let mut body = Vec::with_capacity(16);
@@ -169,7 +193,10 @@ impl Told {
         let turned = (yaw, pitch) != (self.yaw, self.pitch);
         let moved = way != [0; 3];
         let short = way.map(i16::try_from);
-        let is_due = tick.saturating_sub(self.whole_at) >= WHOLE_EVERY;
+        let is_due = self
+            .beat
+            .whole_after
+            .is_some_and(|after| self.reports > after);
         let landed = pose.on_ground != self.on_ground;
         if let [Ok(x), Ok(y), Ok(z)] = short
             && !(moved && is_due)
@@ -207,7 +234,7 @@ impl Told {
                 }
                 body.push(u8::from(pose.on_ground));
             }));
-            self.whole_at = tick;
+            self.reports = 0;
         }
         let head = angle(pose.head);
         if head != self.head {
@@ -313,6 +340,32 @@ mod tests {
             })
             .collect();
         assert_eq!(told_at, [103, 106, 109]);
+    }
+
+    #[test]
+    fn players_are_told_every_second_tick_and_only_mobs_whole_again() {
+        let start = pose([0.0; 3]);
+        let whole_at = |mut told: Told| -> Vec<u64> {
+            let mut now = start;
+            (1..=2_500)
+                .filter(|tick| {
+                    now.position[0] += 0.1;
+                    let news = told.news(&now, *tick, Hurry::None);
+                    ids(&news).contains(&clientbound::ENTITY_POSITION_SYNC)
+                })
+                .collect()
+        };
+        // The official server told them 1,203 ticks apart.
+        assert_eq!(whole_at(Told::new(&start, 0)), [1_203, 2_406]);
+        assert!(whole_at(Told::of_player(&start, 0)).is_empty());
+
+        // A step of a player who walks, as the official server sent it.
+        let mut told = Told::of_player(&start, 0);
+        let walked = pose([-1768.0 / UNITS, 0.0, 0.0]);
+        assert!(told.news(&walked, 1, Hurry::None).is_empty());
+        let packets = told.news(&walked, 2, Hurry::None);
+        assert_eq!(ids(&packets), [clientbound::MOVE_ENTITY_POS]);
+        assert_eq!(packets[0].body[1..], [3, 2, 0xf9, 0x18, 0, 0, 0, 0]);
     }
 
     #[test]

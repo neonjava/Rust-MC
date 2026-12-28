@@ -832,6 +832,9 @@ fn placed_and_broken_blocks_reach_other_players_and_survive_a_restart() {
         top = crate::server::world::flat::SURFACE_Y;
         let ground = (2, top - 1, 0);
         builder.send(play::serverbound::USE_ITEM_ON, &use_item_on(ground, 1, 7));
+        // The block comes first, so that the client never shows the old one again.
+        let own = receive_until(&mut builder, play::clientbound::BLOCK_UPDATE);
+        assert_eq!(block_update_of(&own), ((2, top, 0), Block::Stone as u32));
         let ack = receive_until(&mut builder, play::clientbound::BLOCK_CHANGED_ACK);
         assert_eq!(read_varint(&ack.body).unwrap().unwrap().0, 7);
         let seen = receive_until(&mut watcher, play::clientbound::BLOCK_UPDATE);
@@ -932,8 +935,10 @@ fn two_players_see_each_other_join_move_and_leave() {
     let (entity, n) = read_varint(&sync.body).unwrap().unwrap();
     assert_eq!(entity, builder_entity);
     let (path, m) = read_varint(&sync.body[n..]).unwrap().unwrap();
-    assert_eq!(path, 0, "linear path");
-    let at = n + m;
+    assert_eq!(path, 1, "stepped path");
+    let (steps, k) = read_varint(&sync.body[n + m..]).unwrap().unwrap();
+    assert_eq!(steps, 1);
+    let at = n + m + k;
     let x = f64::from_be_bytes(sync.body[at..at + 8].try_into().expect("x"));
     assert_eq!(x, 3.5);
     // Leaving is said, and removes the entity and the tab-list entry.
@@ -948,6 +953,44 @@ fn two_players_see_each_other_join_move_and_leave() {
         read_varint(&removed.body[1..]).unwrap().unwrap().0,
         builder_entity
     );
+}
+
+#[test]
+fn only_spectators_are_told_of_a_spectator() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    let uuid = crate::net::identity::uuid_text(&offline_uuid("Ghost"));
+    std::fs::write(
+        dir.join("ops.json"),
+        format!(r#"[{{"uuid":"{uuid}","name":"Ghost","level":4,"bypassesPlayerLimit":false}}]"#),
+    )
+    .expect("ops");
+    let server = start_in(&dir, false, None);
+    let mut ghost = join_playing(server.address, "Ghost");
+    receive_until(&mut ghost, play::clientbound::CHUNK_BATCH_FINISHED);
+    let mut watcher = join_playing(server.address, "Watcher");
+    let ghost_entity = |packet: &Packet| {
+        let (entity, n) = read_varint(&packet.body).unwrap().unwrap();
+        (packet.body[n..n + 16] == offline_uuid("Ghost")).then_some(entity)
+    };
+    let spawned = receive_until(&mut watcher, play::clientbound::ADD_ENTITY);
+    let entity = ghost_entity(&spawned).expect("the ghost");
+
+    run_command(&mut ghost, "gamemode spectator");
+    let removed = receive_until(&mut watcher, play::clientbound::REMOVE_ENTITIES);
+    assert_eq!(
+        read_varint(&removed.body[1..]).unwrap().unwrap().0,
+        entity,
+        "gone for who is no spectator"
+    );
+    run_command(&mut ghost, "gamemode spectator Watcher");
+    let spawned = receive_until(&mut watcher, play::clientbound::ADD_ENTITY);
+    assert_eq!(ghost_entity(&spawned), Some(entity), "spectators see it");
+    run_command(&mut ghost, "gamemode creative Watcher");
+    receive_until(&mut watcher, play::clientbound::REMOVE_ENTITIES);
+    run_command(&mut ghost, "gamemode creative");
+    let spawned = receive_until(&mut watcher, play::clientbound::ADD_ENTITY);
+    assert_eq!(ghost_entity(&spawned), Some(entity), "back again");
 }
 
 #[test]

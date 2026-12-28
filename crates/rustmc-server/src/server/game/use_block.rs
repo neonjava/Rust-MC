@@ -392,12 +392,7 @@ impl Game {
         if player.sneaking && holding_anything {
             return false;
         }
-        if !within_reach(
-            player.position,
-            player.sneaking,
-            player.block_range(),
-            action.pos,
-        ) {
+        if !within_reach(player.eyes(), player.block_range(), action.pos) {
             return false;
         }
         let yaw = player.yaw;
@@ -466,7 +461,7 @@ impl Game {
                 }
             }
         }
-        if let Some(player) = self.players.get(&id) {
+        if let Some(player) = self.players.get_mut(&id) {
             player.acknowledge(action.sequence);
         }
         let pitch = self.door_pitch();
@@ -500,7 +495,7 @@ impl Game {
         if !self.set_block(action.pos, next.id) {
             return false;
         }
-        if let Some(player) = self.players.get(&id) {
+        if let Some(player) = self.players.get_mut(&id) {
             player.acknowledge(action.sequence);
         }
         let pitch = self.door_pitch();
@@ -546,7 +541,7 @@ impl Game {
         if !self.set_block(action.pos, next.id) {
             return false;
         }
-        if let Some(player) = self.players.get(&id) {
+        if let Some(player) = self.players.get_mut(&id) {
             player.acknowledge(action.sequence);
         }
         let pitch = self.door_pitch();
@@ -579,7 +574,7 @@ impl Game {
         if !self.set_block(action.pos, next.id) {
             return false;
         }
-        if let Some(player) = self.players.get(&id) {
+        if let Some(player) = self.players.get_mut(&id) {
             player.acknowledge(action.sequence);
         }
         let pitch = if now_powered {
@@ -613,7 +608,7 @@ impl Game {
         if powered == "true" {
             // Already pressed: consume the click so no block is placed, without
             // replaying the sound or resetting the release timer.
-            if let Some(player) = self.players.get(&id) {
+            if let Some(player) = self.players.get_mut(&id) {
                 player.acknowledge(action.sequence);
             }
             return true;
@@ -635,7 +630,7 @@ impl Game {
             action.pos,
             Action::ReleaseButton,
         );
-        if let Some(player) = self.players.get(&id) {
+        if let Some(player) = self.players.get_mut(&id) {
             player.acknowledge(action.sequence);
         }
         self.play_block_sound(

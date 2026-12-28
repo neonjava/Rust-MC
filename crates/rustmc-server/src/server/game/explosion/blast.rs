@@ -23,7 +23,6 @@ use crate::server::game::combat::Difficulty;
 use crate::server::game::drops::{ITEM_EYE_HEIGHT, ITEM_HALF_SIZE};
 use crate::server::game::dying::{Beast, Cause, How, Who};
 use crate::server::game::movement::room::Room;
-use crate::server::game::reach::eye_height;
 use crate::server::game::xp::{ORB_EYE_HEIGHT, ORB_SIZE};
 use crate::server::join::GameMode;
 
@@ -199,7 +198,7 @@ impl Game {
                 feet: player.position,
                 width: PLAYER_WIDTH,
                 height: PLAYER_HEIGHT,
-                eye_height: eye_height(player.sneaking),
+                eye_height: player.eye_height(),
             };
             let there = !player.health.dead && player.game_mode != GameMode::Spectator;
             there.then_some((Target::Player(*id), body))

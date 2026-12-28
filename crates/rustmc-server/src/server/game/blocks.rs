@@ -107,9 +107,17 @@ fn acknowledge(sequence: u32) -> Packet {
 }
 
 impl Player {
-    /// Tells the client that its action `sequence` was handled.
-    pub(super) fn acknowledge(&self, sequence: u32) {
-        self.handle.send(Outgoing::Packet(acknowledge(sequence)));
+    /// Notes that the client's action `sequence` was handled. The client hears it at the end of
+    /// the tick, behind the blocks that changed, so that it never shows the old ones again.
+    pub(super) fn acknowledge(&mut self, sequence: u32) {
+        self.handled = self.handled.max(Some(sequence));
+    }
+
+    /// Tells the client up to which action everything was handled.
+    pub(super) fn send_acknowledgement(&mut self) {
+        if let Some(sequence) = self.handled.take() {
+            self.handle.send(Outgoing::Packet(acknowledge(sequence)));
+        }
     }
 }
 
@@ -252,12 +260,7 @@ impl Game {
             .as_deref()
             .and_then(super::animals::AnimalKind::from_spawn_egg)
             && matches!(player.game_mode, GameMode::Survival | GameMode::Creative)
-            && within_reach(
-                player.position,
-                player.sneaking,
-                player.block_range(),
-                action.pos,
-            )
+            && within_reach(player.eyes(), player.block_range(), action.pos)
         {
             let survival = player.game_mode == GameMode::Survival;
             // The egg spawns in the block next to the clicked face.
@@ -288,12 +291,7 @@ impl Game {
             .as_deref()
             .and_then(super::monsters::MonsterKind::from_spawn_egg)
             && matches!(player.game_mode, GameMode::Survival | GameMode::Creative)
-            && within_reach(
-                player.position,
-                player.sneaking,
-                player.block_range(),
-                action.pos,
-            )
+            && within_reach(player.eyes(), player.block_range(), action.pos)
         {
             let survival = player.game_mode == GameMode::Survival;
             // The egg spawns in the block next to the clicked face.
@@ -321,12 +319,7 @@ impl Game {
         // A click on air counts too: somebody may just have broken the block there. The new one
         // takes its place.
         let can_place = matches!(player.game_mode, GameMode::Survival | GameMode::Creative)
-            && within_reach(
-                player.position,
-                player.sneaking,
-                player.block_range(),
-                action.pos,
-            );
+            && within_reach(player.eyes(), player.block_range(), action.pos);
         let fallback = held.as_deref().map_or_else(
             || face.step(action.pos),
             |item| {
@@ -415,7 +408,7 @@ impl Game {
                 }
             }
         }
-        if let Some(player) = self.players.get(&actor) {
+        if let Some(player) = self.players.get_mut(&actor) {
             player.acknowledge(sequence);
             if !changed && let Some(current) = self.store.block(fallback.0, fallback.1, fallback.2)
             {
@@ -444,7 +437,7 @@ impl Game {
             && current
                 .zip(change)
                 .is_some_and(|(old, new)| self.destroys_unread_stacks(pos, old, new));
-        if let Some(player) = self.players.get(&actor) {
+        if let Some(player) = self.players.get_mut(&actor) {
             player.acknowledge(sequence);
             if kept && let Some(message) = system_message(HOLDS_UNREAD_STACKS) {
                 player.tell(message);
@@ -463,7 +456,7 @@ impl Game {
     pub(super) fn player_reaches(&self, id: ConnectionId, pos: (i32, i32, i32)) -> bool {
         self.players
             .get(&id)
-            .is_some_and(|p| within_reach(p.position, p.sneaking, p.block_range(), pos))
+            .is_some_and(|p| within_reach(p.eyes(), p.block_range(), pos))
     }
 
     /// Whether the block at `pos` holds stacks RustMC cannot read. They

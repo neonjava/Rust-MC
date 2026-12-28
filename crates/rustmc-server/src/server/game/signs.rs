@@ -283,7 +283,8 @@ impl Game {
         base: &str,
         props: &str,
     ) -> bool {
-        let (Some(kind), Some(player)) = (SignKind::of_block(base), self.players.get(&id)) else {
+        let (Some(kind), Some(player)) = (SignKind::of_block(base), self.players.get_mut(&id))
+        else {
             return false;
         };
         if !matches!(player.game_mode, GameMode::Survival | GameMode::Creative) {
@@ -369,8 +370,7 @@ impl Game {
     /// Whether a player who opened the editor may still write.
     fn may_write(&self, id: ConnectionId, pos: BlockPos) -> bool {
         self.players.get(&id).is_some_and(|player| {
-            !player.health.dead
-                && can_stay_open(player.position, player.sneaking, player.block_range(), pos)
+            !player.health.dead && can_stay_open(player.eyes(), player.block_range(), pos)
         })
     }
 
