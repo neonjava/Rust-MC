@@ -1361,8 +1361,8 @@ fn operators_hear_what_other_operators_do() {
         receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
         client
     });
-    run_command(&mut alex, "time set 5");
-    let done = "Set the time of minecraft:overworld to 5 ticks";
+    run_command(&mut alex, "time set 5000");
+    let done = "Set the time of minecraft:overworld to 5000 ticks";
     assert_eq!(next_message(&mut alex), done);
     assert_eq!(next_message(&mut beth), format!("[Alex: {done}]"));
     // Questions and mistakes are for the sender alone.

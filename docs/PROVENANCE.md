@@ -58,6 +58,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Whitelist and bans](provenance/whitelist-and-bans.md) | Whitelist; bans of players and addresses |
 | [Deaths](provenance/deaths.md) | Death messages, who is to blame, how long a fight lasts, and what comes after a respawn |
 | [Items on the ground](provenance/items-on-the-ground.md) | How items move, float, burn and merge, and what viewers are told |
+| [The chunks a player is sent](provenance/view-area.md) | Shape and size of the view, and what a new render distance changes |
 | [Movement checks](provenance/movement-checks.md) | Which moves are undone, and when hovering ends the connection |
 | [Commands](provenance/commands.md) | Teleporting with a direction; answers and mistakes |
 | [Natural spawning](provenance/natural-spawning.md) | Where, when and how many monsters and animals appear by themselves |

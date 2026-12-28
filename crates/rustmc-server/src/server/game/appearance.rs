@@ -45,6 +45,7 @@ use crate::net::framing::Packet;
 use crate::net::login::{MAIN_HAND_RIGHT, parse_client_settings};
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::slot::encode_slot;
+use crate::server::config::VIEW_DISTANCE;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::items::SwingAnimation;
 use crate::server::join::GameMode;
@@ -526,6 +527,16 @@ impl Game {
         Ok(())
     }
 
+    /// The view distance of a player who asked for `wanted` chunks: no more than the
+    /// server allows. Who did not say gets all of that.
+    pub(super) fn view_distance_for(&self, wanted: u8) -> u8 {
+        let most = self.config.view_distance;
+        match wanted {
+            0 => most,
+            wanted => wanted.max(*VIEW_DISTANCE.start()).min(most),
+        }
+    }
+
     /// Handles play-phase `client_information` (14): records the skin
     /// layers, main arm and chat setting; the next tick's sync sends what others
     /// can see of them.
@@ -535,7 +546,9 @@ impl Game {
         body: &[u8],
     ) -> Result<(), &'static str> {
         let settings = parse_client_settings(body).map_err(|_| reason::BAD_PACKET)?;
+        let view_distance = self.view_distance_for(settings.view_distance);
         if let Some(player) = self.players.get_mut(&id) {
+            player.view.want_distance(view_distance);
             player.skin_parts = settings.skin_parts;
             player.main_hand = settings.main_hand;
             player.chat_mode = settings.chat_mode;

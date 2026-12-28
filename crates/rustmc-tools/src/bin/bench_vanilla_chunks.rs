@@ -40,11 +40,11 @@
 //! pull chunk positions from one shared queue in the order the server
 //! requests a fresh view at spawn (`server::world::view::ordered_view` with no
 //! travel direction), around the chunk holding `--origin-x`/`--origin-z`,
-//! for the radius-`--radius` square (default 8: 289 chunks). Each chunk is
+//! for the view distance `--radius` (default 8: 329 chunks). Each chunk is
 //! built and encoded by one worker, cold, with no
 //! packet cache, so `--registry` (default `RUSTMC_CHUNK_REGISTRY`) must name
 //! the provisioned chunk registry table. Generators are built before the
-//! clock starts; the mode reports chunks per second over the whole square
+//! clock starts; the mode reports chunks per second over the whole view
 //! and the per-chunk p50/p95/max. It runs once whatever `--repeat` says and
 //! is not part of `all`.
 //!

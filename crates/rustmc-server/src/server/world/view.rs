@@ -3,14 +3,16 @@
 //!
 //! Why: streaming must keep up with a moving player without flooding a slow
 //! client or the network.
-//! Done: square view of the configured radius, nearest-first order with the
+//! Done: a view rounded as on the official server, nearest-first order with the
 //! direction of travel first, one batch in flight at a time sized by the
 //! client's reported rate, Forget Level Chunk for chunks that leave the view.
-//! TODO: per-player view distance changes after join.
+//! The view follows the render distance a player chooses, at most once a tick.
 //!
 //! Source: minecraft.wiki `Java Edition protocol/Packets` — Chunk Batch Start
 //! (no fields), Chunk Batch Finished (Batch Size VarInt), Chunk Batch
 //! Received (Chunks per tick Float), Unload Chunk (chunk Z Int, chunk X Int).
+//! Shape of the view: chunks counted on the official Java 26.3 server
+//! (docs/provenance/view-area.md).
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -22,13 +24,29 @@ use crate::net::framing::{Packet, Reused};
 use crate::server::connection::Outgoing;
 use crate::server::join::chunk_cache_center;
 
-/// Square shells from the player, with each shell's forward edge first.
+/// How far a view reaches past its radius along the axes.
+const PAST_RADIUS: i32 = 1;
+/// The first chunks to each side do not count for the distance.
+const NOT_COUNTED: i32 = 2;
+
+/// Whether a chunk that is so many chunks away along each side is in a view.
+fn is_in_view((x, z): (i32, i32), radius: i32) -> bool {
+    // Wide, since a player can be teleported from one end of the world to the other.
+    let counted = |away: i32| i64::from((away.saturating_abs() - NOT_COUNTED).max(0));
+    counted(x).pow(2) + counted(z).pow(2) < i64::from(radius).pow(2)
+}
+
+/// The chunks of a view in square shells from the player, with each shell's forward
+/// edge first.
 ///
 /// This is the order chunks are sent in; a join at spawn uses direction
 /// `(0, 0)`. Public so the generation benchmarks can replay it.
 pub fn ordered_view((cx, cz): (i32, i32), radius: i32, (dx, dz): (i32, i32)) -> Vec<(i32, i32)> {
-    let mut positions: Vec<_> = (-radius..=radius)
-        .flat_map(|z| (-radius..=radius).map(move |x| (cx + x, cz + z)))
+    let reach = radius + PAST_RADIUS;
+    let mut positions: Vec<_> = (-reach..=reach)
+        .flat_map(|z| (-reach..=reach).map(move |x| (x, z)))
+        .filter(|away| is_in_view(*away, radius))
+        .map(|(x, z)| (cx + x, cz + z))
         .collect();
     positions.sort_unstable_by_key(|(x, z)| {
         let relative_x = x - cx;
@@ -60,6 +78,8 @@ const LOOKS_AHEAD: u8 = 9;
 pub struct View {
     center: (i32, i32),
     radius: i32,
+    /// What the radius becomes in the next tick.
+    wanted: i32,
     order: Vec<(i32, i32)>,
     /// Every place in `order` before this one was sent.
     next: usize,
@@ -94,6 +114,7 @@ impl View {
         Self {
             center,
             radius,
+            wanted: radius,
             order: ordered_view(center, radius, (0, 0)),
             next: 0,
             looks_ahead: 0,
@@ -107,9 +128,9 @@ impl View {
         self.center
     }
 
-    /// Whether `position` is inside the view square.
+    /// Whether `position` is inside the view.
     pub fn contains(&self, (x, z): (i32, i32)) -> bool {
-        (x - self.center.0).abs() <= self.radius && (z - self.center.1).abs() <= self.radius
+        is_in_view((x - self.center.0, z - self.center.1), self.radius)
     }
 
     /// Whether a chunk is in the view or beside it, where it may be needed to
@@ -135,10 +156,33 @@ impl View {
             (center.1 - self.center.1).signum(),
         );
         self.center = center;
-        self.order = ordered_view(center, self.radius, direction);
+        let mut out = vec![Outgoing::Packet(chunk_cache_center(center.0, center.1))];
+        out.extend(self.look_again(direction));
+        out
+    }
+
+    /// Asks for another view distance, which `resize` makes true.
+    pub fn want_distance(&mut self, radius: u8) {
+        self.wanted = i32::from(radius);
+    }
+
+    /// Takes up the view distance that was asked for; returns the forgets for chunks
+    /// that are too far now. To be called once a tick, since it costs more than a
+    /// packet that asks for it.
+    pub fn resize(&mut self) -> Vec<Outgoing> {
+        if self.wanted == self.radius {
+            return Vec::new();
+        }
+        self.radius = self.wanted;
+        self.look_again((0, 0))
+    }
+
+    /// Puts the chunks of a changed view in order, and forgets those that left it.
+    fn look_again(&mut self, direction: (i32, i32)) -> Vec<Outgoing> {
+        self.order = ordered_view(self.center, self.radius, direction);
         self.next = 0;
         self.looks_ahead = 0;
-        let mut out = vec![Outgoing::Packet(chunk_cache_center(center.0, center.1))];
+        let mut out = Vec::new();
         let gone: Vec<(i32, i32)> = self
             .sent
             .iter()

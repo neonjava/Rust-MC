@@ -616,11 +616,7 @@ impl Game {
             PlayerData::new(self.arrival(mode), mode)
         });
         let position = data.position;
-        // Vanilla uses the smaller of the server's and the client's distance.
-        let view_distance = match join.settings.view_distance {
-            0 => self.config.view_distance,
-            client => client.min(self.config.view_distance),
-        };
+        let view_distance = self.view_distance_for(join.settings.view_distance);
         let spawn = Spawn {
             entity_id,
             info: SpawnInfo {
@@ -635,7 +631,7 @@ impl Game {
             yaw: data.yaw,
             pitch: data.pitch,
             teleport_id,
-            view_distance,
+            view_distance: self.config.view_distance,
             max_players: self.config.max_players as u32,
             online_mode: self.config.online_mode,
             secure_chat: self.needs_chat_key(),
@@ -896,6 +892,12 @@ impl Game {
                     }));
                 player.last_keepalive_tick = tick;
             }
+            healthy = healthy
+                && player
+                    .view
+                    .resize()
+                    .into_iter()
+                    .all(|out| player.handle.send(out));
             if healthy && let Some(batch) = player.view.next_batch(&mut self.store) {
                 healthy = batch.into_iter().all(|out| player.handle.send(out));
             }
